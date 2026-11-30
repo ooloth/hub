@@ -3,8 +3,8 @@
 /// A review skill hub can start on a pull request.
 ///
 /// The skill's name is the only place it is spelled: the slash command a review sends and the
-/// activity its Rex label names both come from [`Self::name`], so `monitor-prs` sees the skill
-/// the tab actually runs (decision 033).
+/// activity its Rex label names both come from [`Self::name`], so a tab's label names the skill
+/// it actually runs (decisions 033 and 035).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReviewSkill {
     /// `review-code`: find issues without changing anything.

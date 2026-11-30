@@ -2,10 +2,10 @@
 //! the status bar says about where it is.
 
 use super::detect::Terminal;
-use super::rex::RexSession;
+use super::rex::SessionWindows;
 use super::{rex, tmux};
-use anyhow::{Context as _, Result};
-use domain::{InvestigationWindow, RexSessionId, WorkersSession};
+use anyhow::Result;
+use domain::{InvestigationWindow, RexLabel, RexSessionId};
 use std::path::Path;
 
 /// The right to open one window, given out only for a name the terminal did
@@ -29,19 +29,18 @@ pub(crate) struct VacantWindow {
 enum Target {
     /// A new tmux window in the TUI's tmux session.
     Tmux,
-    /// A new tab in the window's existing session.
-    RexSession(RexSessionId),
-    /// A new session labelled as the window's session, with this tab as its first.
-    NewRexSession,
+    /// A new tab in the session that holds the TUI's pane, as the listing hub
+    /// searched named it.
+    Rex(RexSessionId),
 }
 
 impl Target {
     /// What `window` is called where it opens: its tmux name in tmux, and its label in Rex
-    /// (decision 033).
+    /// (decision 035).
     fn name_of(&self, window: &InvestigationWindow) -> String {
         match self {
             Self::Tmux => window.to_string(),
-            Self::RexSession(_) | Self::NewRexSession => window.label().as_str().to_string(),
+            Self::Rex(_) => window.label().as_str().to_string(),
         }
     }
 }
@@ -59,12 +58,10 @@ pub(crate) enum WindowClaim {
 pub(crate) enum WindowPlace {
     /// tmux has brought the window into view.
     InView,
-    /// A new Rex tab opened in the background, in an existing session.
-    OpenedIn(WorkersSession),
-    /// A new Rex tab opened in the background, in a session created for it.
-    OpenedInNew(WorkersSession),
+    /// A new Rex tab opened in the background, beside the TUI.
+    Opened(RexLabel),
     /// The Rex tab was already open, and is left where it is.
-    AlreadyOpenIn(WorkersSession),
+    AlreadyOpen(RexLabel),
 }
 
 impl WindowPlace {
@@ -75,9 +72,8 @@ impl WindowPlace {
     pub(crate) fn notice(&self) -> Option<String> {
         match self {
             Self::InView => None,
-            Self::OpenedIn(session) => Some(format!("Opened in {session}")),
-            Self::OpenedInNew(session) => Some(format!("Opened in {session}, a new session")),
-            Self::AlreadyOpenIn(session) => Some(format!("Already open in {session}")),
+            Self::Opened(label) => Some(format!("Opened {label}")),
+            Self::AlreadyOpen(label) => Some(format!("Already open: {label}")),
         }
     }
 }
@@ -98,7 +94,8 @@ pub(crate) fn launch_notice(result: Result<WindowPlace>) -> Option<String> {
 ///
 /// In tmux a found window is brought into view. In Rex it is left as it is,
 /// because hub can't bring a Rex tab into view without Remote Control
-/// (decision 032), and it is looked for only in the window's session.
+/// (decision 032), and it is looked for only in the session that holds the
+/// TUI's pane (decision 035).
 ///
 /// A `Reused` claim means the caller is done, and every step the caller would
 /// otherwise take (fetching, creating a worktree, writing a prompt) is skipped.
@@ -108,7 +105,7 @@ pub(crate) fn launch_notice(result: Result<WindowPlace>) -> Option<String> {
 pub(crate) fn claim(window: &InvestigationWindow, purpose: &str) -> Result<WindowClaim> {
     let terminal = Terminal::detect(
         std::env::var("TMUX").ok().as_deref(),
-        std::env::var("REX_SESSION").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
         purpose,
     )?;
 
@@ -123,58 +120,31 @@ pub(crate) fn claim(window: &InvestigationWindow, purpose: &str) -> Result<Windo
                 window: window.clone(),
             })),
         },
-        Terminal::Rex => {
-            let sessions = rex::sessions()
-                .with_context(|| format!("couldn't look for {}", window.session()))?;
-            claim_in_rex(window, &sessions, rex::open_windows)
-        }
+        Terminal::Rex(pane) => Ok(claim_in_rex(window, rex::open_windows(&pane)?)),
     }
 }
 
-/// The claim for `window` in Rex, given every session Rex has and a way to
-/// list one session's windows.
+/// The claim for `window` in Rex, given the session that holds the TUI's pane and the tabs
+/// open in it.
 ///
-/// Separate from `claim` so the choice between the three outcomes is tested
+/// Separate from `claim` so the choice between the two outcomes is tested
 /// without a Rex server.
-fn claim_in_rex(
-    window: &InvestigationWindow,
-    sessions: &[RexSession],
-    windows_in: impl Fn(&RexSessionId) -> Result<Vec<OpenWindow>>,
-) -> Result<WindowClaim> {
-    let target = match find_session(sessions, window.session()) {
-        None => Target::NewRexSession,
-        Some(id) => match find_window(&windows_in(&id)?, window.label().as_str()) {
-            Some(_) => {
-                return Ok(WindowClaim::Reused(WindowPlace::AlreadyOpenIn(
-                    window.session().clone(),
-                )))
-            }
-            None => Target::RexSession(id),
-        },
-    };
-    Ok(WindowClaim::Vacant(VacantWindow {
-        target,
-        window: window.clone(),
-    }))
-}
-
-/// The first session labelled exactly as `wanted`.
-///
-/// The first, because the dotfiles launcher picks the first too, so both put
-/// a repository's tabs in the same session if two ever share the label. Exact,
-/// because `Workers (hub)` must not find `Workers (hub-private)`.
-fn find_session(sessions: &[RexSession], wanted: &WorkersSession) -> Option<RexSessionId> {
-    sessions
-        .iter()
-        .find(|session| session.label == wanted.label())
-        .map(|session| session.id.clone())
+fn claim_in_rex(window: &InvestigationWindow, listing: SessionWindows) -> WindowClaim {
+    let SessionWindows { session, windows } = listing;
+    match find_window(&windows, window.label().as_str()) {
+        Some(_) => WindowClaim::Reused(WindowPlace::AlreadyOpen(window.label().clone())),
+        None => WindowClaim::Vacant(VacantWindow {
+            target: Target::Rex(session),
+            window: window.clone(),
+        }),
+    }
 }
 
 impl VacantWindow {
     /// Opens the window and runs `command` in it, returning where it is.
     ///
     /// A tmux window becomes the one in view. A Rex tab opens in the
-    /// background (decision 032). Taking `self` by value spends the claim, so
+    /// background (decision 035). Taking `self` by value spends the claim, so
     /// one check cannot open two windows.
     pub(crate) fn open(
         self,
@@ -186,25 +156,21 @@ impl VacantWindow {
 
         let Self { target, window } = self;
         let name = target.name_of(&window);
-        let session = window.session().clone();
         match target {
             Target::Tmux => {
                 tmux::new_window(&name, cwd, env, command)?;
                 Ok(WindowPlace::InView)
             }
-            Target::RexSession(id) => {
-                rex::new_window(&id, &name, cwd, env, command)?;
-                Ok(WindowPlace::OpenedIn(session))
-            }
-            Target::NewRexSession => {
-                rex::new_session(session.label(), &name, cwd, env, command)?;
-                Ok(WindowPlace::OpenedInNew(session))
+            Target::Rex(session) => {
+                rex::new_window(&session, &name, cwd, env, command)?;
+                Ok(WindowPlace::Opened(window.label().clone()))
             }
         }
     }
 }
 
 /// A window the terminal currently has open.
+#[derive(Debug)]
 pub(super) struct OpenWindow {
     /// The terminal's own handle for the window, like tmux's `@7` or Rex's
     /// `window:<uuid>`. Stable while the window lives and, unlike the name,
@@ -214,7 +180,7 @@ pub(super) struct OpenWindow {
 }
 
 /// The id of the window called `name`, if the terminal has one: the tmux name in tmux, and the
-/// tab's label in Rex (decision 033).
+/// tab's label in Rex (decision 035).
 ///
 /// Comparison is on the whole name in both directions: a substring match would
 /// let `hub:pr:33` find `hub:pr:330`, or the reverse, and hijacking another
@@ -228,14 +194,13 @@ fn find_window(open: &[OpenWindow], name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_in_rex, find_session, find_window, launch_notice, OpenWindow, Target, WindowClaim,
-        WindowPlace,
+        claim_in_rex, find_window, launch_notice, OpenWindow, Target, WindowClaim, WindowPlace,
     };
-    use crate::terminal::rex::RexSession;
+    use crate::terminal::rex::SessionWindows;
     use anyhow::Context as _;
     use domain::{
-        GitHubLogin, InvestigationWindow, PrWindowActivity, RepoSlug, ReviewSkill, RexSessionId,
-        WindowProject, WorkersSession,
+        Authorship, GitHubLogin, InvestigationWindow, PrWindowActivity, RepoSlug, ReviewSkill,
+        RexSessionId, WindowProject,
     };
     use proptest::prelude::*;
     use rstest::rstest;
@@ -252,7 +217,7 @@ mod tests {
         InvestigationWindow::pr(
             &WindowProject::new(short.clone(), repo_slug()),
             number,
-            &GitHubLogin::parse("alice").unwrap(),
+            &Authorship::Theirs(GitHubLogin::parse("alice").unwrap()),
             activity,
         )
     }
@@ -268,21 +233,6 @@ mod tests {
 
     fn repo_slug() -> RepoSlug {
         "ooloth/hub".parse().unwrap()
-    }
-
-    fn sessions(labels: &[&str]) -> Vec<RexSession> {
-        labels
-            .iter()
-            .enumerate()
-            .map(|(i, label)| RexSession {
-                id: RexSessionId::parse(&format!("session:{i}")).unwrap(),
-                label: (*label).to_string(),
-            })
-            .collect()
-    }
-
-    fn hub_session() -> WorkersSession {
-        WorkersSession::for_repo(&repo_slug())
     }
 
     /// Window ids are irrelevant to every test that only asks whether a name
@@ -388,145 +338,63 @@ mod tests {
         }
     }
 
-    /// Only the exact label is the repository's session: a longer repository name, a shorter
-    /// one and the plain session each belong to other tabs.
-    #[rstest]
-    #[case("Workers (hub-private)")]
-    #[case("Workers (hu)")]
-    #[case("Workers (hub) 2")]
-    #[case("Workers")]
-    #[case("workers (hub)")]
-    fn a_neighbouring_session_label_is_not_the_repositorys_session(#[case] label: &str) {
-        assert_eq!(find_session(&sessions(&[label]), &hub_session()), None);
-    }
-
-    #[test]
-    fn the_repositorys_session_is_found_among_others() {
-        let found = find_session(
-            &sessions(&["Signals", "Workers", "Workers (hub)"]),
-            &hub_session(),
-        );
-        assert_eq!(
-            found.map(|id| id.to_string()),
-            Some("session:2".to_string())
-        );
-    }
-
-    /// The dotfiles launcher takes the first of two sessions sharing a label, so hub does too
-    /// and both put the repository's tabs in one of them.
-    #[test]
-    fn of_two_sessions_sharing_the_label_the_first_is_used() {
-        let found = find_session(
-            &sessions(&["Workers (hub)", "Workers (hub)"]),
-            &hub_session(),
-        );
-        assert_eq!(
-            found.map(|id| id.to_string()),
-            Some("session:0".to_string())
-        );
-    }
-
     /// What a claim in Rex became, in a form a test can compare.
     #[derive(Debug, Eq, PartialEq)]
     enum Outcome {
         Reused(WindowPlace),
         InSession(String),
-        NewSession,
     }
 
-    /// The claim for `window` when Rex has `tabs`, each session's label beside the labels of
-    /// the tabs open in it. The listing answers only for the session it is asked about, so a
-    /// claim that looked in the wrong session would see that session's tabs.
-    fn rex_outcome_for(window: &InvestigationWindow, tabs: &[(&str, Vec<&str>)]) -> Outcome {
-        let labels: Vec<&str> = tabs.iter().map(|(label, _)| *label).collect();
-        let all = sessions(&labels);
-        let claim = claim_in_rex(window, &all, |id| {
-            let index = all
-                .iter()
-                .position(|session| &session.id == id)
-                .expect("the claim listed a session Rex does not have");
-            Ok(open(&tabs[index].1))
-        })
-        .unwrap();
-        match claim {
+    /// The claim for `window` when the TUI's session, `session:tui`, has `tabs` open.
+    fn rex_outcome_for(window: &InvestigationWindow, tabs: &[&str]) -> Outcome {
+        let listing = SessionWindows {
+            session: RexSessionId::parse("session:tui").unwrap(),
+            windows: open(tabs),
+        };
+        match claim_in_rex(window, listing) {
             WindowClaim::Reused(place) => Outcome::Reused(place),
             WindowClaim::Vacant(vacant) => match vacant.target {
-                Target::RexSession(id) => Outcome::InSession(id.to_string()),
-                Target::NewRexSession => Outcome::NewSession,
+                Target::Rex(id) => Outcome::InSession(id.to_string()),
                 Target::Tmux => panic!("a Rex claim targeted tmux"),
             },
         }
     }
 
-    /// A window opens under the name it is found by again: its label in either Rex target, and
-    /// its tmux name in tmux, which decision 033 leaves unchanged.
+    fn investigation_of_330() -> InvestigationWindow {
+        on_pr(&hub(), 330, PrWindowActivity::Investigate)
+    }
+
+    /// A window opens under the name it is found by again: its label in Rex, and its tmux name
+    /// in tmux, which decision 035 leaves unchanged.
     #[rstest]
     #[case::tmux(Target::Tmux, "hub:pr:330")]
-    #[case::existing_rex_session(
-        Target::RexSession(RexSessionId::parse("session:1").unwrap()),
-        "PR 330 (alice): investigate"
+    #[case::rex(
+        Target::Rex(RexSessionId::parse("session:tui").unwrap()),
+        "hub#330 (alice): investigate"
     )]
-    #[case::new_rex_session(Target::NewRexSession, "PR 330 (alice): investigate")]
     fn a_window_opens_under_the_name_its_terminal_finds_it_by(
         #[case] target: Target,
         #[case] expected: &str,
     ) {
-        let window = on_pr(&hub(), 330, PrWindowActivity::Investigate);
-        assert_eq!(target.name_of(&window), expected);
+        assert_eq!(target.name_of(&investigation_of_330()), expected);
     }
 
-    /// The claim for the investigation of PR 330, `PR 330 (alice): investigate`.
-    fn rex_outcome(tabs: &[(&str, Vec<&str>)]) -> Outcome {
-        rex_outcome_for(&on_pr(&hub(), 330, PrWindowActivity::Investigate), tabs)
-    }
-
-    /// The window is looked for only in its repository's session. The same name open in any
-    /// other session, such as the TUI's own or one with no repository, is another tab, and a
-    /// new one opens.
+    /// A tab is reused only when its label is the window's label exactly. Anything else is
+    /// another tab, and a new one opens in the session the listing named.
     #[rstest]
-    #[case::open_in_its_session(
-        vec![("Signals", vec![]), ("Workers (hub)", vec!["PR 330 (alice): investigate"])],
-        Outcome::Reused(WindowPlace::AlreadyOpenIn(hub_session()))
+    #[case::open(
+        vec!["tui", "hub#330 (alice): investigate"],
+        Outcome::Reused(WindowPlace::AlreadyOpen(investigation_of_330().label().clone()))
     )]
-    #[case::not_open_in_its_session(
-        vec![("Signals", vec![]), ("Workers (hub)", vec!["PR 330 (alice): lazygit"])],
-        Outcome::InSession("session:1".to_string())
-    )]
-    #[case::open_only_in_another_session(
-        vec![("Signals", vec!["PR 330 (alice): investigate"]), ("Workers (hub)", vec![])],
-        Outcome::InSession("session:1".to_string())
-    )]
-    #[case::no_session_for_its_repository(
-        vec![("Signals", vec![]), ("Workers", vec!["PR 330 (alice): investigate"])],
-        Outcome::NewSession
-    )]
-    #[case::open_under_its_tmux_name(
-        vec![("Workers (hub)", vec!["hub:pr:330"])],
-        Outcome::InSession("session:0".to_string())
-    )]
-    fn a_rex_claim_looks_only_in_the_repositorys_session(
-        #[case] tabs: Vec<(&str, Vec<&str>)>,
-        #[case] expected: Outcome,
-    ) {
-        assert_eq!(rex_outcome(&tabs), expected);
-    }
-
-    /// A review the dotfiles launcher opened carries the label hub builds for the same review,
-    /// so hub reuses that tab rather than starting a second review.
-    #[test]
-    fn a_review_tab_the_launcher_opened_is_reused() {
-        let review = on_pr(
-            &hub(),
-            330,
-            PrWindowActivity::Review(ReviewSkill::ReviewCode),
-        );
-        assert_eq!(
-            rex_outcome_for(
-                &review,
-                &[("Workers (hub)", vec!["PR 330 (alice): review-code"])]
-            ),
-            Outcome::Reused(WindowPlace::AlreadyOpenIn(hub_session()))
-        );
+    #[case::only_other_tabs(vec!["tui", "hub#330 (alice): lazygit"], Outcome::InSession("session:tui".to_string()))]
+    #[case::empty(vec![], Outcome::InSession("session:tui".to_string()))]
+    #[case::shorter_number(vec!["hub#33 (alice): investigate"], Outcome::InSession("session:tui".to_string()))]
+    #[case::longer_number(vec!["hub#3300 (alice): investigate"], Outcome::InSession("session:tui".to_string()))]
+    #[case::another_project(vec!["hub-private#330 (alice): investigate"], Outcome::InSession("session:tui".to_string()))]
+    #[case::decision_033_label(vec!["PR 330 (alice): investigate"], Outcome::InSession("session:tui".to_string()))]
+    #[case::tmux_name(vec!["hub:pr:330"], Outcome::InSession("session:tui".to_string()))]
+    fn a_rex_claim_reuses_only_the_exact_label(#[case] tabs: Vec<&str>, #[case] expected: Outcome) {
+        assert_eq!(rex_outcome_for(&investigation_of_330(), &tabs), expected);
     }
 
     /// Each review skill has its own tab, so an open investigation does not swallow a review.
@@ -540,31 +408,27 @@ mod tests {
         assert_eq!(
             rex_outcome_for(
                 &review,
-                &[(
-                    "Workers (hub)",
-                    vec!["PR 330 (alice): investigate", "PR 330 (alice): review-code"]
-                )]
+                &[
+                    "hub#330 (alice): investigate",
+                    "hub#330 (alice): review-code"
+                ]
             ),
-            Outcome::InSession("session:0".to_string())
+            Outcome::InSession("session:tui".to_string())
         );
     }
 
     /// A Rex tab never comes into view, so the status bar is the only sign a launch worked.
     #[rstest]
     #[case(WindowPlace::InView, None)]
-    #[case(WindowPlace::OpenedIn(hub_session()), Some("Opened in Workers (hub)"))]
     #[case(
-        WindowPlace::OpenedInNew(hub_session()),
-        Some("Opened in Workers (hub), a new session")
+        WindowPlace::Opened(investigation_of_330().label().clone()),
+        Some("Opened hub#330 (alice): investigate")
     )]
     #[case(
-        WindowPlace::AlreadyOpenIn(hub_session()),
-        Some("Already open in Workers (hub)")
+        WindowPlace::AlreadyOpen(investigation_of_330().label().clone()),
+        Some("Already open: hub#330 (alice): investigate")
     )]
-    fn each_place_says_where_the_window_is(
-        #[case] place: WindowPlace,
-        #[case] expected: Option<&str>,
-    ) {
+    fn each_place_names_the_tab(#[case] place: WindowPlace, #[case] expected: Option<&str>) {
         assert_eq!(place.notice().as_deref(), expected);
     }
 
@@ -575,10 +439,10 @@ mod tests {
         let failure: anyhow::Result<WindowPlace> = Err(anyhow::anyhow!(
             "exit status: 1: Error: no Rex server is running"
         ))
-        .context("rex session new failed for Workers (hub)");
+        .context("rex window ls failed");
         assert_eq!(
             launch_notice(failure).as_deref(),
-            Some("rex session new failed for Workers (hub): exit status: 1: Error: no Rex server is running")
+            Some("rex window ls failed: exit status: 1: Error: no Rex server is running")
         );
     }
 

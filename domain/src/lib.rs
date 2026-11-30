@@ -1,5 +1,7 @@
 //! Domain types and pure logic for hub.
 
+/// Whether a pull request or issue is mine or someone else's.
+pub mod authorship;
 /// CI failure signals from GitHub Actions.
 pub mod ci;
 /// One failed attempt by the daemon to obtain its credentials.
@@ -22,7 +24,7 @@ pub mod investigation_launcher;
 pub mod investigation_mcp_servers;
 /// Investigation prompts, assembled from parts that say where each came from.
 pub mod investigation_prompt;
-/// What hub calls the windows it opens: a tmux window's name, and a Rex tab's session and label.
+/// What hub calls the windows it opens: a tmux window's name, and a Rex tab's label.
 pub mod investigation_window;
 /// GitHub and Linear issue types and label helpers.
 pub mod issue;
@@ -48,7 +50,7 @@ pub mod pr_turn;
 pub mod pr_window_activity;
 /// Which set of hub's own state a process reads and writes.
 pub mod profile;
-/// The label a project goes by in tmux window names.
+/// The label a project goes by in tmux window names and Rex tab labels.
 pub mod project_short_name;
 /// Why a pull request is waiting on me, as the card counts it.
 pub mod reason_kind;
@@ -56,6 +58,8 @@ pub mod reason_kind;
 pub mod review_skill;
 /// The label a Rex tab hub opens carries.
 pub mod rex_label;
+/// The Rex pane the TUI runs in.
+pub mod rex_pane;
 /// A Rex session's id.
 pub mod rex_session_id;
 /// What the screen showed when an `op read` reached its deadline.
@@ -80,13 +84,12 @@ pub mod waiting_on_me;
 pub mod window_project;
 /// The segments a window name is built from, and the hashes that keep them apart.
 mod window_segment;
-/// The Rex session a signal's tabs open in.
-pub mod workers_session;
 
 // At the crate root because hub-private's workflows name it as `domain::duration_secs` in their
 // `#[serde(with = ...)]` attributes. This repo's own types use `crate::serde_helpers::duration_secs`.
 pub use serde_helpers::duration_secs;
 
+pub use authorship::*;
 pub use ci::*;
 pub use gcp::*;
 pub use github_login::*;
@@ -102,8 +105,8 @@ pub use profile::*;
 pub use project_short_name::*;
 pub use review_skill::*;
 pub use rex_label::*;
+pub use rex_pane::*;
 pub use rex_session_id::*;
 pub use untrusted::*;
 pub use urgency::*;
 pub use window_project::*;
-pub use workers_session::*;

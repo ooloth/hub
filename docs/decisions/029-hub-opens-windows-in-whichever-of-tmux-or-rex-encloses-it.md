@@ -6,8 +6,10 @@ date: 2026-10-26
 
 # 029 — Hub opens its windows in whichever of tmux or Rex encloses it
 
-_Its rule that Rex tabs open in the TUI's session is superseded by
-[032](032-hubs-rex-tabs-open-in-their-repositorys-session.md)._
+_Its rule that Rex tabs open in the TUI's session was superseded by
+[032](032-hubs-rex-tabs-open-in-their-repositorys-session.md), and stands again under
+[035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md), which finds that session
+from `REX_BLOCK` instead of `REX_SESSION`._
 
 ## Forced by
 

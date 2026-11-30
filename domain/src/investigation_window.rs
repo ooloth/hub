@@ -1,9 +1,7 @@
-//! What hub calls the windows it opens: a tmux window's name, and a Rex tab's session and label.
+//! What hub calls the windows it opens: a tmux window's name, and a Rex tab's label.
 
 use crate::window_segment::{clamp, segment, short_hash};
-use crate::{
-    GitHubLogin, PrWindowActivity, ProjectShortName, RexLabel, WindowProject, WorkersSession,
-};
+use crate::{Authorship, PrWindowActivity, ProjectShortName, RexLabel, WindowProject};
 
 /// Longest tmux window name hub will produce. Beyond this the tmux status bar
 /// crowds out everything else.
@@ -51,7 +49,7 @@ impl AlertSource {
 }
 
 /// A window hub opens, named so that a later launch finds it again: by its tmux name in tmux,
-/// and by its label in its session in Rex.
+/// and by its label in the TUI's session in Rex.
 ///
 /// Every tmux name is `<project>:<kind>:<discriminator>`, built through one
 /// constructor per signal kind. The project segment is always a
@@ -67,19 +65,19 @@ impl AlertSource {
 /// a later launch find the window an earlier one opened, by building the same
 /// name again rather than by recording it anywhere.
 ///
-/// Each window also carries what Rex needs: the session its tab belongs in,
-/// built from the same [`WindowProject`] as the name (decision 032), and the
-/// tab's label, by which Rex finds it again (decision 033). In Rex each review
-/// skill has its own label, and so its own tab. tmux ignores both.
+/// Each window also carries its Rex tab's label, by which hub finds the tab
+/// again (decisions 033 and 035). It starts with the same short name as the
+/// tmux name, so two projects' tabs never share a label in the one session
+/// that holds them. In Rex each review skill has its own label, and so its own
+/// tab. tmux ignores it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvestigationWindow {
     name: String,
-    session: WorkersSession,
     label: RexLabel,
 }
 
 impl InvestigationWindow {
-    /// Window for one activity on a pull request `author` opened.
+    /// Window for one activity on a pull request, labelled by who opened it.
     ///
     /// # Panics
     /// Panics if `number` is zero.
@@ -87,24 +85,23 @@ impl InvestigationWindow {
     pub fn pr(
         project: &WindowProject,
         number: u64,
-        author: &GitHubLogin,
+        authorship: &Authorship,
         activity: PrWindowActivity,
     ) -> Self {
-        Self::numbered(
-            project,
-            activity.tmux_kind(),
-            number,
-            RexLabel::pr(number, author, activity.label()),
-        )
+        Self::numbered(project, activity.tmux_kind(), number, |short| {
+            RexLabel::numbered(short, number, authorship, activity.label())
+        })
     }
 
-    /// Window for an investigation of a GitHub issue `author` opened.
+    /// Window for an investigation of a GitHub issue, labelled by who opened it.
     ///
     /// # Panics
     /// Panics if `number` is zero.
     #[must_use]
-    pub fn issue(project: &WindowProject, number: u64, author: &GitHubLogin) -> Self {
-        Self::numbered(project, "issue", number, RexLabel::issue(number, author))
+    pub fn issue(project: &WindowProject, number: u64, authorship: &Authorship) -> Self {
+        Self::numbered(project, "issue", number, |short| {
+            RexLabel::numbered(short, number, authorship, "investigate")
+        })
     }
 
     /// Window for an investigation of a failing CI workflow.
@@ -113,7 +110,9 @@ impl InvestigationWindow {
     /// maps to the window already investigating it.
     #[must_use]
     pub fn ci(project: &WindowProject, workflow: &str) -> Self {
-        Self::for_project(project, "ci", &segment(workflow), RexLabel::ci(workflow))
+        Self::for_project(project, "ci", &segment(workflow), |short| {
+            RexLabel::ci(short, workflow)
+        })
     }
 
     /// Window for an investigation of a log alert.
@@ -133,12 +132,9 @@ impl InvestigationWindow {
             readable.trim_end_matches('-'),
             short_hash(&format!("{env}\u{1}{message}"), IDENTITY_HASH_LEN),
         );
-        Self::for_project(
-            project,
-            source.kind(),
-            &discriminator,
-            RexLabel::alert(source.label(), env, message),
-        )
+        Self::for_project(project, source.kind(), &discriminator, |short| {
+            RexLabel::alert(short, source.label(), env, message)
+        })
     }
 
     /// Window for an investigation of a blocked media item.
@@ -147,52 +143,45 @@ impl InvestigationWindow {
     /// only thing distinguishing one from another.
     #[must_use]
     pub fn media(title: &str) -> Self {
-        Self::build(
-            "media",
-            "item",
-            &segment(title),
-            WorkersSession::unscoped(),
-            RexLabel::media(title),
-        )
+        Self::build("media", "item", &segment(title), RexLabel::media(title))
     }
 
-    fn numbered(project: &WindowProject, kind: &str, number: u64, label: RexLabel) -> Self {
+    fn numbered(
+        project: &WindowProject,
+        kind: &str,
+        number: u64,
+        label: impl FnOnce(&ProjectShortName) -> RexLabel,
+    ) -> Self {
         assert!(number > 0, "signal number must be positive, got {number}");
         Self::for_project(project, kind, &number.to_string(), label)
     }
 
     /// A window named for `project`, whose short name already fits the
-    /// project segment and so must arrive in it unchanged, with its tab in
-    /// the project's repository's session.
+    /// project segment and so must arrive in it unchanged, and starts its tab's
+    /// label too.
     fn for_project(
         project: &WindowProject,
         kind: &str,
         discriminator: &str,
-        label: RexLabel,
+        label: impl FnOnce(&ProjectShortName) -> RexLabel,
     ) -> Self {
         let short_name: &ProjectShortName = project.short_name();
-        let window = Self::build(
-            short_name.as_str(),
-            kind,
-            discriminator,
-            WorkersSession::for_repo(project.repo()),
-            label,
-        );
+        let window = Self::build(short_name.as_str(), kind, discriminator, label(short_name));
         assert_eq!(
             window.name.split(':').next(),
             Some(short_name.as_str()),
             "window {window} does not start with the short name {short_name}"
         );
+        let after_short_name = window.label.as_str().strip_prefix(short_name.as_str());
+        assert!(
+            after_short_name.is_some_and(|rest| rest.starts_with(['#', ' '])),
+            "tab label {} does not start with the short name {short_name}",
+            window.label
+        );
         window
     }
 
-    fn build(
-        project: &str,
-        kind: &str,
-        discriminator: &str,
-        session: WorkersSession,
-        label: RexLabel,
-    ) -> Self {
+    fn build(project: &str, kind: &str, discriminator: &str, label: RexLabel) -> Self {
         assert!(
             kind.len() <= MAX_KIND,
             "kind {kind} exceeds {MAX_KIND} characters"
@@ -219,17 +208,7 @@ impl InvestigationWindow {
             "window name {name} contains whitespace"
         );
 
-        Self {
-            name,
-            session,
-            label,
-        }
-    }
-
-    /// The Rex session this window's tab belongs in.
-    #[must_use]
-    pub const fn session(&self) -> &WorkersSession {
-        &self.session
+        Self { name, label }
     }
 
     /// The label this window's Rex tab carries.
@@ -249,13 +228,14 @@ impl std::fmt::Display for InvestigationWindow {
 mod tests {
     use super::{AlertSource, InvestigationWindow, MAX_LEN};
     use crate::{
-        GitHubLogin, PrWindowActivity, ProjectShortName, RepoSlug, ReviewSkill, WindowProject,
+        Authorship, GitHubLogin, PrWindowActivity, ProjectShortName, RepoSlug, ReviewSkill,
+        WindowProject,
     };
     use proptest::prelude::*;
     use rstest::rstest;
 
-    fn alice() -> GitHubLogin {
-        GitHubLogin::parse("alice").unwrap()
+    fn alice() -> Authorship {
+        Authorship::Theirs(GitHubLogin::parse("alice").unwrap())
     }
 
     fn project(short: &ProjectShortName, repo: &RepoSlug) -> WindowProject {
@@ -533,7 +513,7 @@ mod tests {
     }
 
     /// Truncation must not be able to manufacture a collision. The names are compared, not the
-    /// windows, because the two windows' sessions differ whatever their names are.
+    /// windows, because the two windows' labels differ whatever their names are.
     #[test]
     fn two_long_projects_sharing_a_prefix_get_different_window_names() {
         assert_ne!(
@@ -562,36 +542,62 @@ mod tests {
         );
     }
 
-    /// Every kind of window for one repository puts its tab in that repository's session, so a
-    /// lookup never searches another repository's tabs.
-    #[rstest]
-    #[case(pr(&short("hub"), &hub_repo(), 330))]
-    #[case(issue(&short("hub"), &hub_repo(), 412))]
-    #[case(ci(&short("hub"), &hub_repo(), "lint"))]
-    #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"))]
-    #[case(lazygit(&short("hub"), &hub_repo(), 330))]
-    #[case(octo(&short("hub"), &hub_repo(), 330))]
-    #[case(diff(&short("hub"), &hub_repo(), 330))]
-    fn a_repositorys_windows_open_in_its_session(#[case] window: InvestigationWindow) {
-        assert_eq!(window.session().label(), "Workers (hub)");
-    }
-
-    /// The session is named after the repository, not the short name, so it matches the session
-    /// the dotfiles launcher picks for the same repository.
+    /// A chosen short name replaces the repository's in the tab's label too, so tmux and Rex
+    /// call the project the same thing.
     #[test]
-    fn a_chosen_short_name_does_not_rename_the_session() {
+    fn a_chosen_short_name_names_the_tab() {
         let window = pr(&short("h"), &hub_repo(), 7);
         assert_eq!(window.to_string(), "h:pr:7");
-        assert_eq!(window.session().label(), "Workers (hub)");
+        assert_eq!(window.label().as_str(), "h#7 (alice): investigate");
     }
 
-    /// Media signals carry no repository, so their tabs have no repository's session to join.
-    #[test]
-    fn a_media_window_opens_in_plain_workers() {
-        assert_eq!(
-            InvestigationWindow::media("Item A").session().label(),
-            "Workers"
-        );
+    /// My own pull requests and issues leave the author out of the label.
+    #[rstest]
+    #[case(
+        InvestigationWindow::pr(&project(&short("hub"), &hub_repo()), 205, &Authorship::Mine, PrWindowActivity::Investigate),
+        "hub#205: investigate"
+    )]
+    #[case(
+        InvestigationWindow::issue(&project(&short("hub"), &hub_repo()), 412, &Authorship::Mine),
+        "hub#412: investigate"
+    )]
+    fn my_own_signal_leaves_the_author_out(
+        #[case] window: InvestigationWindow,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(window.label().as_str(), expected);
+    }
+
+    proptest! {
+        /// Every project-scoped tab's label starts with the project's short name, which is what
+        /// keeps two projects' tabs apart in one session. Each case also runs the assertion in
+        /// `for_project`.
+        #[test]
+        fn every_project_scoped_label_starts_with_the_short_name(
+            project in short_names(),
+            number in 1u64..=u64::MAX,
+            text in "(.|\n){0,60}",
+        ) {
+            for window in [
+                pr(&project, &hub_repo(), number),
+                issue(&project, &hub_repo(), number),
+                ci(&project, &hub_repo(), &text),
+                alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
+            ] {
+                let label = window.label().as_str();
+                let rest = label.strip_prefix(project.as_str());
+                prop_assert!(rest.is_some_and(|rest| rest.starts_with(['#', ' '])), "{}", label);
+            }
+        }
+
+        /// A later launch finds a tab by building its label again.
+        #[test]
+        fn labels_are_deterministic(project in short_names(), workflow in ".*") {
+            prop_assert_eq!(
+                ci(&project, &hub_repo(), &workflow).label().clone(),
+                ci(&project, &hub_repo(), &workflow).label().clone(),
+            );
+        }
     }
 
     #[test]
@@ -600,34 +606,34 @@ mod tests {
         let _ = pr(&of("ooloth/hub"), &slug("ooloth/hub"), 0);
     }
 
-    /// Every kind of tab has the label decision 033 gives it.
+    /// Every kind of tab has the label decision 035 gives it.
     #[rstest]
-    #[case(pr(&short("hub"), &hub_repo(), 12), "PR 12 (alice): investigate")]
-    #[case(lazygit(&short("hub"), &hub_repo(), 12), "PR 12 (alice): lazygit")]
-    #[case(octo(&short("hub"), &hub_repo(), 12), "PR 12 (alice): octo")]
-    #[case(diff(&short("hub"), &hub_repo(), 12), "PR 12 (alice): diff")]
-    #[case(issue(&short("hub"), &hub_repo(), 412), "Issue 412 (alice): investigate")]
-    #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "CI test-suite: investigate")]
-    #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "Loki prod boom: investigate")]
-    #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "GCP prod boom: investigate")]
+    #[case(pr(&short("hub"), &hub_repo(), 12), "hub#12 (alice): investigate")]
+    #[case(lazygit(&short("hub"), &hub_repo(), 12), "hub#12 (alice): lazygit")]
+    #[case(octo(&short("hub"), &hub_repo(), 12), "hub#12 (alice): octo")]
+    #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
+    #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
+    #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
+    #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]
+    #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "hub GCP prod boom: investigate")]
     #[case(
         InvestigationWindow::media("Some Show"),
         "Media Some Show: investigate"
     )]
-    fn each_tab_is_labelled_as_decision_033_says(
+    fn each_tab_is_labelled_as_decision_035_says(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
     ) {
         assert_eq!(window.label().as_str(), expected);
     }
 
-    /// `monitor-prs` counts a review only when the label names the skill the tab runs.
+    /// Each review skill has its own tab, named after the skill it runs.
     #[rstest]
-    #[case(ReviewSkill::ReviewCode, "PR 12 (alice): review-code")]
-    #[case(ReviewSkill::ReviewConverge, "PR 12 (alice): review-converge")]
+    #[case(ReviewSkill::ReviewCode, "hub#12 (alice): review-code")]
+    #[case(ReviewSkill::ReviewConverge, "hub#12 (alice): review-converge")]
     #[case(
         ReviewSkill::ReviewPrCommentsConverge,
-        "PR 12 (alice): review-pr-comments-converge"
+        "hub#12 (alice): review-pr-comments-converge"
     )]
     fn a_review_tab_names_its_skill(#[case] skill: ReviewSkill, #[case] expected: &str) {
         let window = on_pr(
@@ -638,7 +644,7 @@ mod tests {
         );
         assert_eq!(window.label().as_str(), expected);
         assert_eq!(
-            format!("PR 12 (alice): {}", &skill.slash_command()[1..]),
+            format!("hub#12 (alice): {}", &skill.slash_command()[1..]),
             expected
         );
     }

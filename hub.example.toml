@@ -11,7 +11,7 @@
 
 [credentials]
 github_token    = "op://Scripts/GitHub/personal-access-token"
-github_username = "your-github-username"
+github_username = "your-github-username"                      # a GitHub login; your own PRs and issues leave it out of Rex tab labels
 # linear_token  = "op://Scripts/Linear/api-key"   # required if using linear workflows
 # loki_token    = "op://Scripts/Loki/token"        # optional; omit for VPN-only endpoints
 
@@ -19,10 +19,10 @@ github_username = "your-github-username"
 # Use [[project.workflow]] for codebase-level observations (PRs, issues, CI).
 
 # `name` (shown on alert rows and the status bar) and `short_name` (shown in
-# tmux window names) both default to the repository's name.
+# tmux window names and Rex tab labels) both default to the repository's name.
 [[project]]
 repo = "ooloth/hub"
-# short_name = "h"  # windows read h:pr:12 instead of hub:pr:12
+# short_name = "h"  # windows read h:pr:12 and tabs h#12: investigate, instead of hub:pr:12 and hub#12: investigate
 
 [[project.workflow]]
 name = "github-prs"

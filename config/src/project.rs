@@ -9,7 +9,7 @@ use crate::toml;
 pub struct Project {
     /// What the TUI calls the project. The repository's name unless `name` is set.
     pub name: String,
-    /// What tmux window names call the project. The repository's name unless
+    /// What tmux window names and Rex tab labels call the project. The repository's name unless
     /// `short_name` is set.
     pub short_name: ProjectShortName,
     /// The project's GitHub repository, which also locates its clone.

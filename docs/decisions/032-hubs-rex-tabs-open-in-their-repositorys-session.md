@@ -1,10 +1,13 @@
 ---
 number: 032
-status: accepted
+status: superseded by 035
 date: 2026-11-04
 ---
 
 # 032 — hub's Rex tabs open in the background, in their repository's session
+
+_Superseded by [035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md): tabs open
+in the TUI's session._
 
 ## Forced by
 

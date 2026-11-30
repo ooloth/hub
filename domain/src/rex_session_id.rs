@@ -2,8 +2,8 @@
 
 /// A Rex session's id as Rex prints it, such as `session:01a1…`.
 ///
-/// hub reads one from `rex session list` and passes it back with `-s` to list
-/// or open that session's tabs. Holding one is proof the value was non-empty;
+/// hub reads one from the `session_id` a `rex window ls` listing prints and
+/// passes it back with `-s` to open a tab in that session. Holding one is proof the value was non-empty;
 /// whether the session still exists is the Rex server's to say, and it says so
 /// when asked.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -183,7 +183,7 @@ async fn main() -> Result<()> {
 fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
     let params = workflows::status::StatusParams {
         github_token: config.github_token.clone(),
-        github_username: config.github_username.clone(),
+        github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
@@ -223,7 +223,7 @@ fn request_refresh(
     if let Some(d) = delay {
         let params = workflows::status::StatusParams {
             github_token: config.github_token.clone(),
-            github_username: config.github_username.clone(),
+            github_username: config.github_username.as_str().to_string(),
             pr_repos: config.github_pr_repos(),
             issue_repos: config.github_issue_repos(),
             ci_repos: config.github_ci_repos(),
@@ -480,20 +480,25 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
 }
 
 fn open_pr_diff(app: &mut App, config: &config::Config, repo: &str, number: u64, author: &str) {
-    let Some(author) = author_login(app, author, &format!("PR #{number}")) else {
+    let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
     let project = config.projects.window_project_for(&signal_repo(repo));
-    report_launch(app, show_pr_diff(&project, number, &author));
+    report_launch(app, show_pr_diff(&project, number, &authorship));
 }
 
 fn show_pr_diff(
     project: &domain::WindowProject,
     number: u64,
-    author: &domain::GitHubLogin,
+    authorship: &domain::Authorship,
 ) -> Result<terminal::WindowPlace> {
     let vacant = match terminal::claim(
-        &domain::InvestigationWindow::pr(project, number, author, domain::PrWindowActivity::Diff),
+        &domain::InvestigationWindow::pr(
+            project,
+            number,
+            authorship,
+            domain::PrWindowActivity::Diff,
+        ),
         "opening the diff",
     )? {
         terminal::WindowClaim::Reused(place) => return Ok(place),
@@ -505,8 +510,8 @@ fn show_pr_diff(
     vacant.open(None, &[], &cmd)
 }
 
-/// Puts what became of a launch in the status bar: the error, or where the
-/// window is when the user cannot see it (decision 032).
+/// Puts what became of a launch in the status bar: the error, or which tab
+/// opened or was already open when the user cannot see it (decision 035).
 fn report_launch(app: &mut App, result: Result<terminal::WindowPlace>) {
     if let Some(notice) = terminal::launch_notice(result) {
         app.ui.flash = Some(notice);
@@ -524,15 +529,21 @@ fn signal_repo(repo: &str) -> domain::RepoSlug {
         .unwrap_or_else(|err| unreachable!("signal carried a repo that is not a slug: {err}"))
 }
 
-/// The login `subject`'s signal carried, such as `PR #12`'s, or `None` with why it is not a
-/// GitHub login shown to the user.
+/// Whether `subject`'s signal is mine, from the login it carried, such as `PR #12`'s, or `None`
+/// with why that login is not a GitHub login shown to the user.
 ///
-/// A tab's label names the login, so one that could change what the label says stops the launch
-/// rather than the signal (decision 033). The message says "window" in tmux and Rex alike,
-/// because it is written before hub knows the terminal, and Rex calls a tab a window too.
-fn author_login(app: &mut App, raw: &str, subject: &str) -> Option<domain::GitHubLogin> {
+/// A tab's label names someone else's login, so one that could change what the label says stops
+/// the launch rather than the signal (decisions 033 and 035). The message says "window" in tmux
+/// and Rex alike, because it is written before hub knows the terminal, and Rex calls a tab a
+/// window too.
+fn authorship(
+    app: &mut App,
+    config: &config::Config,
+    raw: &str,
+    subject: &str,
+) -> Option<domain::Authorship> {
     match domain::GitHubLogin::parse(raw) {
-        Ok(author) => Some(author),
+        Ok(author) => Some(domain::Authorship::of(author, &config.github_username)),
         Err(reason) => {
             app.ui.flash = Some(format!("couldn't open a window for {subject}: {reason}"));
             None
@@ -586,13 +597,13 @@ async fn handle_launch_issue(
     number: u64,
     author: &str,
 ) {
-    let Some(author) = author_login(app, author, &format!("issue #{number}")) else {
+    let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
         return;
     };
     let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
         return;
     };
-    let window = domain::InvestigationWindow::issue(&project.window_project(), number, &author);
+    let window = domain::InvestigationWindow::issue(&project.window_project(), number, &authorship);
     let result = investigations::launch(
         investigations::issue::config(&repo, number),
         &window,
@@ -612,7 +623,7 @@ async fn handle_launch_pr(
     author: &str,
     head_branch: String,
 ) {
-    let Some(author) = author_login(app, author, &format!("PR #{number}")) else {
+    let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
     let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
@@ -621,7 +632,7 @@ async fn handle_launch_pr(
     let window = domain::InvestigationWindow::pr(
         &project.window_project(),
         number,
-        &author,
+        &authorship,
         domain::PrWindowActivity::Investigate,
     );
     let result = investigations::launch(
@@ -644,7 +655,12 @@ async fn handle_review_pr(
     target: &PrReviewTarget,
     review: PrReview,
 ) {
-    let Some(author) = author_login(app, &target.author, &format!("PR #{}", target.number)) else {
+    let Some(authorship) = authorship(
+        app,
+        config,
+        &target.author,
+        &format!("PR #{}", target.number),
+    ) else {
         return;
     };
     let Some(project) = tracked_project(app, config, &signal_repo(&target.repo)) else {
@@ -653,7 +669,7 @@ async fn handle_review_pr(
     let window = domain::InvestigationWindow::pr(
         &project.window_project(),
         target.number,
-        &author,
+        &authorship,
         domain::PrWindowActivity::Review(review.skill()),
     );
     let result = investigations::launch(
@@ -762,16 +778,18 @@ async fn handle_open_pr_tool(
     author: &str,
     head_branch: String,
 ) {
-    let Some(author) = author_login(app, author, &format!("PR #{number}")) else {
+    let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
     let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
         return;
     };
     let result = match tool {
-        PrTool::Octo => investigations::open_in_octo(&project, number, &author, &head_branch).await,
+        PrTool::Octo => {
+            investigations::open_in_octo(&project, number, &authorship, &head_branch).await
+        }
         PrTool::Lazygit => {
-            investigations::open_in_lazygit(&project, number, &author, &head_branch).await
+            investigations::open_in_lazygit(&project, number, &authorship, &head_branch).await
         }
     };
     report_launch(app, result);

@@ -208,14 +208,14 @@ impl EphemeralWorktree {
 pub(crate) async fn open_in_lazygit(
     project: &config::Project,
     number: u64,
-    author: &domain::GitHubLogin,
+    authorship: &domain::Authorship,
     head_branch: &str,
 ) -> Result<WindowPlace> {
     let vacant = match claim(
         &domain::InvestigationWindow::pr(
             &project.window_project(),
             number,
-            author,
+            authorship,
             domain::PrWindowActivity::Lazygit,
         ),
         "opening lazygit",
@@ -235,14 +235,14 @@ pub(crate) async fn open_in_lazygit(
 pub(crate) async fn open_in_octo(
     project: &config::Project,
     number: u64,
-    author: &domain::GitHubLogin,
+    authorship: &domain::Authorship,
     head_branch: &str,
 ) -> Result<WindowPlace> {
     let vacant = match claim(
         &domain::InvestigationWindow::pr(
             &project.window_project(),
             number,
-            author,
+            authorship,
             domain::PrWindowActivity::Octo,
         ),
         "opening in neovim",
@@ -336,7 +336,7 @@ mod tests {
     fn hub_config_with(launcher: domain::InvestigationLauncher) -> config::Config {
         config::Config {
             github_token: secrecy::Secret::new("tok".to_string()),
-            github_username: "user".to_string(),
+            github_username: domain::GitHubLogin::parse("user").unwrap(),
             linear_token: None,
             loki_token: None,
             extra_credentials: std::collections::HashMap::new(),
@@ -390,10 +390,10 @@ mod tests {
         let path = dir.join("supporting-data.json");
         std::fs::write(&path, "{}").unwrap();
 
-        let err = discard(anyhow::anyhow!("rex session new failed"), None, Some(&path)).await;
+        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
 
         assert!(!path.exists(), "{} is still there", path.display());
-        assert_eq!(format!("{err:#}"), "rex session new failed");
+        assert_eq!(format!("{err:#}"), "rex window new failed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -405,13 +405,13 @@ mod tests {
             std::process::id()
         ));
 
-        let err = discard(anyhow::anyhow!("rex session new failed"), None, Some(&path)).await;
+        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
 
         let shown = format!("{err:#}");
         assert!(
             shown.starts_with("left behind after the failed launch: couldn't remove ")
                 && shown.contains("hub-discard-never-written-")
-                && shown.ends_with(": rex session new failed"),
+                && shown.ends_with(": rex window new failed"),
             "{shown}"
         );
     }

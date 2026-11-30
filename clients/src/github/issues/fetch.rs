@@ -288,14 +288,19 @@ mod tests {
     fn an_issue_an_app_opened_labels_its_tab() {
         let issue = renovate_issue();
         let author = domain::GitHubLogin::parse(&issue.author).unwrap();
+        let me = domain::GitHubLogin::parse("alice").unwrap();
         let project = domain::WindowProject::new(
             domain::ProjectShortName::parse("renovate").unwrap(),
             issue.repo.clone(),
         );
-        let window = domain::InvestigationWindow::issue(&project, issue.number, &author);
+        let window = domain::InvestigationWindow::issue(
+            &project,
+            issue.number,
+            &domain::Authorship::of(author, &me),
+        );
         assert_eq!(
             window.label().as_str(),
-            "Issue 41263 (renovate): investigate"
+            "renovate#41263 (renovate): investigate"
         );
     }
 

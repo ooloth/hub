@@ -1,12 +1,13 @@
 //! Every Rex invocation hub makes.
 //!
-//! Rex calls a window a tab, and its CLI calls it a window. Every call names
-//! the session explicitly, because hub's tabs open in their repository's
-//! session rather than the TUI's (decision 032).
+//! Rex calls a window a tab, and its CLI calls it a window. hub's tabs open in
+//! the session that holds the TUI's pane (decision 035). The listing names that
+//! session through the pane, and a new tab names it by the id the listing
+//! printed, so the tab opens where hub looked.
 
 use super::window::OpenWindow;
 use anyhow::{bail, Context, Result};
-use domain::RexSessionId;
+use domain::{RexPane, RexSessionId};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
@@ -23,26 +24,22 @@ const ENV: &str = "/usr/bin/env";
 /// command means the same on every machine; hub writes every command it runs.
 const SHELL: &str = "/bin/sh";
 
-/// A Rex session, as `rex session list` reports it.
-pub(super) struct RexSession {
-    pub(super) id: RexSessionId,
-    pub(super) label: String,
+/// The session that holds a pane, and the windows open in it.
+#[derive(Debug)]
+pub(super) struct SessionWindows {
+    pub(super) session: RexSessionId,
+    pub(super) windows: Vec<OpenWindow>,
 }
 
-/// Every session the Rex server has.
-pub(super) fn sessions() -> Result<Vec<RexSession>> {
-    let out = run(&["session".into(), "list".into(), "--json".into()])
-        .context("rex session list failed")?;
-    parse_session_listing(&out)
-}
-
-/// Windows open in the session.
-pub(super) fn open_windows(session: &RexSessionId) -> Result<Vec<OpenWindow>> {
+/// The session that holds `pane`, and the windows open in it.
+///
+/// Rex reads a pane's id given as `-s` as the session that holds the pane now.
+pub(super) fn open_windows(pane: &RexPane) -> Result<SessionWindows> {
     let out = run(&[
         "window".into(),
         "ls".into(),
         "-s".into(),
-        session.as_str().into(),
+        pane.as_str().into(),
         "--json".into(),
     ])
     .context("rex window ls failed")?;
@@ -60,20 +57,6 @@ pub(super) fn new_window(
 ) -> Result<()> {
     let _ = run(&new_window_args(session, name, cwd, env, command))
         .with_context(|| format!("rex window new failed for {name}"))?;
-    Ok(())
-}
-
-/// Creates the session labelled `label`, with a window labelled `name`
-/// running `command` as its first window.
-pub(super) fn new_session(
-    label: &str,
-    name: &str,
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    command: &str,
-) -> Result<()> {
-    let _ = run(&new_session_args(label, name, cwd, env, command))
-        .with_context(|| format!("rex session new failed for {label}"))?;
     Ok(())
 }
 
@@ -125,41 +108,7 @@ fn new_window_args(
     args
 }
 
-/// The arguments to `rex` that create a session whose first window runs the
-/// command.
-///
-/// # Panics
-/// Panics if `label` or `name` starts with `-`, which `rex` would read as an
-/// option, or if the command or its environment is refused by
-/// [`command_args`].
-fn new_session_args(
-    label: &str,
-    name: &str,
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    command: &str,
-) -> Vec<OsString> {
-    assert!(
-        !label.starts_with('-'),
-        "session label must not start with '-', got {label}"
-    );
-    assert!(
-        !name.starts_with('-'),
-        "window name must not start with '-', got {name}"
-    );
-    let mut args: Vec<OsString> = vec![
-        "session".into(),
-        "new".into(),
-        label.into(),
-        "--window".into(),
-        name.into(),
-    ];
-    args.extend(command_args(cwd, env, command));
-    args
-}
-
-/// The directory option and the command a new terminal runs, shared by a new
-/// window and a new session.
+/// The directory option and the command a new window runs.
 ///
 /// # Panics
 /// Panics if `command` is empty, or if an environment key is empty, contains
@@ -201,10 +150,18 @@ fn command_args(cwd: Option<&Path>, env: &[(String, String)], command: &str) -> 
 /// than rejected.
 ///
 /// # Errors
-/// Returns an error when the output is not a listing of windows with ids.
-fn parse_window_listing(listing: &str) -> Result<Vec<OpenWindow>> {
+/// Returns an error when the output is not a listing of a session's windows,
+/// each with an id.
+fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
     let parsed: serde_json::Value =
         serde_json::from_str(listing).context("rex window ls printed something other than JSON")?;
+    let Some(session) = parsed
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(RexSessionId::parse)
+    else {
+        bail!("rex window ls printed no session_id");
+    };
     let Some(windows) = parsed.get("windows").and_then(serde_json::Value::as_array) else {
         bail!("rex window ls printed no windows array");
     };
@@ -222,48 +179,15 @@ fn parse_window_listing(listing: &str) -> Result<Vec<OpenWindow>> {
             name: name.to_string(),
         });
     }
-    Ok(open)
-}
-
-/// Reads `rex session list --json` output.
-///
-/// A session without a label cannot be one hub looks for, so it is skipped
-/// rather than rejected.
-///
-/// # Errors
-/// Returns an error when the output is not a listing of sessions with ids.
-fn parse_session_listing(listing: &str) -> Result<Vec<RexSession>> {
-    let parsed: serde_json::Value = serde_json::from_str(listing)
-        .context("rex session list printed something other than JSON")?;
-    let Some(sessions) = parsed.get("sessions").and_then(serde_json::Value::as_array) else {
-        bail!("rex session list printed no sessions array");
-    };
-
-    let mut found = Vec::with_capacity(sessions.len());
-    for session in sessions {
-        let Some(id) = session
-            .get("session_id")
-            .and_then(serde_json::Value::as_str)
-            .and_then(RexSessionId::parse)
-        else {
-            bail!("rex session list printed a session without a session_id");
-        };
-        let Some(label) = session.get("label").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        found.push(RexSession {
-            id,
-            label: label.to_string(),
-        });
-    }
-    Ok(found)
+    Ok(SessionWindows {
+        session,
+        windows: open,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        new_session_args, new_window_args, parse_session_listing, parse_window_listing, ENV, SHELL,
-    };
+    use super::{new_window_args, parse_window_listing, ENV, SHELL};
     use domain::RexSessionId;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -302,6 +226,7 @@ mod tests {
     fn pairs(listing: &str) -> Vec<(String, String)> {
         parse_window_listing(listing)
             .unwrap()
+            .windows
             .into_iter()
             .map(|window| (window.id, window.name))
             .collect()
@@ -326,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_label_containing_spaces_and_colons_survives_parsing() {
-        let listing = r#"{"windows":[{"window_id":"window:a","label":"my long: name"}]}"#;
+        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:a","label":"my long: name"}]}"#;
         assert_eq!(
             pairs(listing),
             vec![("window:a".to_string(), "my long: name".to_string())]
@@ -335,17 +260,37 @@ mod tests {
 
     #[test]
     fn a_window_without_a_label_is_skipped() {
-        let listing =
-            r#"{"windows":[{"window_id":"window:a"},{"window_id":"window:b","label":"hub:pr:1"}]}"#;
+        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:a"},{"window_id":"window:b","label":"hub:pr:1"}]}"#;
         assert_eq!(
             pairs(listing),
             vec![("window:b".to_string(), "hub:pr:1".to_string())]
         );
     }
 
+    /// A new tab opens in the session the listing named, so the listing has to name one.
+    #[test]
+    fn a_listing_names_the_session_that_holds_the_pane() {
+        assert_eq!(
+            parse_window_listing(LISTING).unwrap().session.as_str(),
+            "session:01a17aa1-051b-7b98-a328-ba981c77fd28"
+        );
+    }
+
+    #[rstest]
+    #[case::no_session_id(r#"{"windows":[]}"#)]
+    #[case::empty_session_id(r#"{"session_id":"","windows":[]}"#)]
+    #[case::session_id_not_text(r#"{"session_id":5,"windows":[]}"#)]
+    fn a_listing_that_names_no_session_is_an_error(#[case] listing: &str) {
+        let message = format!("{:#}", parse_window_listing(listing).unwrap_err());
+        assert!(message.contains("session_id"), "{message}");
+    }
+
     #[test]
     fn a_session_with_no_windows_parses_to_no_windows() {
-        assert_eq!(pairs(r#"{"windows":[]}"#), Vec::<(String, String)>::new());
+        assert_eq!(
+            pairs(r#"{"session_id":"session:a","windows":[]}"#),
+            Vec::<(String, String)>::new()
+        );
     }
 
     #[test]
@@ -360,105 +305,10 @@ mod tests {
 
     #[test]
     fn a_window_without_an_id_is_an_error() {
-        assert!(parse_window_listing(r#"{"windows":[{"label":"hub:pr:1"}]}"#).is_err());
-    }
-
-    /// What `rex session list --json` printed on 2026-11-04, Rex 0.0.1793420730.
-    const SESSION_LISTING: &str = r#"{
-      "sessions": [
-        {
-          "session_id": "session:01a1947a-6cb7-7a41-8705-cc758ca2c81f",
-          "label": "Signals"
-        },
-        {
-          "session_id": "session:01a1a4a2-217f-7a19-8127-7d06ef12e0c6",
-          "label": "Workers (hub)"
-        }
-      ]
-    }"#;
-
-    fn session_pairs(listing: &str) -> Vec<(String, String)> {
-        parse_session_listing(listing)
-            .unwrap()
-            .into_iter()
-            .map(|session| (session.id.as_str().to_string(), session.label))
-            .collect()
-    }
-
-    #[test]
-    fn a_session_listing_pairs_each_session_id_with_its_label() {
-        assert_eq!(
-            session_pairs(SESSION_LISTING),
-            vec![
-                (
-                    "session:01a1947a-6cb7-7a41-8705-cc758ca2c81f".to_string(),
-                    "Signals".to_string()
-                ),
-                (
-                    "session:01a1a4a2-217f-7a19-8127-7d06ef12e0c6".to_string(),
-                    "Workers (hub)".to_string()
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_session_without_a_label_is_skipped() {
-        let listing = r#"{"sessions":[{"session_id":"session:a"},{"session_id":"session:b","label":"Workers"}]}"#;
-        assert_eq!(
-            session_pairs(listing),
-            vec![("session:b".to_string(), "Workers".to_string())]
-        );
-    }
-
-    #[rstest]
-    #[case::not_json("Error: server not running")]
-    #[case::no_sessions_array(r#"{"revision":5}"#)]
-    #[case::a_session_without_an_id(r#"{"sessions":[{"label":"Workers (hub)"}]}"#)]
-    #[case::a_session_with_an_empty_id(r#"{"sessions":[{"session_id":"","label":"Workers"}]}"#)]
-    fn a_session_listing_that_is_not_one_is_an_error(#[case] listing: &str) {
-        assert!(parse_session_listing(listing).is_err());
-    }
-
-    #[test]
-    fn the_arguments_create_a_session_whose_first_window_runs_the_command() {
-        let args = new_session_args(
-            "Workers (hub)",
-            "hub:pr:92",
-            Some(Path::new("/tmp/worktree")),
-            &[("HUB_SYSTEM_PROMPT".to_string(), "be careful".to_string())],
-            "claude \"$HUB_SYSTEM_PROMPT\"",
-        );
-        assert_eq!(
-            args,
-            os(&[
-                "session",
-                "new",
-                "Workers (hub)",
-                "--window",
-                "hub:pr:92",
-                "-c",
-                "/tmp/worktree",
-                "--",
-                ENV,
-                "HUB_SYSTEM_PROMPT=be careful",
-                SHELL,
-                "-c",
-                "claude \"$HUB_SYSTEM_PROMPT\"",
-            ])
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "session label must not start with '-'")]
-    fn a_session_label_starting_with_a_dash_is_refused() {
-        let _ = new_session_args("-Workers", "hub:pr:1", None, &[], "true");
-    }
-
-    #[test]
-    #[should_panic(expected = "window name must not start with '-'")]
-    fn a_new_sessions_window_name_starting_with_a_dash_is_refused() {
-        let _ = new_session_args("Workers", "-hub:pr:1", None, &[], "true");
+        assert!(parse_window_listing(
+            r#"{"session_id":"session:a","windows":[{"label":"hub:pr:1"}]}"#
+        )
+        .is_err());
     }
 
     fn os(args: &[&str]) -> Vec<OsString> {
@@ -528,8 +378,8 @@ mod tests {
         );
     }
 
-    /// `InvestigationWindow` trims leading dashes, so only a bug reaches this,
-    /// and `rex` would read the name as an option.
+    /// A `RexLabel` never starts with `-`, so only a bug reaches this, and
+    /// `rex` would read the name as an option.
     #[test]
     #[should_panic(expected = "must not start with '-'")]
     fn a_window_name_starting_with_a_dash_is_refused() {
@@ -546,13 +396,6 @@ mod tests {
     fn values_seen_by_the_command(env: &[(String, String)]) -> Vec<String> {
         values_seen_by(env, |env, command| {
             new_window_args(&session(), "hub:pr:1", None, env, command)
-        })
-    }
-
-    /// The values a new session's first window's command sees, in order.
-    fn values_seen_by_the_new_sessions_command(env: &[(String, String)]) -> Vec<String> {
-        values_seen_by(env, |env, command| {
-            new_session_args("Workers (hub)", "hub:pr:1", None, env, command)
         })
     }
 
@@ -601,20 +444,6 @@ mod tests {
                 .map(|(i, value)| (format!("HUB_VALUE_{i}"), value.clone()))
                 .collect();
             prop_assert_eq!(values_seen_by_the_command(&env), values);
-        }
-
-        /// A new session's first window gets the same wrapper, so the same
-        /// holds when hub creates the session.
-        #[test]
-        fn every_value_reaches_a_new_sessions_command_byte_for_byte(
-            values in prop::collection::vec("[^\\x00]{0,300}", 1..4),
-        ) {
-            let env: Vec<(String, String)> = values
-                .iter()
-                .enumerate()
-                .map(|(i, value)| (format!("HUB_VALUE_{i}"), value.clone()))
-                .collect();
-            prop_assert_eq!(values_seen_by_the_new_sessions_command(&env), values);
         }
     }
 }

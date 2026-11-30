@@ -16,9 +16,10 @@ Types and pure business logic. The shared vocabulary of the system.
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
 - `RepoSlug`, `UntrustedText` and the investigation types `InvestigationPrompt` and
   `InvestigationWindow`
-- `ProjectShortName`, what a project is called in tmux window names (`project_short_name.rs`)
-- the window and tab types: `GitHubLogin`, `RexLabel`, `WorkersSession`, `RexSessionId`,
-  `WindowProject`, `PrWindowActivity` and `ReviewSkill`, one file each, and
+- `ProjectShortName`, what a project is called in tmux window names and Rex tab labels
+  (`project_short_name.rs`)
+- the window and tab types: `GitHubLogin`, `Authorship`, `RexLabel`, `RexPane`,
+  `RexSessionId`, `WindowProject`, `PrWindowActivity` and `ReviewSkill`, one file each, and
   `window_segment.rs`, which turns external text into the segments of a window name
 
 `lib.rs` names every module with a line on what it holds, including those this list leaves out,

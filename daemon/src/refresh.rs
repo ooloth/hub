@@ -7,7 +7,7 @@ use workflows::status::{Refresh, StatusParams};
 pub(crate) fn params(config: &config::Config) -> StatusParams {
     StatusParams {
         github_token: config.github_token.clone(),
-        github_username: config.github_username.clone(),
+        github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),

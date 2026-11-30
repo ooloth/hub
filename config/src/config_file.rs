@@ -16,6 +16,7 @@ use crate::toml;
 #[derive(Debug, Clone)]
 pub struct ConfigFile {
     credentials: toml::CredentialsToml,
+    github_username: domain::GitHubLogin,
     projects: crate::Projects,
     monitor: Option<toml::Monitor>,
     investigation_mcp_servers: domain::InvestigationMcpServers,
@@ -26,9 +27,9 @@ impl ConfigFile {
     /// Reads `hub.toml` from the working directory.
     ///
     /// # Errors
-    /// Returns an error if `hub.toml` is missing or malformed, lacks a required credential, names
-    /// an investigation launcher that is not an absolute path, or gives a project a label hub
-    /// refuses.
+    /// Returns an error if `hub.toml` is missing or malformed, lacks a required credential, has a
+    /// `github_username` that is not a GitHub login, names an investigation launcher that is not
+    /// an absolute path, or gives a project a `name` or `short_name` hub refuses.
     pub fn read() -> Result<Self> {
         Self::read_from("hub.toml")
     }
@@ -36,13 +37,14 @@ impl ConfigFile {
     /// Reads the `hub.toml` at `path`, as [`ConfigFile::read`] does.
     pub(crate) fn read_from(path: &str) -> Result<Self> {
         let hub_toml = toml::parse_file(path)?;
-        validate_required(&hub_toml.credentials)?;
+        let github_username = validate_required(&hub_toml.credentials)?;
         let investigation_mcp_servers = hub_toml.investigation.mcp_servers()?;
         let investigation_launcher = hub_toml.investigation.launcher()?;
         let projects = crate::Projects::resolve(hub_toml.project)
             .context("hub.toml has a [[project]] hub cannot use")?;
         Ok(Self {
             credentials: hub_toml.credentials,
+            github_username,
             projects,
             monitor: hub_toml.monitor,
             investigation_mcp_servers,
@@ -83,7 +85,7 @@ impl ConfigFile {
         }
         let config = Config {
             github_token,
-            github_username: creds.github_username.clone(),
+            github_username: self.github_username.clone(),
             linear_token,
             loki_token,
             extra_credentials,
@@ -99,14 +101,17 @@ impl ConfigFile {
     }
 }
 
-fn validate_required(creds: &toml::CredentialsToml) -> Result<()> {
+/// Checks the credentials `hub.toml` must have, and returns `github_username` as the login it
+/// names.
+fn validate_required(creds: &toml::CredentialsToml) -> Result<domain::GitHubLogin> {
     if creds.github_token.is_empty() {
         anyhow::bail!("credentials.github_token is required in hub.toml");
     }
     if creds.github_username.is_empty() {
         anyhow::bail!("credentials.github_username is required in hub.toml");
     }
-    Ok(())
+    domain::GitHubLogin::parse(&creds.github_username)
+        .map_err(|reason| anyhow::anyhow!("credentials.github_username in hub.toml: {reason}"))
 }
 
 #[cfg(test)]
@@ -134,6 +139,7 @@ pub(crate) mod tests {
                 extra: HashMap::from([("media".into(), "key".into())]),
                 ..credentials("tok", "user")
             },
+            github_username: domain::GitHubLogin::parse("user").unwrap(),
             projects: crate::Projects::default(),
             monitor: None,
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
@@ -146,7 +152,7 @@ pub(crate) mod tests {
 
         assert_eq!(resolved.spawns.to_string(), "none");
         assert_eq!(config.github_token.expose_secret(), "tok");
-        assert_eq!(config.github_username, "user");
+        assert_eq!(config.github_username.as_str(), "user");
         assert_eq!(
             config
                 .linear_token
@@ -208,6 +214,25 @@ pub(crate) mod tests {
     #[test]
     fn validate_required_passes_with_both_fields_set() {
         assert!(validate_required(&credentials("tok", "user")).is_ok());
+    }
+
+    /// The login names my own tabs' authors out of their labels (decision 035), so one that
+    /// cannot be a login is refused before anything else runs.
+    #[rstest]
+    #[case::space("al ice")]
+    #[case::at_sign("@ooloth")]
+    #[case::email("me@example.com")]
+    fn validate_required_refuses_a_username_that_is_not_a_login(#[case] github_username: &str) {
+        let err = validate_required(&credentials("tok", github_username)).unwrap_err();
+        let message = format!("{err:#}");
+        assert!(message.contains("credentials.github_username"), "{message}");
+        assert!(message.contains("is not a GitHub login"), "{message}");
+    }
+
+    #[test]
+    fn validate_required_keeps_the_username_as_written() {
+        let login = validate_required(&credentials("tok", "Ooloth")).unwrap();
+        assert_eq!(login.as_str(), "Ooloth");
     }
 
     #[rstest]

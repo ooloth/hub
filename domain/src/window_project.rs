@@ -1,10 +1,10 @@
-//! The project a window belongs to: what its name calls the project, and the repository whose
-//! session its Rex tab joins.
+//! The project a window belongs to: what its name and label call the project, and its
+//! repository.
 
 use crate::{ProjectShortName, RepoSlug};
 
 /// A project's short name and repository, kept together so that a window cannot take its name
-/// from one project and its Rex session from another (decision 032).
+/// and label from one project and run a command against another's repository.
 ///
 /// Built once per project, from its `hub.toml` entry or, for a repository no project tracks, from
 /// the short name a project tracking it would get.

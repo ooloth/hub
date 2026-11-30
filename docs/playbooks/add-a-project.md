@@ -21,9 +21,10 @@ Two optional labels default to the repository's name:
 
 - **`name`** is what alert rows and the status bar call the project. It can be any text that is not
   blank.
-- **`short_name`** is what the names of the tmux windows hub opens call the
-  project, where space is short. Rex tabs are labelled after the signal instead
-  ([decision 033](../decisions/033-hubs-rex-tabs-say-what-is-happening-in-them.md)). It must
+- **`short_name`** is what the names of the tmux windows and the labels of the Rex tabs hub
+  opens call the project, where space is short, such as `hub:pr:205` and `hub#205: investigate`
+  ([decision 035](../decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
+  Changing it stops hub finding the tabs already open under the old name. It must
   be lowercase letters, digits and single hyphens, at most 20 characters, so it appears
   exactly as written. Left out, a long repository name is shortened and ends in a short hash.
 
@@ -77,7 +78,7 @@ Repeat for each environment (dev, uat, prod, etc.).
 Each workflow documents which credential key it reads. Check the `[credentials]`
 table in your `hub.toml` (or `hub-private/devices/<device>.toml`).
 `github_token` and `github_username` are required: if either is missing or empty,
-`Config::load` fails. `linear_token` and `loki_token` are optional. Without
+or `github_username` is not a GitHub login, `Config::load` fails. `linear_token` and `loki_token` are optional. Without
 `linear_token` there are no Linear items, and without `loki_token` Loki queries are
 sent without an auth token.
 

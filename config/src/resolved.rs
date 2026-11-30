@@ -20,8 +20,8 @@ pub struct Resolved {
 pub struct Config {
     /// GitHub personal access token used for API calls.
     pub github_token: Secret<String>,
-    /// GitHub username associated with the token.
-    pub github_username: String,
+    /// GitHub login associated with the token, as `hub.toml` spells it.
+    pub github_username: domain::GitHubLogin,
     /// Optional Linear API token for issue tracking.
     pub linear_token: Option<Secret<String>>,
     /// Optional Loki API token for log querying.
@@ -328,7 +328,7 @@ mod tests {
     fn config(projects: Vec<toml::Project>) -> Config {
         Config {
             github_token: Secret::new("tok".into()),
-            github_username: "user".into(),
+            github_username: domain::GitHubLogin::parse("user").unwrap(),
             linear_token: None,
             loki_token: None,
             extra_credentials: HashMap::new(),

@@ -6,8 +6,8 @@
 //! The human presses `i` on a signal item and a tmux window or Rex tab opens, named after that
 //! signal by `domain::InvestigationWindow`. The TUI keeps its own window, and several
 //! investigations run side by side. In tmux each one joins the TUI's window list, and in Rex
-//! each one opens in the background in its repository's `Workers (<repo>)` session
-//! (decision 032).
+//! each one opens in the background beside the TUI, in the session that holds its pane
+//! (decision 035).
 
 pub(crate) mod ci;
 pub(crate) mod command;

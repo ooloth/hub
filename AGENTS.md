@@ -225,13 +225,13 @@ is exercised, whatever terminal the agent itself is in. A change to code that
 decides where a Rex tab goes, what it is labelled or what a launch does when it
 fails is driven live in both tmux and Rex. What the change does decides it, not
 which file it is in. That code lives under `ui/tui/src/terminal/`, in
-`domain/src/github_login.rs` and `domain/src/window_segment.rs`, and in every
-file this search lists. An edit to one of those files that cannot change a tab's
-session, label or launch outcome, such as a derive or a deleted type, is driven
-in tmux only:
+`domain/src/github_login.rs`, `domain/src/rex_label.rs` and
+`domain/src/window_segment.rs`, and in every file this search lists. An edit to
+one of those files that cannot change a tab's session, label or launch outcome,
+such as a derive or a deleted type, is driven in tmux only:
 
 ```bash
-rg -l -w 'InvestigationWindow|RexLabel|RexSessionId|WorkersSession|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|author_login|report_launch|launch_for' --type rust .
+rg -l -w 'InvestigationWindow|RexLabel|RexPane|SessionWindows|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
 ```
 
 Every other change is driven in tmux, which exists wherever an agent runs and
@@ -262,8 +262,10 @@ none or more than one appeared, remove nothing and report what the listings show
 belong to investigations still running, which another hub or another agent may have started during
 the run. Only a Loki or GCP launch writes a data file, so most runs leave none.
 
-**The loop in Rex.** The TUI gets its own tab, created with a fixed size so the
-status bar is not cut off:
+**The loop in Rex.** The TUI gets its own tab in a session of its own, created
+with a fixed size so the status bar is not cut off. hub opens each tab in the
+TUI's session ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)),
+so the run's tabs open in that session and nowhere else:
 
 ```bash
 just build
@@ -276,60 +278,31 @@ sleep 12                                          # wait for the first render
 rex capture -s "$S" -b "$B" --trim
 find ~/.hub/repos -mindepth 2 -maxdepth 2 -name 'investigation-*'   # before i, to tell the run's worktree apart
 find /tmp/ -maxdepth 1 -name 'hub-supporting-data-*.json'           # before i, to tell the run's data file apart (/tmp/ keeps its slash: on macOS /tmp is a symlink)
-T=$(mktemp); F=0                                  # before i, to tell the run's tab apart
-SL=$(rex session list --json) || F=1
-for s in $(printf '%s\n' "$SL" | jq -r '.sessions[].session_id'); do
-  WL=$(rex window ls -s "$s" --json) || F=1
-  printf '%s\n' "$WL" | jq -r '.windows[].window_id' >> "$T" || F=1
-done
-if [ "$F" = 0 ] && grep -q . "$T"; then echo 'tab snapshot ok'; rex send -s "$S" -b "$B" i; else echo 'TAB SNAPSHOT FAILED'; fi
+rex send -s "$S" -b "$B" i
 sleep 12
-rex capture -s "$S" -b "$B" --trim | grep -E 'Opened in|Already open in'
+rex capture -s "$S" -b "$B" --trim | grep -E 'Opened |Already open: '
+rex window ls -s "$S" --json | jq -r '.windows[] | "\(.window_id) \(.label)"'
 ```
 
-The status bar names the session the tab went to, which is the selected signal's repository's:
-`Opened in Workers (<repo>)`, or `Opened in Workers` for a media signal, which has no repository,
-with `, a new session` when the run created it, or `Already open in Workers (<repo>)` when the tab
-was there before the run. It names the session, not the tab. The tab is labelled as decision 033
-says: `PR 12 (alice): investigate`, `Issue 66 (ooloth): investigate`, `CI test-suite: investigate`,
-`Loki prod <excerpt>: investigate`, `GCP prod <excerpt>: investigate` or
-`Media <title>: investigate`. Put the session's label in `L` and list its tabs:
-
-```bash
-L='Workers (hub)'                                 # the label the status bar printed
-W=$(rex session list --json | jq -er --arg l "$L" '.sessions | map(select(.label == $l)) | .[0].session_id') \
-  && rex window ls -s "$W" --json | jq -r '.windows[] | "\(.window_id) \(.label)"' \
-  | grep -vFf "$T"
-```
-
-When no session has that label, `jq -e` fails, `W` holds the string `null`, and the listing does
-not run. Either `L` does not match the status bar, or the launch opened no tab and the status bar
-shows its error. Run nothing below that uses `W` until the listing works.
-
-When the snapshot printed `tab snapshot ok`, the listing shows the tabs opened since it was taken.
-That is the run's tab, plus any tab another process, such as `monitor-prs`, opened in the meantime.
-When it printed `TAB SNAPSHOT FAILED`, the loop did not press `i`, so there is no tab to find. Run
-`rm "$T"`, then take the snapshot again from `T=$(mktemp)`, or clean up from step 3. An empty
-listing after `Already open in` is expected, because the tab was there before the run.
+The status bar names the tab: `Opened hub#205: investigate` when the run opened
+it, or `Already open: hub#205: investigate` when it was there before. The tab is
+labelled as decision 035 says: `<short name>#<number>: <activity>`, with
+` (<author>)` after the number when someone other than `github_username` opened
+the PR or issue, such as `hub#205: investigate` or
+`clinops#305 (alice): review-code`. The listing shows the TUI's tab, `tui`, and
+the run's tab beside it, in `$S`.
 
 Clean up in this order, every time:
 
-1. Close a tab only when all of these hold: the snapshot printed `tab snapshot ok`, the status bar
-   said `Opened in`, and the listing shows exactly one tab, labelled as decision 033 says for the
-   signal `i` was pressed on. Close that one with `rex window close -s "$W" <window_id>`.
-   Otherwise close nothing, and report what the listing showed. Every other tab is the user's,
-   including one that was already open.
-2. If the status bar said `a new session` and the session now has no tabs, `rex session kill "$W"`.
-3. `rex session kill "$S"`.
-4. If step 1 closed the run's tab, run the two `find` commands again. Remove a worktree or data
-   file only when exactly one appeared since the listings before `i`. Remove a worktree with
-   `git -C ~/.hub/repos/<repo> worktree remove --force <path>`, not `rm -rf`, which leaves it
-   registered in the bare repo. When none or more than one appeared, remove nothing and report
-   what the listings showed. Closing a tab ends its investigation before its own cleanup runs,
-   so that worktree is left behind. If step 1 closed nothing, remove nothing: the tab's agent is
-   still working in that worktree. Report the worktree's path, because closing the tab later
-   leaves it behind. A PR tab works in the shared `pr-<N>` worktree, which stays.
-5. `rm "$T"`.
+1. `rex session kill "$S"`. It closes the TUI and every tab the run opened,
+   because they are all in `$S`.
+2. Run the two `find` commands again. Remove a worktree or data file only when
+   exactly one appeared since the listings before `i`. Remove a worktree with
+   `git -C ~/.hub/repos/<repo> worktree remove --force <path>`, not `rm -rf`,
+   which leaves it registered in the bare repo. When none or more than one
+   appeared, remove nothing and report what the listings showed. Killing the
+   session ends its investigation before its own cleanup runs, so that worktree
+   is left behind. A PR tab works in the shared `pr-<N>` worktree, which stays.
 
 **Gotchas that cost time**
 
