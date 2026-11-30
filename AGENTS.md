@@ -20,7 +20,7 @@ Its three binaries serve three distinct audiences:
 - **`hub`** (CLI) — the **agent's toolkit** (stub). The task subcommand (`hub task *`) was removed with the task model (ADR 019). Future agent-facing subcommands will be added here as the filesystem session model is built out.
 - **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop. The TUI becoming a client of the daemon and the PR attention model are the rest of [#327](https://github.com/ooloth/hub/issues/327).
 
-The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background in its repository's `Workers (<repo>)` session ([decision 032](docs/decisions/032-hubs-rex-tabs-open-in-their-repositorys-session.md)), labelled as [decision 033](docs/decisions/033-hubs-rex-tabs-say-what-is-happening-in-them.md) says.
+The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
 See [README.md](README.md) for the full feature list and value proposition.
 
@@ -231,7 +231,7 @@ one of those files that cannot change a tab's session, label or launch outcome,
 such as a derive or a deleted type, is driven in tmux only:
 
 ```bash
-rg -l -w 'InvestigationWindow|RexLabel|RexPane|SessionWindows|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
+rg -l -w 'InvestigationWindow|RexLabel|RexPane|RexSessionId|SessionWindows|ProjectShortName|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
 ```
 
 Every other change is driven in tmux, which exists wherever an agent runs and
@@ -289,8 +289,7 @@ it, or `Already open: hub#205: investigate` when it was there before. The tab is
 labelled as decision 035 says: `<short name>#<number>: <activity>`, with
 ` (<author>)` after the number when someone other than `github_username` opened
 the PR or issue, such as `hub#205: investigate` or
-`clinops#305 (alice): review-code`. The listing shows the TUI's tab, `tui`, and
-the run's tab beside it, in `$S`.
+`clinops#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
 
 Clean up in this order, every time:
 

@@ -18,7 +18,8 @@
         },
         "github_username": {
           "type": "string",
-          "description": "GitHub username of the authenticated user."
+          "description": "GitHub login of the authenticated user. Your own pull requests and issues leave it out of Rex tab labels; hub refuses to start when it is not a GitHub login.",
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,38}$"
         },
         "linear_token": {
           "type": "string",

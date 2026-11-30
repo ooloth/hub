@@ -93,8 +93,8 @@ other than the label that hub could match on.
 
 ## Also update
 
-- [ ] 032: marked as superseded.
-- [ ] 033: its label table marked as superseded.
-- [ ] 029: its note points to 035 instead of 032.
-- [ ] CLAUDE.md's Rex QA loop: investigations open in the QA session itself.
-- [ ] `docs/playbooks/add-a-project.md`: `short_name` names Rex tabs too.
+- [x] 032: marked as superseded.
+- [x] 033: its label table marked as superseded.
+- [x] 029: its note points to 035 instead of 032.
+- [x] CLAUDE.md's Rex QA loop: investigations open in the QA session itself.
+- [x] `docs/playbooks/add-a-project.md`: `short_name` names Rex tabs too.

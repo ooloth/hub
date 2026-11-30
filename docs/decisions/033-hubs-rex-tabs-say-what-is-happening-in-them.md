@@ -6,9 +6,8 @@ date: 2026-11-04
 
 # 033 — hub's Rex tabs say what is happening in them
 
-_Its label table is superseded by
-[035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md), whose labels name the
-project and leave out my own login. The rest stands._
+_Superseded by [035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md) except for
+how a label's activity and signal text are written._
 
 ## Forced by
 
