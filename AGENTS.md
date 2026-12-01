@@ -242,19 +242,19 @@ takes an exact size.
 
 ```bash
 just build                                        # send-keys races a cargo build
-tmux new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
-tmux send-keys -t qa:tui "just tui" Enter
+tmux -L qa new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
+tmux -L qa send-keys -t qa:tui "just tui" Enter
 sleep 12                                          # wait for the first render
-tmux capture-pane -t qa:tui -p
+tmux -L qa capture-pane -t qa:tui -p
 find ~/.hub/repos -mindepth 2 -maxdepth 2 -name 'investigation-*'   # before i, to tell the run's worktree apart
 find /tmp/ -maxdepth 1 -name 'hub-supporting-data-*.json'           # before i, to tell the run's data file apart (/tmp/ keeps its slash: on macOS /tmp is a symlink)
-tmux send-keys -t qa:tui "i"
+tmux -L qa send-keys -t qa:tui "i"
 sleep 12
-tmux list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
-tmux capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
+tmux -L qa list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
+tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
 ```
 
-Then clean up every time: `tmux kill-session -t qa`, then run the two `find` commands again. Killing
+Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
 `qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue, Loki
 or GCP window always leaves its worktree behind. Remove a worktree or data file only when exactly
 one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
@@ -270,10 +270,10 @@ so the run's tabs open in that session and nowhere else:
 
 ```bash
 just build
-S=$(rex new hub-qa --json | jq -r .session_id)
+S=$(rex new hub-qa --json | jq -er .session_id)
 B=$(rex api call -s "$S" session.new_window \
   "{\"window_label\":\"tui\",\"layout\":{\"block\":{\"flavor\":\"com.superlogical.terminal.shell\",\"options\":{\"cwd\":\"$PWD\",\"size\":{\"columns\":200,\"rows\":50}}}}}" \
-  | jq -r '.block_ids[0]')
+  | jq -er '.block_ids[0]')
 rex send -s "$S" -b "$B" 'just tui' && rex send-key -s "$S" -b "$B" enter
 sleep 12                                          # wait for the first render
 rex capture -s "$S" -b "$B" --trim
@@ -281,7 +281,7 @@ find ~/.hub/repos -mindepth 2 -maxdepth 2 -name 'investigation-*'   # before i, 
 find /tmp/ -maxdepth 1 -name 'hub-supporting-data-*.json'           # before i, to tell the run's data file apart (/tmp/ keeps its slash: on macOS /tmp is a symlink)
 rex send -s "$S" -b "$B" i
 sleep 12
-rex capture -s "$S" -b "$B" --trim | grep -E 'Opened |Already open: '
+rex capture -s "$S" -b "$B" --trim | tail -1  # the status bar: Opened or Already open after a launch that worked, the error after one that failed
 rex window ls -s "$S" --json | jq -r '.windows[] | "\(.window_id) \(.label)"'
 ```
 
@@ -290,7 +290,7 @@ it, or `Already open: hub#205: investigate` when it was there before. The tab is
 labelled as decision 035 says: `<short name>#<number>: <activity>`, with
 ` (<author>)` after the number when someone other than `github_username` opened
 the PR or issue, such as `hub#205: investigate` or
-`clinops#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
+`portal#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
 
 Clean up in this order, every time:
 
@@ -310,7 +310,7 @@ Clean up in this order, every time:
   `base-index`, 1 on this Mac and 0 in a fresh orb, so the loop names the window instead.
 - **`capture-pane` shows the shell until the TUI enters the alternate screen.**
   An empty-looking capture usually means it has not rendered yet, not that it
-  crashed. Poll `tmux display-message -p -t qa:tui '#{alternate_on}'` for `1`.
+  crashed. Poll `tmux -L qa display-message -p -t qa:tui '#{alternate_on}'` for `1`.
 - **`op whoami` is not the credentials check.** It reports the CLI session,
   which says `account is not signed in` on a working machine, because the
   1Password desktop app's CLI integration authorises each `op read` on its own
@@ -333,8 +333,8 @@ Clean up in this order, every time:
   Diagnose on this symptom, not on anything `op whoami` says.
 - **You cannot `echo` inside a launched investigation window** — it is running
   Claude Code. Read the prompts off the process instead:
-  `ps -p $(tmux display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
-  investigation's `@` id from `tmux list-windows -t qa -F '#{window_id} #{window_name}'`.
+  `ps -p $(tmux -L qa display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
+  investigation's `@` id from `tmux -L qa list-windows -t qa -F '#{window_id} #{window_name}'`.
 - **`#{pane_start_command}` is the exact command tmux was handed**, which is what
   to assert against when the change affects how an investigation is launched. tmux prints it
   quoted and escaped, starting `"\"\$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config`.
@@ -356,6 +356,13 @@ Clean up in this order, every time:
   failure of the change. Trusting a repo also loads its `.claude/settings.json`
   hooks in its investigations, so it is the user's call: leave the prompt
   unanswered and report it rather than answering it yourself.
+- **The loop runs its own tmux server (`-L qa`), because the shared one can be broken.** A tmux
+  server keeps the directory it started in. Once that directory is deleted, such as a removed
+  worktree, every new window on that server starts in an unreadable directory even with `-c`, and a
+  launched window exits at once with `getcwd: cannot access parent directories` (tmux 3.8, observed
+  2026-11-30). `lsof -a -p $(tmux display-message -p '#{pid}') -d cwd` shows the server's
+  directory. A server started with `-L` from the repo does not inherit it, and hub's own `tmux`
+  calls follow `$TMUX` to the TUI's server.
 
 **Rex pitfalls**
 
@@ -391,10 +398,6 @@ Clean up in this order, every time:
 
 **tmux send-keys pitfalls**
 
-- **A tmux run started from Claude Code can't open working investigation windows.** On this Mac
-  each new window's directory is unreadable even with `-c`, so the window exits at once with
-  `getcwd: cannot access parent directories` (observed 2026-11-30). Use the Rex loop for launch
-  behaviour, or run the tmux loop from a terminal you opened yourself.
 - Use named keys for special keys: `"Enter"`, `"Escape"`, `"Backspace"`,
   `"Up"`, `"Down"`, `"Tab"`. An empty string `""` sends **nothing** — it is
   not a shorthand for Enter.

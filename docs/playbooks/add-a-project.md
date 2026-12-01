@@ -30,9 +30,9 @@ Two optional labels default to the repository's name:
 
 ```toml
 [[project]]
-name = "Client Operations Site"
-repo = "org/client-operations-site"
-short_name = "clinops"
+name = "Customer Portal"
+repo = "org/customer-portal-frontend"
+short_name = "portal"
 ```
 
 No two projects can share a short name, including one that comes from the
