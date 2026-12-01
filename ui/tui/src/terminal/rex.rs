@@ -1,9 +1,9 @@
 //! Every Rex invocation hub makes.
 //!
 //! Rex calls a window a tab, and its CLI calls it a window. hub's tabs open in
-//! the session that holds the TUI's pane (decision 035). The listing names that
-//! session through the pane, and a new tab names it by the id the listing
-//! printed, so the tab opens where hub looked.
+//! the session that holds the TUI's pane (decision 035). hub asks Rex which
+//! session holds the pane now, lists that session's tabs, and a new tab names
+//! the session by the id the listing printed, so the tab opens where hub looked.
 
 use super::window::OpenWindow;
 use anyhow::{bail, Context, Result};
@@ -33,17 +33,33 @@ pub(super) struct SessionWindows {
 
 /// The session that holds `pane`, and the windows open in it.
 ///
-/// Rex reads a pane's id given as `-s` as the session that holds the pane now.
+/// `rex window ls -s` takes only a session's id, so the session is looked up
+/// from the pane first. It is looked up on every launch rather than read from
+/// `REX_SESSION`, which names the session the pane started in and goes stale
+/// when its tab moves to another session.
 pub(super) fn open_windows(pane: &RexPane) -> Result<SessionWindows> {
+    let session = pane_session(pane)?;
     let out = run(&[
         "window".into(),
         "ls".into(),
         "-s".into(),
-        pane.as_str().into(),
+        session.as_str().into(),
         "--json".into(),
     ])
     .context("rex window ls failed")?;
     parse_window_listing(&out)
+}
+
+/// The session that holds `pane` now.
+fn pane_session(pane: &RexPane) -> Result<RexSessionId> {
+    let out = run(&[
+        "block".into(),
+        "inspect".into(),
+        pane.as_str().into(),
+        "--json".into(),
+    ])
+    .context("rex block inspect failed")?;
+    parse_pane_session(&out)
 }
 
 /// Opens a window labelled `name` running `command`, leaving the session's
@@ -144,6 +160,23 @@ fn command_args(cwd: Option<&Path>, env: &[(String, String)], command: &str) -> 
     args
 }
 
+/// Reads `rex block inspect --json` output into the session that holds the pane.
+///
+/// # Errors
+/// Returns an error when the output is not JSON or names no session.
+fn parse_pane_session(inspection: &str) -> Result<RexSessionId> {
+    let parsed: serde_json::Value = serde_json::from_str(inspection)
+        .context("rex block inspect printed something other than JSON")?;
+    match parsed
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .and_then(RexSessionId::parse)
+    {
+        Some(session) => Ok(session),
+        None => bail!("rex block inspect printed no session_id"),
+    }
+}
+
 /// Reads `rex window ls --json` output.
 ///
 /// A window without a label cannot be one hub opened, so it is skipped rather
@@ -187,7 +220,7 @@ fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_window_args, parse_window_listing, ENV, SHELL};
+    use super::{new_window_args, parse_pane_session, parse_window_listing, ENV, SHELL};
     use domain::RexSessionId;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -222,6 +255,48 @@ mod tests {
         }
       ]
     }"#;
+
+    /// Recorded from `rex block inspect <pane> --json` on Rex 0.1.0-preview.16,
+    /// without the `api` schema it also prints, which hub does not read.
+    const INSPECTION: &str = r#"{
+      "session_id": "session:01a22cfb-e0b1-737a-9f9f-f3bdf3b79cce",
+      "block": {
+        "block_id": "block:01a22ef9-501a-7315-8cf4-cdda67543735",
+        "label": "shell",
+        "creator_name": "com.superlogical.terminal",
+        "flavor": "com.superlogical.terminal.shell",
+        "host_id": "adda184f-7e47-4c77-a099-3ba29e11d3de",
+        "placement": "placed",
+        "window_id": "window:01a22cfb-e0e0-718e-96e3-17f434e4debd",
+        "owner": "client:01a20a79-adaa-7753-a4c5-3967c7e28c72"
+      }
+    }"#;
+
+    #[test]
+    fn an_inspection_names_the_session_that_holds_the_pane() {
+        assert_eq!(
+            parse_pane_session(INSPECTION).unwrap().as_str(),
+            "session:01a22cfb-e0b1-737a-9f9f-f3bdf3b79cce"
+        );
+    }
+
+    #[rstest]
+    #[case::no_session_id(r#"{"block":{}}"#)]
+    #[case::empty_session_id(r#"{"session_id":""}"#)]
+    #[case::session_id_not_text(r#"{"session_id":5}"#)]
+    fn an_inspection_that_names_no_session_is_an_error(#[case] inspection: &str) {
+        let message = format!("{:#}", parse_pane_session(inspection).unwrap_err());
+        assert!(message.contains("session_id"), "{message}");
+    }
+
+    #[test]
+    fn an_inspection_that_is_not_json_is_an_error() {
+        let message = format!(
+            "{:#}",
+            parse_pane_session("Usage: rex block inspect [BLOCK] [flags]").unwrap_err()
+        );
+        assert!(message.contains("JSON"), "{message}");
+    }
 
     fn pairs(listing: &str) -> Vec<(String, String)> {
         parse_window_listing(listing)

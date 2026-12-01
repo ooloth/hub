@@ -3,9 +3,9 @@
 /// The id of the Rex pane the TUI runs in, as Rex sets it in `REX_BLOCK`, such as
 /// `block:01a1…`.
 ///
-/// Rex accepts a pane's id wherever it takes a session, and reads it as the session that holds
-/// the pane. A pane keeps its id when its tab moves to another session, so this always leads to
-/// the session the TUI is in now (decision 035).
+/// `rex block inspect` takes a pane's id and prints the session that holds the pane now. A pane
+/// keeps its id when its tab moves to another session, so looking the session up from the pane
+/// leads to the session the TUI is in now (decision 035).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RexPane(String);
 
@@ -50,7 +50,8 @@ mod tests {
         assert_eq!(RexPane::parse(raw).unwrap().as_str(), raw);
     }
 
-    /// A session id would list the right session today and the wrong one after the tab moves.
+    /// A session id would name the right session today and the wrong one after the tab moves, so
+    /// hub holds the pane and looks its session up on each launch.
     #[rstest]
     #[case::empty("")]
     #[case::prefix_only("block:")]

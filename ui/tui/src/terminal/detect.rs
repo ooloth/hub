@@ -71,7 +71,8 @@ mod tests {
         );
     }
 
-    /// Rex sets `REX_BLOCK` and not `REX_SESSION`, so the pane is what marks a Rex terminal.
+    /// Rex sets both `REX_BLOCK` and `REX_SESSION`; hub reads the pane, so the pane is what marks a
+    /// Rex terminal.
     #[test]
     fn rex_is_chosen_from_the_pane_when_tmux_is_absent() {
         assert_eq!(

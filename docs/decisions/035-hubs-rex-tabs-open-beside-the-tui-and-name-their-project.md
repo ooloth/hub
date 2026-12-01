@@ -21,17 +21,19 @@ date: 2026-11-30
 - Numbers collide across my repositories. On 2026-11-30, `ooloth/hub` and `ooloth/dotfiles` had
   about 60 numbers open in both at once, every one opened by `ooloth`
   (`gh search issues --author ooloth --owner ooloth --state open --include-prs`).
-- Rex sets `REX_BLOCK`, the pane's id, and not `REX_SESSION`. Neither a Claude Code pane nor a
-  running `hub-tui` had `REX_SESSION` on 2026-11-30. A pane keeps its id when its tab moves to
-  another session, and `rex window ls -s <block id>` lists the session that holds the pane
-  (`rex skill show`; `rex window ls -s "$REX_BLOCK" --json` printed this session's id and tabs).
+- Rex sets `REX_BLOCK`, the pane's id, and `REX_SESSION`, the id of the session the pane started
+  in. A pane keeps its id when its tab moves to another session, so `REX_SESSION` can name a
+  session the pane has left. `rex block inspect <block id> --json` prints the session that holds
+  the pane now, as a top-level `session_id`. `rex window ls -s` takes only a session's id: given a
+  block's id it fails with `"block:…" is a block ID, not a session` (observed 2026-11-30, Rex
+  `0.1.0-preview.16`, for the TUI's pane and a Claude Code pane).
 
 ## Decision
 
 Each Rex tab hub opens goes in the session that holds the TUI's pane. hub reads `REX_BLOCK`,
-lists that session's tabs with `rex window ls -s <block id>`, reuses a tab whose label matches
-exactly, and otherwise opens the tab in the session the listing named. hub never creates a
-session. Tabs still open with `--focus=false`, and the status bar names the tab:
+asks Rex which session holds that pane with `rex block inspect <block id>`, lists that session's
+tabs with `rex window ls -s <session id>`, reuses a tab whose label matches exactly, and
+otherwise opens the tab in the session the listing named. hub never creates a session. Tabs still open with `--focus=false`, and the status bar names the tab:
 `Opened hub#205: investigate` or `Already open: hub#205: investigate`.
 
 `TMUX` still decides first. `REX_BLOCK` replaces `REX_SESSION` as the sign that Rex encloses the
