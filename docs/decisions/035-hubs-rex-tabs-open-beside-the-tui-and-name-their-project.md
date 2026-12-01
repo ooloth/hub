@@ -2,6 +2,7 @@
 number: 035
 status: accepted
 date: 2026-11-30
+amended: 2026-11-30
 ---
 
 # 035 — hub's Rex tabs open beside the TUI and name their project
@@ -33,8 +34,9 @@ date: 2026-11-30
 Each Rex tab hub opens goes in the session that holds the TUI's pane. hub reads `REX_BLOCK`,
 asks Rex which session holds that pane with `rex block inspect <block id>`, lists that session's
 tabs with `rex window ls -s <session id>`, reuses a tab whose label matches exactly, and
-otherwise opens the tab in the session the listing named. hub never creates a session. Tabs still open with `--focus=false`, and the status bar names the tab:
-`Opened hub#205: investigate` or `Already open: hub#205: investigate`.
+otherwise opens the tab in the session the listing named. hub never creates a session. Tabs
+still open with `--focus=false`, and the status bar names the tab: `Opened hub#205: investigate`
+or `Already open: hub#205: investigate`.
 
 `TMUX` still decides first. `REX_BLOCK` replaces `REX_SESSION` as the sign that Rex encloses the
 TUI.

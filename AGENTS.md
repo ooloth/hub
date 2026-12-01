@@ -391,6 +391,10 @@ Clean up in this order, every time:
 
 **tmux send-keys pitfalls**
 
+- **A tmux run started from Claude Code can't open working investigation windows.** On this Mac
+  each new window's directory is unreadable even with `-c`, so the window exits at once with
+  `getcwd: cannot access parent directories` (observed 2026-11-30). Use the Rex loop for launch
+  behaviour, or run the tmux loop from a terminal you opened yourself.
 - Use named keys for special keys: `"Enter"`, `"Escape"`, `"Backspace"`,
   `"Up"`, `"Down"`, `"Tab"`. An empty string `""` sends **nothing** — it is
   not a shorthand for Enter.
