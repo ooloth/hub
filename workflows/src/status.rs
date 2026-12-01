@@ -13,8 +13,8 @@ use domain::source_outcomes::SourceOutcomes;
 
 /// The longest a refresh waits for any one source.
 ///
-/// The slowest whole pass measured on 2026-10-02 took 9.2 seconds, so this leaves a wide
-/// margin while a source that never answers still cannot hold back the rest. See #338.
+/// Whole passes measured on 2026-11-30 took 9.4 to 11.5 seconds, so this leaves a wide margin
+/// while a source that never answers still cannot hold back the rest. See #338.
 pub const SOURCE_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// The source that reports my open pull requests, and so which of mine are my turn.

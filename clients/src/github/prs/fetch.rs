@@ -5,38 +5,19 @@ use domain::{
 };
 use serde::Deserialize;
 
+use futures::StreamExt;
+
 use super::super::age;
-use super::activity::{activity, ActivityNodes, ACTIVITY_FIELDS};
+use super::activity::{activity, ActivityNodes};
+use super::search::{matching_prs, MAX_IN_FLIGHT};
 
 const GITHUB_API: &str = "https://api.github.com";
 
 // ── GraphQL response types ────────────────────────────────────────────────────
 
+/// A pull request as GitHub answers `fields_query` in `search.rs`, so the two change together.
 #[derive(Deserialize)]
-struct GraphQlResponse {
-    /// `None` when GitHub refused the query, such as one over its node limit.
-    data: Option<GraphQlData>,
-    #[serde(default)]
-    errors: Vec<GraphQlError>,
-}
-
-#[derive(Deserialize)]
-struct GraphQlError {
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct GraphQlData {
-    search: GraphQlSearch,
-}
-
-#[derive(Deserialize)]
-struct GraphQlSearch {
-    nodes: Vec<PrNode>,
-}
-
-#[derive(Deserialize)]
-struct PrNode {
+pub(super) struct PrNode {
     number: u64,
     title: String,
     url: String,
@@ -161,8 +142,8 @@ struct PrCommentNode {
 /// Returns PRs across the given repos where review has been requested from `github_username`.
 ///
 /// # Errors
-/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, or refuses the
-/// query.
+/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
+/// query, or cannot be read for every pull request the search matches.
 pub async fn prs_awaiting_review(
     token: &str,
     repos: &[GithubPrsRepo],
@@ -187,8 +168,8 @@ pub async fn prs_awaiting_review(
 /// where their review was explicitly requested.
 ///
 /// # Errors
-/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, or refuses the
-/// query.
+/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
+/// query, or cannot be read for every pull request the search matches.
 pub async fn external_prs(
     token: &str,
     repos: &[GithubPrsRepo],
@@ -213,8 +194,8 @@ pub async fn external_prs(
 /// PR assigned to someone other than `github_username`.
 ///
 /// # Errors
-/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, or refuses the
-/// query.
+/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
+/// query, or cannot be read for every pull request the search matches.
 pub async fn my_open_prs(
     token: &str,
     repos: &[GithubPrsRepo],
@@ -239,8 +220,8 @@ pub async fn my_open_prs(
 /// assigned to someone other than `github_username`.
 ///
 /// # Errors
-/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, or refuses the
-/// query.
+/// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
+/// query, or cannot be read for every pull request the search matches.
 pub async fn my_draft_prs(
     token: &str,
     repos: &[GithubPrsRepo],
@@ -282,7 +263,12 @@ async fn fetch_prs(
     if repos.is_empty() {
         return Ok(vec![]);
     }
-    let nodes = graphql_prs(base, token, search.query, repos).await?;
+    let repo_filters = repos
+        .iter()
+        .map(|r| format!("repo:{}", r.repo))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let nodes = matching_prs(base, token, &format!("{} {repo_filters}", search.query)).await?;
     let mut prs = nodes_to_prs(nodes, search, me, repos)?;
     enrich_with_file_patches(base, token, &mut prs).await;
     Ok(prs)
@@ -440,7 +426,7 @@ async fn fetch_file_patches(
 }
 
 async fn enrich_with_file_patches(base: &str, token: &str, prs: &mut [PullRequest]) {
-    let futures: Vec<_> = prs
+    let requests: Vec<_> = prs
         .iter()
         .map(|pr| {
             let token = token.to_string();
@@ -450,7 +436,10 @@ async fn enrich_with_file_patches(base: &str, token: &str, prs: &mut [PullReques
         })
         .collect();
 
-    let all_patches = futures::future::join_all(futures).await;
+    let all_patches: Vec<_> = futures::stream::iter(requests)
+        .buffered(MAX_IN_FLIGHT)
+        .collect()
+        .await;
 
     for (pr, patches) in prs.iter_mut().zip(all_patches) {
         for file in &mut pr.changed_files {
@@ -493,73 +482,11 @@ fn parse_review_decision(s: Option<&str>) -> Option<ReviewDecision> {
     }
 }
 
-// ── GraphQL query ─────────────────────────────────────────────────────────────
-
-/// The pull requests GitHub's search for `base_query` finds in `repos`, each with every field a
-/// pull request is read from. `base` is GitHub's API root.
-async fn graphql_prs(
-    base: &str,
-    token: &str,
-    base_query: &str,
-    repos: &[GithubPrsRepo],
-) -> Result<Vec<PrNode>> {
-    let repo_filters = repos
-        .iter()
-        .map(|r| format!("repo:{}", r.repo))
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let q = format!("{base_query} {repo_filters}");
-
-    let query = format!(
-        r#"{{ search(query: "{q}", type: ISSUE, first: 100) {{ nodes {{ ... on PullRequest {{
-            number title url body
-            author {{ login }}
-            createdAt isDraft reviewDecision mergeStateStatus
-            headRefName baseRefName
-            repository {{ nameWithOwner }}
-            assignees(first: 10) {{ nodes {{ login }} }}
-            commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }}
-            files(first: 100) {{ totalCount nodes {{ path additions deletions }} }}
-            comments(first: 50) {{ nodes {{ author {{ login }} createdAt body }} }}
-            {ACTIVITY_FIELDS}
-        }} }} }} }}"#
-    );
-
-    let response: GraphQlResponse = reqwest::Client::new()
-        .post(format!("{base}/graphql"))
-        .bearer_auth(token)
-        .header("User-Agent", "hub-cli")
-        .json(&serde_json::json!({ "query": query }))
-        .send()
-        .await
-        .context("failed to reach GitHub GraphQL API")?
-        .error_for_status()
-        .context("GitHub GraphQL API returned an error")?
-        .json()
-        .await
-        .context("failed to parse GitHub GraphQL response")?;
-
-    search_nodes(response)
-}
-
-/// The pull requests in `response`, or why GitHub refused the query.
-///
-/// GitHub can answer with data and errors together, when it could not resolve a field for one
-/// pull request. The data is still the answer then, so only a response without data fails.
-fn search_nodes(response: GraphQlResponse) -> Result<Vec<PrNode>> {
-    let Some(data) = response.data else {
-        let messages: Vec<String> = response.errors.into_iter().map(|e| e.message).collect();
-        anyhow::bail!(
-            "GitHub refused the pull request query: {}",
-            messages.join("; ")
-        );
-    };
-    Ok(data.search.nodes)
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::test_github::{
+        finding, graphql_bodies, node_json, numbered_up_to, reads_fields, requested_ids, serve,
+    };
     use super::*;
     use rstest::rstest;
 
@@ -579,33 +506,6 @@ mod tests {
     }
 
     // ── nodes_to_prs (assignee and author filtering) ─────────────────────────
-
-    /// A search result shaped like GitHub's, with no activity on it.
-    fn node_json(author: &str, repo: &str, assignees: &[&str], draft: bool) -> serde_json::Value {
-        serde_json::json!({
-            "number": 1,
-            "title": "title",
-            "url": "https://github.com/owner/repo/pull/1",
-            "body": null,
-            "author": { "login": author },
-            "createdAt": "2024-01-01T00:00:00Z",
-            "isDraft": draft,
-            "reviewDecision": null,
-            "mergeStateStatus": "CLEAN",
-            "headRefName": "feat/test",
-            "baseRefName": "main",
-            "repository": { "nameWithOwner": repo },
-            "assignees": { "nodes": assignees.iter().map(|l| serde_json::json!({ "login": l })).collect::<Vec<_>>() },
-            "commits": { "nodes": [] },
-            "files": { "totalCount": 0, "nodes": [] },
-            "comments": { "nodes": [] },
-            "latestOpinionatedReviews": { "nodes": [] },
-            "reviewRequests": { "nodes": [] },
-            "reviewThreads": { "nodes": [] },
-            "recentReviews": { "nodes": [] },
-            "recentComments": { "nodes": [] }
-        })
-    }
 
     fn node(author: &str, repo: &str, assignees: &[&str]) -> PrNode {
         serde_json::from_value(node_json(author, repo, assignees, false)).unwrap()
@@ -728,23 +628,6 @@ mod tests {
 
     // ── fetching ──────────────────────────────────────────────────────────────
 
-    async fn github(graphql_body: serde_json::Value) -> wiremock::MockServer {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("POST"))
-            .and(wiremock::matchers::path("/graphql"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(graphql_body))
-            .mount(&server)
-            .await;
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path_regex(
-                r"^/repos/.+/pulls/\d+/files$",
-            ))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
-            .mount(&server)
-            .await;
-        server
-    }
-
     async fn fetch_mine(server: &wiremock::MockServer) -> Result<Vec<PullRequest>> {
         fetch_prs(
             &server.uri(),
@@ -756,13 +639,25 @@ mod tests {
         .await
     }
 
+    async fn fetch_external(server: &wiremock::MockServer) -> Result<Vec<PullRequest>> {
+        fetch_prs(
+            &server.uri(),
+            "token",
+            &search(PrKind::External, false),
+            &[pr_repo("owner/repo", vec![])],
+            "me",
+        )
+        .await
+    }
+
     #[tokio::test]
     async fn a_refused_query_fails_with_githubs_reason() {
-        let server = github(serde_json::json!({
+        let mut github = finding(vec![]);
+        github.search_answer = Some(serde_json::json!({
             "data": null,
             "errors": [{ "type": "MAX_NODE_LIMIT_EXCEEDED", "message": "This query requests up to 598,200 possible nodes which exceeds the maximum limit of 500,000." }]
-        }))
-        .await;
+        }));
+        let server = serve(github).await;
 
         let error = fetch_mine(&server).await.unwrap_err();
 
@@ -772,14 +667,12 @@ mod tests {
         );
     }
 
-    /// Whose move it is comes from the search alone: one query, and a request per pull request for
-    /// its changed files' patches, with no lookup of anything else.
+    /// Whose move it is comes from the search alone: the search for IDs, the read of their
+    /// fields, and a request per pull request for its changed files' patches, with no lookup of
+    /// anything else.
     #[tokio::test]
     async fn a_refresh_reads_whose_move_it_is_from_the_search_alone() {
-        let server = github(serde_json::json!({ "data": { "search": { "nodes": [
-            node_json("alice", "owner/repo", &[], false)
-        ] } } }))
-        .await;
+        let server = serve(finding(vec![node_json("alice", "owner/repo", &[], false)])).await;
 
         let prs = fetch_mine(&server).await.unwrap();
 
@@ -791,10 +684,9 @@ mod tests {
             .map(|request| request.url.path().to_string())
             .collect();
         assert_eq!(prs.len(), 1);
-        assert_eq!(paths.len(), 2, "{paths:?}");
-        assert!(paths.contains(&"/graphql".to_string()), "{paths:?}");
-        assert!(
-            paths.contains(&"/repos/owner/repo/pulls/1/files".to_string()),
+        assert_eq!(
+            paths,
+            ["/graphql", "/graphql", "/repos/owner/repo/pulls/1/files"],
             "{paths:?}"
         );
     }
@@ -803,15 +695,110 @@ mod tests {
     /// data, and the rest of the search is still usable.
     #[tokio::test]
     async fn an_error_beside_data_still_returns_the_search() {
-        let server = github(serde_json::json!({
-            "data": { "search": { "nodes": [node_json("alice", "owner/repo", &[], false)] } },
-            "errors": [{ "type": "FORBIDDEN", "message": "Resource protected by organization SAML enforcement." }]
-        }))
-        .await;
+        let mut github = finding(vec![node_json("alice", "owner/repo", &[], false)]);
+        github.error_beside_data = true;
+        let server = serve(github).await;
 
         let prs = fetch_mine(&server).await.unwrap();
 
         assert_eq!(prs.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_search_matching_more_than_a_page_lists_every_match() {
+        let server = serve(finding(numbered_up_to(150))).await;
+
+        let prs = fetch_external(&server).await.unwrap();
+
+        let numbers: Vec<u64> = prs.iter().map(|pr| pr.number).collect();
+        assert_eq!(numbers, (1..=150).collect::<Vec<u64>>());
+        let searches: Vec<serde_json::Value> = graphql_bodies(&server)
+            .await
+            .into_iter()
+            .filter(|body| !reads_fields(body))
+            .collect();
+        assert_eq!(searches.len(), 2, "{searches:?}");
+        assert_eq!(searches[0]["variables"]["after"], serde_json::Value::Null);
+        assert_eq!(searches[1]["variables"]["after"], "100");
+    }
+
+    #[tokio::test]
+    async fn each_read_of_fields_asks_for_at_most_ten_pull_requests_and_together_they_ask_for_every_match_once(
+    ) {
+        let server = serve(finding(numbered_up_to(25))).await;
+
+        let _ = fetch_external(&server).await.unwrap();
+
+        let groups: Vec<Vec<String>> = graphql_bodies(&server)
+            .await
+            .iter()
+            .filter(|body| reads_fields(body))
+            .map(requested_ids)
+            .collect();
+        let sizes: Vec<usize> = groups.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [10, 10, 5]);
+        let asked: Vec<String> = groups.into_iter().flatten().collect();
+        let every_match: Vec<String> = (1..=25).map(|n| format!("PR_{n}")).collect();
+        assert_eq!(asked, every_match);
+    }
+
+    #[tokio::test]
+    async fn a_search_matching_nothing_reads_no_fields_and_lists_nothing() {
+        let server = serve(finding(vec![])).await;
+
+        let prs = fetch_external(&server).await.unwrap();
+
+        assert!(prs.is_empty(), "{} pull requests", prs.len());
+        let reads = graphql_bodies(&server)
+            .await
+            .into_iter()
+            .filter(reads_fields)
+            .count();
+        assert_eq!(reads, 0);
+    }
+
+    #[tokio::test]
+    async fn a_search_still_waiting_on_a_page_after_the_last_page_it_reads_fails_saying_how_far_it_got(
+    ) {
+        let mut github = finding(numbered_up_to(5));
+        github.endless = true;
+        let server = serve(github).await;
+
+        let error = fetch_external(&server).await.unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(message.contains("matched 5 pull requests"), "{message}");
+        assert!(message.contains("10 pages"), "{message}");
+        assert!(message.contains("more were waiting"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_github_cannot_find_when_its_fields_are_read_fails_the_search_naming_it()
+    {
+        let mut github = finding(numbered_up_to(3));
+        github.not_found = Some("PR_2".to_string());
+        let server = serve(github).await;
+
+        let error = fetch_external(&server).await.unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("Could not resolve to a node with the global id of 'PR_2'"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_read_of_fields_that_fails_fails_the_search_naming_its_pull_requests() {
+        let mut github = finding(numbered_up_to(25));
+        github.failing_group = Some(("PR_15".to_string(), 502));
+        let server = serve(github).await;
+
+        let error = fetch_external(&server).await.unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(message.contains("pull requests 11–20 of 25"), "{message}");
+        assert!(message.contains("502"), "{message}");
     }
 
     /// GitHub returns `null` for the author of a deleted account.

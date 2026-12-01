@@ -1,0 +1,192 @@
+//! A stand-in for GitHub's API that answers the two queries a pull request search makes, the
+//! search for the IDs of every match, page by page, and the read of those IDs' fields, and the
+//! changed-files request made for each pull request.
+
+use serde_json::{json, Value};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+/// A pull request shaped like GitHub's, with no activity on it, numbered 1 with the ID `PR_1`.
+/// Two of them in one search share an ID; [`numbered`] gives each its own.
+pub(super) fn node_json(author: &str, repo: &str, assignees: &[&str], draft: bool) -> Value {
+    json!({
+        "id": "PR_1",
+        "number": 1,
+        "title": "title",
+        "url": "https://github.com/owner/repo/pull/1",
+        "body": null,
+        "author": { "login": author },
+        "createdAt": "2024-01-01T00:00:00Z",
+        "isDraft": draft,
+        "reviewDecision": null,
+        "mergeStateStatus": "CLEAN",
+        "headRefName": "feat/test",
+        "baseRefName": "main",
+        "repository": { "nameWithOwner": repo },
+        "assignees": { "nodes": assignees.iter().map(|l| json!({ "login": l })).collect::<Vec<_>>() },
+        "commits": { "nodes": [] },
+        "files": { "totalCount": 0, "nodes": [] },
+        "comments": { "nodes": [] },
+        "latestOpinionatedReviews": { "nodes": [] },
+        "reviewRequests": { "nodes": [] },
+        "reviewThreads": { "nodes": [] },
+        "recentReviews": { "nodes": [] },
+        "recentComments": { "nodes": [] }
+    })
+}
+
+/// Pull request `number` in `owner/repo`, by `alice`, with the ID `PR_<number>`.
+pub(super) fn numbered(number: u64) -> Value {
+    let mut node = node_json("alice", "owner/repo", &[], false);
+    node["id"] = json!(format!("PR_{number}"));
+    node["number"] = json!(number);
+    node["url"] = json!(format!("https://github.com/owner/repo/pull/{number}"));
+    node
+}
+
+/// Pull requests 1 to `count`.
+pub(super) fn numbered_up_to(count: u64) -> Vec<Value> {
+    (1..=count).map(numbered).collect()
+}
+
+/// What the stand-in answers. `matches` are the pull requests the search finds, in order.
+pub(super) struct FakeGitHub {
+    pub(super) matches: Vec<Value>,
+    /// The body every ID search is answered with, in place of a page of `matches`.
+    pub(super) search_answer: Option<Value>,
+    /// Every ID page says another page is waiting.
+    pub(super) endless: bool,
+    /// The ID answered with `null` and GitHub's `NOT_FOUND` error when its fields are read.
+    pub(super) not_found: Option<String>,
+    /// A read of a group holding this ID is answered with this HTTP status.
+    pub(super) failing_group: Option<(String, u16)>,
+    /// Every read of fields carries an error beside its data, as one refused field would.
+    pub(super) error_beside_data: bool,
+}
+
+/// A stand-in that answers with `matches` and nothing unusual.
+pub(super) fn finding(matches: Vec<Value>) -> FakeGitHub {
+    FakeGitHub {
+        matches,
+        search_answer: None,
+        endless: false,
+        not_found: None,
+        failing_group: None,
+        error_beside_data: false,
+    }
+}
+
+impl FakeGitHub {
+    fn id_page(&self, first: usize, after: Option<&str>) -> Value {
+        let start: usize = match after {
+            Some(cursor) => cursor.parse().unwrap(),
+            None => 0,
+        };
+        let end = (start + first).min(self.matches.len());
+        let ids: Vec<Value> = self.matches[start..end]
+            .iter()
+            .map(|node| json!({ "id": node["id"] }))
+            .collect();
+        json!({ "data": { "search": {
+            "issueCount": self.matches.len(),
+            "pageInfo": {
+                "hasNextPage": self.endless || end < self.matches.len(),
+                "endCursor": end.to_string()
+            },
+            "nodes": ids
+        } } })
+    }
+
+    fn fields(&self, ids: &[String]) -> ResponseTemplate {
+        if let Some((failing, status)) = &self.failing_group {
+            if ids.contains(failing) {
+                return ResponseTemplate::new(*status);
+            }
+        }
+        let mut errors = Vec::new();
+        let nodes: Vec<Value> = ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| {
+                if self.not_found.as_ref() == Some(id) {
+                    errors.push(json!({
+                        "type": "NOT_FOUND",
+                        "path": ["nodes", index],
+                        "message": format!("Could not resolve to a node with the global id of '{id}'")
+                    }));
+                    return Value::Null;
+                }
+                self.matches
+                    .iter()
+                    .find(|node| node["id"] == json!(id))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            })
+            .collect();
+        if self.error_beside_data {
+            errors.push(json!({ "type": "FORBIDDEN", "message": "Resource protected by organization SAML enforcement." }));
+        }
+        ResponseTemplate::new(200)
+            .set_body_json(json!({ "data": { "nodes": nodes }, "errors": errors }))
+    }
+}
+
+impl Respond for FakeGitHub {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        if reads_fields(&body) {
+            return self.fields(&requested_ids(&body));
+        }
+        match &self.search_answer {
+            Some(answer) => ResponseTemplate::new(200).set_body_json(answer),
+            None => ResponseTemplate::new(200).set_body_json(self.id_page(
+                usize::try_from(body["variables"]["first"].as_u64().unwrap()).unwrap(),
+                body["variables"]["after"].as_str(),
+            )),
+        }
+    }
+}
+
+/// The IDs a read of fields asked for.
+pub(super) fn requested_ids(body: &Value) -> Vec<String> {
+    body["variables"]["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A server answering as `fake` does, and answering every changed-files request with no files.
+pub(super) async fn serve(fake: FakeGitHub) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/graphql"))
+        .respond_with(fake)
+        .mount(&server)
+        .await;
+    Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path_regex(
+            r"^/repos/.+/pulls/\d+/files$",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The body of every GraphQL request `server` received, in order.
+pub(super) async fn graphql_bodies(server: &MockServer) -> Vec<Value> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/graphql")
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect()
+}
+
+/// Whether `body` is a read of fields rather than a search for IDs.
+pub(super) fn reads_fields(body: &Value) -> bool {
+    body["query"].as_str().unwrap().contains("nodes(ids:")
+}

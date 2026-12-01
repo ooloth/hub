@@ -21,6 +21,13 @@ established, so a reader can tell how far to trust it and when to check it again
   `errors` and no data. A query checked through the `gh` CLI does not show this, since that token
   has broader scopes: check a new field against hub's own token, or against GitHub's documented
   scope for it, before adding it.
+- **GitHub stops a GraphQL query that runs past about 10 seconds, and the time grows with the pull
+  requests it reads.** Answered with 502, 504 or an empty body. On 2026-11-30, a search reading every
+  field hub reads of 57 pull requests failed with 502 at 10.9 s and took 9.1 s for 50, while reading
+  those fields for 10 pull requests at a time through `nodes(ids:)` took 2.4 to 3.2 s per request,
+  with six requests open at once. So hub's pull request search reads IDs first and fields 10 at a
+  time ([#437](https://github.com/ooloth/hub/issues/437)). Staying under the node limit does not
+  prevent this: GitHub ran the failing search rather than refusing it for its node count.
 - **GraphQL does not say when a commit was pushed.** `Commit.pushedDate` returns null (read
   2026-10-19 on ooloth/hub#53), and a commit's `committedDate` is set when it is made, not when it
   is pushed. The REST repository activity API,

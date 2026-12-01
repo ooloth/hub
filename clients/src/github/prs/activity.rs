@@ -1,17 +1,19 @@
 //! Who is asked to review a pull request, who spoke last in its open threads, and what each
-//! reviewer concluded, read from one search response into [`PrActivity`].
+//! reviewer concluded, read from the response that reads a pull request's fields into
+//! [`PrActivity`].
 use chrono::{DateTime, Utc};
 use domain::pr_activity::{
     LatestVerdict, OpenThread, Opinion, Participant, PrActivity, Requested, ReviewBody,
 };
 use serde::Deserialize;
 
-/// The fields every search asks for so that whose move it is can be read.
+/// The fields every read of a pull request's fields asks for so that whose move it is can be read.
 ///
-/// `comments(last: 10)` on each thread keeps the query's node count near today's: GitHub prices a
-/// query by its `first` and `last` arguments before it runs, and each extra comment per thread
-/// adds 5,000 nodes against a limit of 500,000 (measured 2026-10-26). Reading each thread's first
-/// comment as well, to see who opened it, nearly doubled the query's cost, so it is not read.
+/// `comments(last: 10)` on each thread keeps each query's node count down: GitHub prices a query by
+/// its `first` and `last` arguments before it runs, and each extra comment per thread adds 500
+/// nodes to a read of 10 pull requests, against a limit of 500,000. Reading each thread's first
+/// comment as well, to see who opened it, nearly doubles a query's cost (measured 2026-10-26), so
+/// it is not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
             latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
             reviewRequests(first: 20) { nodes { requestedReviewer { __typename
@@ -22,7 +24,7 @@ pub(super) const ACTIVITY_FIELDS: &str = "
             recentReviews: reviews(last: 100) { nodes { state author { __typename login } submittedAt body } }
             recentComments: comments(last: 100) { nodes { author { login } createdAt } }";
 
-/// The activity fields of one pull request in a search response. Every search asks for all of
+/// The activity fields of one pull request in a read of its fields. Every read asks for all of
 /// them, so a response without one fails to parse rather than reading as no activity.
 #[derive(Deserialize)]
 pub(super) struct ActivityNodes {
