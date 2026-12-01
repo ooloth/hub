@@ -3,7 +3,7 @@
 Orchestrated operations — the "what this tool does."
 
 **Rules:**
-- Each file is one end-to-end operation (e.g. `status`, `github_prs`)
+- Each file is one end-to-end operation (e.g. `status`, `fetch`)
 - Composes clients and store calls. Most files do no I/O of their own; `fetch.rs` and `git.rs` run
   `git` subprocesses and touch the filesystem for investigation worktrees
 - Imported by ui/; never imports ui/

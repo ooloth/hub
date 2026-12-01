@@ -15,7 +15,7 @@ or through the `gcloud` CLI. Other crates reach the network only through program
 ## HTTP (reqwest)
 
 ```toml
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "query"] }
 ```
 
 ```rust

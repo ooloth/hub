@@ -174,14 +174,14 @@ Adding one registers it in a few central places, which
 
 Current:
 
-| Workflow          | What it tracks                                      |
-| ----------------- | --------------------------------------------------- |
-| GitHub PRs        | PRs awaiting my review, and my own open PRs         |
-| GitHub issues     | Open issues assigned to me or open in watched repos |
-| GitHub CI         | Failing workflow runs on watched repos              |
-| Linear            | Incomplete issues assigned to me                    |
-| Production errors | Error-level log entries (Loki)                      |
-| GCP logs          | Error-level log entries (Google Cloud Logging)      |
+| Workflow          | What it tracks                                                              |
+| ----------------- | --------------------------------------------------------------------------- |
+| GitHub PRs        | PRs awaiting my review, my open and draft PRs, others' PRs in watched repos |
+| GitHub issues     | Open issues assigned to me or open in watched repos                         |
+| GitHub CI         | Failing workflow runs on watched repos                                      |
+| Linear            | Incomplete issues assigned to me                                            |
+| Production errors | Error-level log entries (Loki)                                              |
+| GCP logs          | Error-level log entries (Google Cloud Logging)                              |
 
 Planned (public repo — some may already exist in hub-private):
 
