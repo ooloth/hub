@@ -248,7 +248,7 @@ mod tests {
         },
         {
           "window_id": "window:01a17aa1-6c67-79c0-8759-16b8d8c0997d",
-          "label": "hub:pr:92",
+          "label": "hub#92: investigate",
           "layers": []
         }
       ]
@@ -316,7 +316,7 @@ mod tests {
                 ),
                 (
                     "window:01a17aa1-6c67-79c0-8759-16b8d8c0997d".to_string(),
-                    "hub:pr:92".to_string()
+                    "hub#92: investigate".to_string()
                 ),
             ]
         );
@@ -333,10 +333,10 @@ mod tests {
 
     #[test]
     fn a_window_without_a_label_is_skipped() {
-        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:a"},{"window_id":"window:b","label":"hub:pr:1"}]}"#;
+        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:a"},{"window_id":"window:b","label":"hub#1: investigate"}]}"#;
         assert_eq!(
             pairs(listing),
-            vec![("window:b".to_string(), "hub:pr:1".to_string())]
+            vec![("window:b".to_string(), "hub#1: investigate".to_string())]
         );
     }
 
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn a_window_without_an_id_is_an_error() {
         assert!(parse_window_listing(
-            r#"{"session_id":"session:a","windows":[{"label":"hub:pr:1"}]}"#
+            r#"{"session_id":"session:a","windows":[{"label":"hub#1: investigate"}]}"#
         )
         .is_err());
     }
@@ -392,7 +392,7 @@ mod tests {
     fn the_arguments_open_a_labelled_background_window_in_the_session_running_the_command() {
         let args = new_window_args(
             &session(),
-            "hub:pr:92",
+            "hub#92: investigate",
             Some(Path::new("/tmp/worktree")),
             &[("HUB_SYSTEM_PROMPT".to_string(), "be careful".to_string())],
             "claude \"$HUB_SYSTEM_PROMPT\"",
@@ -404,7 +404,7 @@ mod tests {
                 "new",
                 "-s",
                 SESSION,
-                "hub:pr:92",
+                "hub#92: investigate",
                 "--focus=false",
                 "-c",
                 "/tmp/worktree",
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn without_a_directory_the_window_starts_where_rex_chooses() {
-        let args = new_window_args(&session(), "hub:diff:1", None, &[], "gh pr diff 1");
+        let args = new_window_args(&session(), "hub#1: diff", None, &[], "gh pr diff 1");
         assert_eq!(
             args,
             os(&[
@@ -428,7 +428,7 @@ mod tests {
                 "new",
                 "-s",
                 SESSION,
-                "hub:diff:1",
+                "hub#1: diff",
                 "--focus=false",
                 "--",
                 ENV,
@@ -444,7 +444,7 @@ mod tests {
     fn an_environment_key_containing_equals_is_refused() {
         let _ = new_window_args(
             &session(),
-            "hub:pr:1",
+            "hub#1: investigate",
             None,
             &[("A=B".to_string(), "C".to_string())],
             "true",
@@ -456,19 +456,19 @@ mod tests {
     #[test]
     #[should_panic(expected = "must not start with '-'")]
     fn a_window_name_starting_with_a_dash_is_refused() {
-        let _ = new_window_args(&session(), "-hub:pr:1", None, &[], "true");
+        let _ = new_window_args(&session(), "-hub#1: investigate", None, &[], "true");
     }
 
     #[test]
     #[should_panic(expected = "must not be empty")]
     fn an_empty_command_is_refused() {
-        let _ = new_window_args(&session(), "hub:pr:1", None, &[], "");
+        let _ = new_window_args(&session(), "hub#1: investigate", None, &[], "");
     }
 
     /// The values a new window's command sees, in order.
     fn values_seen_by_the_command(env: &[(String, String)]) -> Vec<String> {
         values_seen_by(env, |env, command| {
-            new_window_args(&session(), "hub:pr:1", None, env, command)
+            new_window_args(&session(), "hub#1: investigate", None, env, command)
         })
     }
 

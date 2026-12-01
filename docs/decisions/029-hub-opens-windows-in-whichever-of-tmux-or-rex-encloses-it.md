@@ -8,8 +8,9 @@ date: 2026-10-26
 
 _Its rule that Rex tabs open in the TUI's session was superseded by
 [032](032-hubs-rex-tabs-open-in-their-repositorys-session.md), and stands again under
-[035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md), which finds that session
-from `REX_BLOCK` instead of `REX_SESSION`._
+[035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md). 035 also reads
+`REX_BLOCK` instead of `REX_SESSION`, both to tell that Rex encloses the TUI and to find the TUI's
+session, so the `REX_SESSION` rule below no longer holds._
 
 ## Forced by
 

@@ -8,7 +8,7 @@ _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 > task-model code is gone: the `tasks`/`task_comments` tables, the dispatch
 > tick, fold-back and the `hub task *` CLI have all been removed. `i` opens a
 > named tmux window, built by `domain::InvestigationWindow`. 029 supersedes
-> 015's tmux section. In Rex, `i` opens its tab in the background (032). hub has
+> 015's tmux section. In Rex, `i` opens its tab in the background (032, kept by 035). hub has
 > no attach action.
 >
 > The session records are not yet implemented. Nothing writes `~/.hub/sessions/`,

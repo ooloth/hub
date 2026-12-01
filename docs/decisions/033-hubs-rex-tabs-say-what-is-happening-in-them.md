@@ -1,6 +1,6 @@
 ---
 number: 033
-status: accepted
+status: superseded by 035
 date: 2026-11-04
 ---
 

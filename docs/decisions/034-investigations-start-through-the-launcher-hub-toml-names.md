@@ -54,7 +54,8 @@ and so can one that adds its own `--permission-mode`, `--append-system-prompt` o
 `--append-system-prompt-file` and adds no MCP config for that reason. hub checks none of this: it
 trusts the launcher its own `hub.toml` names. `cc.bash` also runs the work logins before `claude`
 starts, so on the work laptop a tab hub opened in the background
-([032](032-hubs-rex-tabs-open-in-their-repositorys-session.md)) can wait on a browser login.
+([032](032-hubs-rex-tabs-open-in-their-repositorys-session.md), kept by
+[035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)) can wait on a browser login.
 
 A hub built before this decision refuses a `hub.toml` that sets `launcher`, because
 `[investigation]` refuses keys it doesn't know, and the installed daemon then stops at its next

@@ -94,8 +94,8 @@ pub(crate) fn launch_notice(result: Result<WindowPlace>) -> Option<String> {
 ///
 /// In tmux a found window is brought into view. In Rex it is left as it is,
 /// because hub can't bring a Rex tab into view without Remote Control
-/// (decision 032), and it is looked for only in the session that holds the
-/// TUI's pane (decision 035).
+/// (decision 032, whose background tabs 035 keeps), and it is looked for only
+/// in the session that holds the TUI's pane (decision 035).
 ///
 /// A `Reused` claim means the caller is done, and every step the caller would
 /// otherwise take (fetching, creating a worktree, writing a prompt) is skipped.
