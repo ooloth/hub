@@ -14,6 +14,8 @@ pub mod credential_notification;
 pub mod daemon_health;
 /// One refresh pass of the daemon, as it is logged and recorded.
 pub mod daemon_pass;
+/// How much of one changed file's diff hub could read.
+pub mod file_patch;
 /// GCP Cloud Logging query configuration and log entry types.
 pub mod gcp;
 /// The GitHub login of whoever wrote a pull request or issue.
@@ -91,6 +93,7 @@ pub use serde_helpers::duration_secs;
 
 pub use authorship::*;
 pub use ci::*;
+pub use file_patch::*;
 pub use gcp::*;
 pub use github_login::*;
 pub use investigation_launcher::*;

@@ -201,8 +201,8 @@ pub struct ChangedFile {
     pub additions: u32,
     /// Number of lines deleted.
     pub deletions: u32,
-    /// Unified diff patch for this file, if fetched.
-    pub patch: Option<String>,
+    /// How much of this file's diff hub could read.
+    pub patch: crate::file_patch::FilePatch,
 }
 
 /// A single review comment left on a pull request or review thread.

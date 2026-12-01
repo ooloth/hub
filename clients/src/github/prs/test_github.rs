@@ -61,6 +61,10 @@ pub(super) struct FakeGitHub {
     pub(super) failing_group: Option<(String, u16)>,
     /// How a read of fields is answered, unless `not_found` or `failing_group` says otherwise.
     pub(super) fields_answer: FieldsAnswer,
+    /// The HTTP status every changed-files request is answered with.
+    pub(super) files_status: u16,
+    /// The body of every changed-files request answered with 200.
+    pub(super) files_answer: Value,
 }
 
 /// How the stand-in answers a read of fields.
@@ -84,6 +88,8 @@ pub(super) fn finding(matches: Vec<Value>) -> FakeGitHub {
         not_found: None,
         failing_group: None,
         fields_answer: FieldsAnswer::Whole,
+        files_status: 200,
+        files_answer: json!([]),
     }
 }
 
@@ -179,9 +185,13 @@ pub(super) fn requested_ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A server answering as `fake` does, and answering every changed-files request with no files.
+/// A server answering as `fake` does.
 pub(super) async fn serve(fake: FakeGitHub) -> MockServer {
     let server = MockServer::start().await;
+    let files = match fake.files_status {
+        200 => ResponseTemplate::new(200).set_body_json(fake.files_answer.clone()),
+        status => ResponseTemplate::new(status),
+    };
     Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/graphql"))
         .respond_with(fake)
@@ -191,7 +201,7 @@ pub(super) async fn serve(fake: FakeGitHub) -> MockServer {
         .and(wiremock::matchers::path_regex(
             r"^/repos/.+/pulls/\d+/files$",
         ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .respond_with(files)
         .mount(&server)
         .await;
     server

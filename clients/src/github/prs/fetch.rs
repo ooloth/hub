@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use domain::{
-    ChangedFile, CiStatus, GithubPrsRepo, MergeBlocker, MergeReadiness, PrKind, PullRequest,
-    RepoSlug, ReviewComment, ReviewDecision, ReviewThread, Urgency,
+    ChangedFile, CiStatus, FilePatch, GithubPrsRepo, MergeBlocker, MergeReadiness, PrKind,
+    PullRequest, RepoSlug, ReviewComment, ReviewDecision, ReviewThread, Urgency,
 };
 use futures::StreamExt;
 use serde::Deserialize;
@@ -15,7 +15,7 @@ const GITHUB_API: &str = "https://api.github.com";
 /// The longest one request to GitHub may take. It is longer than GitHub's own limit of 10 s, so
 /// GitHub's answer to a slow query still arrives, and shorter than the refresh's limit for a
 /// whole source. A stalled request for IDs or fields fails the search and says which; a stalled
-/// patch read leaves that pull request's files without patches, as any failed patch read does.
+/// patch read leaves that pull request's files [`FilePatch::Unread`], as any failed patch read does.
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 // ── GraphQL query ─────────────────────────────────────────────────────────────
@@ -323,9 +323,7 @@ fn nodes_to_prs(
     nodes
         .into_iter()
         .filter(|node| {
-            !search.only_assigned_to_me
-                || node.assignees.nodes.iter().all(|a| a.login == me)
-                || node.assignees.nodes.is_empty()
+            !search.only_assigned_to_me || node.assignees.nodes.iter().all(|a| a.login == me)
         })
         .filter(|node| {
             let excluded = repos
@@ -385,7 +383,7 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
                 path: f.path,
                 additions: f.additions,
                 deletions: f.deletions,
-                patch: None,
+                patch: FilePatch::Unread,
             })
             .collect(),
         review_threads: threads
@@ -430,40 +428,34 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
     })
 }
 
+/// Each changed file's diff in `repo`'s pull request `number`, by path, `None` for a file GitHub
+/// sent no diff for.
 async fn fetch_file_patches(
     client: &reqwest::Client,
     base: &str,
     token: &str,
     repo: &str,
     number: u64,
-) -> std::collections::HashMap<String, Option<String>> {
-    let result: Result<Vec<PrFileEntry>> = async {
-        let entries: Vec<PrFileEntry> = client
-            .get(format!("{base}/repos/{repo}/pulls/{number}/files"))
-            .query(&[("per_page", "100")])
-            .bearer_auth(token)
-            .header("User-Agent", "hub-cli")
-            .header("Accept", "application/vnd.github.v3+json")
-            .send()
-            .await
-            .context("failed to reach GitHub API for PR files")?
-            .error_for_status()
-            .context("GitHub API error fetching PR files")?
-            .json()
-            .await
-            .context("failed to parse PR files response")?;
-
-        Ok(entries)
-    }
-    .await;
-
-    result
-        .unwrap_or_default()
-        .into_iter()
-        .map(|e| (e.filename, e.patch))
-        .collect()
+) -> Result<std::collections::HashMap<String, Option<String>>> {
+    let entries: Vec<PrFileEntry> = client
+        .get(format!("{base}/repos/{repo}/pulls/{number}/files"))
+        .query(&[("per_page", "100")])
+        .bearer_auth(token)
+        .header("User-Agent", "hub-cli")
+        .header("Accept", "application/vnd.github.v3+json")
+        .send()
+        .await
+        .context("failed to reach GitHub API for PR files")?
+        .error_for_status()
+        .context("GitHub API error fetching PR files")?
+        .json()
+        .await
+        .context("failed to parse PR files response")?;
+    Ok(entries.into_iter().map(|e| (e.filename, e.patch)).collect())
 }
 
+/// Reads each pull request's diffs into its changed files. A file whose diff could not be read
+/// stays [`FilePatch::Unread`], so the detail pane says so rather than showing no diff.
 async fn enrich_with_file_patches(
     client: &reqwest::Client,
     base: &str,
@@ -486,9 +478,12 @@ async fn enrich_with_file_patches(
         .await;
 
     for (pr, patches) in prs.iter_mut().zip(all_patches) {
+        let Ok(patches) = patches else { continue };
         for file in &mut pr.changed_files {
-            if let Some(patch) = patches.get(&file.path) {
-                file.patch = patch.clone();
+            match patches.get(&file.path) {
+                Some(Some(diff)) => file.patch = FilePatch::Diff(diff.clone()),
+                Some(None) => file.patch = FilePatch::NoDiff,
+                None => {}
             }
         }
     }
@@ -529,8 +524,8 @@ fn parse_review_decision(s: Option<&str>) -> Option<ReviewDecision> {
 #[cfg(test)]
 mod tests {
     use super::super::test_github::{
-        finding, graphql_bodies, node_json, numbered_up_to, reads_fields, requested_ids, serve,
-        FieldsAnswer,
+        finding, graphql_bodies, node_json, numbered, numbered_up_to, reads_fields, requested_ids,
+        serve, FieldsAnswer,
     };
     use super::*;
     use rstest::rstest;
@@ -907,6 +902,64 @@ mod tests {
         assert!(
             message.contains("exceeds the maximum limit of 500,000"),
             "{message}"
+        );
+    }
+
+    /// Pull request 1, changing `src/lib.rs` and `logo.png`.
+    fn changing_a_text_file_and_an_image() -> serde_json::Value {
+        let mut node = numbered(1);
+        node["files"] = serde_json::json!({ "totalCount": 2, "nodes": [
+            { "path": "src/lib.rs", "additions": 1, "deletions": 0 },
+            { "path": "logo.png", "additions": 0, "deletions": 0 }
+        ] });
+        node
+    }
+
+    fn patches(prs: &[PullRequest]) -> Vec<(String, FilePatch)> {
+        prs[0]
+            .changed_files
+            .iter()
+            .map(|file| (file.path.clone(), file.patch.clone()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn each_changed_file_carries_its_diff_or_says_github_sent_none() {
+        let mut github = finding(vec![changing_a_text_file_and_an_image()]);
+        github.files_answer = serde_json::json!([
+            { "filename": "src/lib.rs", "patch": "@@ -0,0 +1 @@\n+fn f() {}" },
+            { "filename": "logo.png" }
+        ]);
+        let server = serve(github).await;
+
+        let prs = fetch_external(&server).await.unwrap();
+
+        assert_eq!(
+            patches(&prs),
+            [
+                (
+                    "src/lib.rs".to_string(),
+                    FilePatch::Diff("@@ -0,0 +1 @@\n+fn f() {}".to_string())
+                ),
+                ("logo.png".to_string(), FilePatch::NoDiff),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_of_changed_files_leaves_every_file_unread() {
+        let mut github = finding(vec![changing_a_text_file_and_an_image()]);
+        github.files_status = 500;
+        let server = serve(github).await;
+
+        let prs = fetch_external(&server).await.unwrap();
+
+        assert_eq!(
+            patches(&prs),
+            [
+                ("src/lib.rs".to_string(), FilePatch::Unread),
+                ("logo.png".to_string(), FilePatch::Unread),
+            ]
         );
     }
 

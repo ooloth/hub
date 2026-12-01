@@ -63,7 +63,9 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
             {
               "additions": 4,
               "deletions": 1,
-              "patch": "@@ -1 +1 @@",
+              "patch": {
+                "Diff": "@@ -1 +1 @@"
+              },
               "path": "src/lib.rs"
             }
           ],
@@ -172,5 +174,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 22
+  "schema_version": 23
 }

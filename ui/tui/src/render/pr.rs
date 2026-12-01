@@ -42,6 +42,19 @@ pub(crate) fn render_thread_comments(out: &mut Vec<Line<'static>>, thread: &doma
     }
 }
 
+/// A file's line when there is no diff to show, then its threads that sit on no line.
+fn push_without_diff(
+    out: &mut Vec<Line<'static>>,
+    label: &str,
+    style: Style,
+    threads: &[&domain::ReviewThread],
+) {
+    out.push(Line::styled(label.to_string(), style));
+    for thread in threads.iter().filter(|t| t.line.is_none()) {
+        render_thread_comments(out, thread);
+    }
+}
+
 pub(crate) fn pr_diff_lines(pr: &domain::PullRequest, sep_width: usize) -> Vec<Line<'static>> {
     if pr.changed_files.is_empty() {
         return vec![];
@@ -86,13 +99,13 @@ pub(crate) fn pr_diff_lines(pr: &domain::PullRequest, sep_width: usize) -> Vec<L
             .collect();
 
         match &file.patch {
-            None => {
-                out.push(Line::styled(" (binary) ".to_string(), sep));
-                for thread in file_threads.iter().filter(|t| t.line.is_none()) {
-                    render_thread_comments(&mut out, thread);
-                }
+            domain::FilePatch::NoDiff => {
+                push_without_diff(&mut out, " (no diff from GitHub) ", sep, &file_threads);
             }
-            Some(diff_text) => {
+            domain::FilePatch::Unread => {
+                push_without_diff(&mut out, " (diff could not be read) ", sep, &file_threads);
+            }
+            domain::FilePatch::Diff(diff_text) => {
                 let mut new_line: u32 = 0;
                 for raw in diff_text.lines() {
                     let line = raw.to_string();
@@ -229,4 +242,64 @@ pub(crate) fn render_pr_detail(
         )),
         meta_area,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(lines: &[Line]) -> String {
+        lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn changing_one_file(patch: domain::FilePatch) -> domain::PullRequest {
+        domain::PullRequest {
+            changed_files: vec![domain::ChangedFile {
+                path: "logo.png".to_string(),
+                additions: 0,
+                deletions: 0,
+                patch,
+            }],
+            ..crate::test_support::pull_request()
+        }
+    }
+
+    #[test]
+    fn a_file_github_sent_no_diff_for_says_so() {
+        let shown = text(&pr_diff_lines(
+            &changing_one_file(domain::FilePatch::NoDiff),
+            80,
+        ));
+
+        assert!(shown.contains("(no diff from GitHub)"), "{shown}");
+    }
+
+    #[test]
+    fn a_file_whose_diff_could_not_be_read_says_so_rather_than_showing_no_diff() {
+        let shown = text(&pr_diff_lines(
+            &changing_one_file(domain::FilePatch::Unread),
+            80,
+        ));
+
+        assert!(shown.contains("(diff could not be read)"), "{shown}");
+        assert!(!shown.contains("no diff from GitHub"), "{shown}");
+    }
+
+    #[test]
+    fn a_file_with_a_diff_shows_its_lines() {
+        let diff = domain::FilePatch::Diff("@@ -0,0 +1 @@\n+added".to_string());
+
+        let shown = text(&pr_diff_lines(&changing_one_file(diff), 80));
+
+        assert!(shown.contains("+added"), "{shown}");
+    }
 }

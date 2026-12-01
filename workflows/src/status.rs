@@ -31,7 +31,7 @@ pub const PRS_AWAITING_REVIEW: &str = "github prs awaiting review";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 22;
+pub const SCHEMA_VERSION: i32 = 23;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -575,7 +575,7 @@ mod tests {
                 path: "src/lib.rs".to_string(),
                 additions: 4,
                 deletions: 1,
-                patch: Some("@@ -1 +1 @@".to_string()),
+                patch: domain::FilePatch::Diff("@@ -1 +1 @@".to_string()),
             }],
             total_changed_files: 3,
             review_threads: vec![domain::ReviewThread {

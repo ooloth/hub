@@ -234,7 +234,7 @@ mod tests {
             path: "workflows/src/agent.rs".to_string(),
             additions: 24,
             deletions: 3,
-            patch: None,
+            patch: domain::FilePatch::NoDiff,
         }];
         let lines = file_lines(&files, 80);
         let text = line_text(&lines[0]);
@@ -263,13 +263,13 @@ mod tests {
                     path: "ui/tui/src/render/mod.rs".to_string(),
                     additions: 30,
                     deletions: 10,
-                    patch: None,
+                    patch: domain::FilePatch::NoDiff,
                 },
                 ChangedFile {
                     path: "ui/tui/src/render/pr_detail_columns.rs".to_string(),
                     additions: 80,
                     deletions: 5,
-                    patch: None,
+                    patch: domain::FilePatch::NoDiff,
                 },
             ],
             total_changed_files: 2,
@@ -412,7 +412,7 @@ mod tests {
                     path: format!("file{i}.rs"),
                     additions: 1,
                     deletions: 0,
-                    patch: None,
+                    patch: domain::FilePatch::NoDiff,
                 })
                 .collect(),
             total_changed_files: 10,
