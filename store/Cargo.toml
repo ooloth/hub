@@ -16,7 +16,7 @@
   test-support = []
 
 [dev-dependencies]
-  rstest = "0.25"
+  rstest = "0.29"
   tempfile = "3"
 
 [lints]
