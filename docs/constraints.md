@@ -7,7 +7,7 @@ established, so a reader can tell how far to trust it and when to check it again
 
 - **A review names the commit its reviewer was looking at, not the head when it was submitted.**
   So whether a review came after a push could only be decided by comparing times, never by
-  comparing the review's commit with the head. Hub no longer asks that question: whose move it is
+  comparing the review's commit with the head. Hub does not ask that question: whose move it is
   is read from a pull request's state in one refresh
   ([decision](decisions/030-whether-a-pull-request-is-my-turn-is-read-from-its-state-in-one-refresh.md)).
   Measured 2026-10-19 on the 40 most recently updated merged
@@ -21,20 +21,26 @@ established, so a reader can tell how far to trust it and when to check it again
   `errors` and no data. A query checked through the `gh` CLI does not show this, since that token
   has broader scopes: check a new field against hub's own token, or against GitHub's documented
   scope for it, before adding it.
-- **GitHub stops a GraphQL query that runs past about 10 seconds, and the time grows with the pull
-  requests it reads.** Answered with 502, 504 or an empty body. On 2026-11-30, a search reading every
-  field hub reads of 57 pull requests failed with 502 at 10.9 s and took 9.1 s for 50, while reading
-  those fields for 10 pull requests at a time through `nodes(ids:)` took 2.4 to 3.2 s per request,
-  with six requests open at once. So hub's pull request search reads IDs first and fields 10 at a
-  time ([#437](https://github.com/ooloth/hub/issues/437)). Staying under the node limit does not
-  prevent this: GitHub ran the failing search rather than refusing it for its node count.
+- **GitHub stops a GraphQL query that runs past 10 seconds, and the time grows with the pull
+  requests it reads.** GitHub documents the limit and its 502 or 504 answer
+  ([limits](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)),
+  and hub's daemon log also holds empty and cut-off bodies from the same search (read 2026-11-30).
+  On 2026-11-30, a search reading every field hub reads of 57 pull requests failed with 502 at
+  10.9 s and took 9.1 s for 50, while reading those fields for 10 pull requests at a time through
+  `nodes(ids:)` took 2.4 to 3.2 s per request, with six requests open at once
+  ([#437](https://github.com/ooloth/hub/issues/437)). How hub's search is split to stay under it is
+  in `clients/src/github/prs/search.rs`. Staying under the node limit does not prevent this: GitHub
+  ran the failing search rather than refusing it for its node count.
+- **`nodes(ids:)` accepts at most 100 IDs, and GitHub's documentation does not say so.** Asked for
+  101 on 2026-11-30, GitHub answered `ARGUMENT_LIMIT`: "You may not provide more than 100 node ids;
+  you provided 101."
 - **GraphQL does not say when a commit was pushed.** `Commit.pushedDate` returns null (read
   2026-10-19 on ooloth/hub#53), and a commit's `committedDate` is set when it is made, not when it
   is pushed. The REST repository activity API,
   `GET /repos/{owner}/{repo}/activity?ref=refs/heads/{branch}`, records each push, force push and
   branch creation with its time and the commit it left, newest first. It reached back to the
   creation of ooloth/hub (2026-04-16) when read on 2026-10-19. Once a branch is deleted, its newest
-  activity leaves the all-zero commit. Nothing in hub reads it since #370.
+  activity leaves the all-zero commit. Nothing in hub reads it.
 
 ## terminal-notifier
 

@@ -131,7 +131,8 @@ Hard rules for agents:
   `RepoSlug` (already in `domain/`) is the model: one construction path, validation
   baked in, impossible to substitute for an unrelated string. New domain concepts
   follow the same pattern — the type is proof of validity, not a comment.
-  An ID only one client's wire format uses, such as a GraphQL node ID, stays private to that client.
+  An ID that no code outside one client reads, such as a GraphQL node ID, is still a newtype, but
+  it is defined in that client and kept private to it.
 
 ## Development
 

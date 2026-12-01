@@ -2,6 +2,7 @@
 number: 030
 status: accepted
 date: 2026-10-24
+amended: 2026-11-30
 ---
 
 # 030 — Whether a pull request is my turn is read from its state in one refresh, never from what happened since a push
@@ -86,9 +87,9 @@ A review body or top-level comment can only be answered by order, so any comment
 an agent's included, answers it.
 
 Each pull request's fields grow, because every review thread brings its newest comments. GitHub
-limits how many nodes a GraphQL query may ask for and how long it may run, about 10 seconds, so hub
-reads the fields of 10 pull requests per query (#437), and a query that exceeds either limit fails
-its whole search.
+limits how many nodes a GraphQL query may ask for and how long it may run, 10 seconds, so hub reads
+the fields of a small group of pull requests per query (#437), and a query that exceeds either limit
+fails its whole search.
 
 What one query reads is bounded, and the bounds are where the reading can be wrong. Only the newest
 50 threads of a pull request are read, so feedback in an older unresolved thread is missed. Who
@@ -100,11 +101,11 @@ turn ends again once the check finishes.
 
 ## Revisit when
 
-A refresh fails with a GraphQL node or complexity limit error, or a read of 10 pull requests' fields
-runs past GitHub's time limit, while reading review threads. Or a
-turn is needed that GitHub's state cannot show, such as one that depends on something I did in hub
-itself. Hub-local state such as a snooze is not ruled out by this record. It would sit on top of
-the reading, not replace it.
+A refresh fails with a GraphQL node or complexity limit error while reading review threads, or a
+read of one pull request's fields runs past GitHub's time limit. Or a turn is needed that GitHub's
+state cannot show, such as one that depends on something I did in hub itself. Hub-local state
+such as a snooze is not ruled out by this record. It would sit on top of the reading, not replace
+it.
 
 ## Also update
 
