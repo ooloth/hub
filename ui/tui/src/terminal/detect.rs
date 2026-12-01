@@ -19,7 +19,8 @@ pub(super) enum Terminal {
 }
 
 impl Terminal {
-    /// Chooses the terminal from the values of `TMUX` and `REX_BLOCK`.
+    /// Chooses the terminal from the values of `TMUX` and `REX_BLOCK`. Each counts
+    /// only when it is set and not empty.
     ///
     /// `purpose` names what the caller was trying to do, so the error stays
     /// actionable: "opening lazygit requires a tmux session or a Rex terminal"
@@ -33,7 +34,8 @@ impl Terminal {
         rex_block: Option<&str>,
         purpose: &str,
     ) -> Result<Self> {
-        if tmux.is_some() {
+        // tmux never sets `TMUX` empty, so an empty one was cleared by hand.
+        if tmux.is_some_and(|value| !value.is_empty()) {
             return Ok(Self::Tmux);
         }
         match rex_block {
@@ -71,21 +73,27 @@ mod tests {
         );
     }
 
-    #[test]
-    fn rex_is_chosen_from_the_pane_when_tmux_is_absent() {
+    /// tmux never sets `TMUX` empty, so an empty one was cleared by hand and does not mean tmux.
+    #[rstest]
+    #[case::absent(None)]
+    #[case::empty(Some(""))]
+    fn rex_is_chosen_from_the_pane_when_tmux_is_absent(#[case] tmux: Option<&str>) {
         assert_eq!(
-            Terminal::detect(None, Some(BLOCK), "investigation").unwrap(),
+            Terminal::detect(tmux, Some(BLOCK), "investigation").unwrap(),
             Terminal::Rex(RexPane::parse(BLOCK).unwrap())
         );
     }
 
     #[rstest]
-    #[case(None)]
-    #[case(Some(""))]
+    #[case(None, None)]
+    #[case(None, Some(""))]
+    #[case(Some(""), None)]
+    #[case(Some(""), Some(""))]
     fn without_either_terminal_the_error_names_both_and_the_purpose(
+        #[case] tmux: Option<&str>,
         #[case] rex_block: Option<&str>,
     ) {
-        let message = Terminal::detect(None, rex_block, "opening lazygit")
+        let message = Terminal::detect(tmux, rex_block, "opening lazygit")
             .unwrap_err()
             .to_string();
         assert!(message.contains("tmux"), "{message}");
