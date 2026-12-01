@@ -9,11 +9,11 @@ use serde::Deserialize;
 
 /// The fields every read of a pull request's fields asks for so that whose move it is can be read.
 ///
-/// `comments(last: 10)` on each thread keeps each query's node count down: GitHub prices a query by
-/// its `first` and `last` arguments before it runs, and each extra comment per thread adds 500
-/// nodes to a read of 10 pull requests, against a limit of 500,000. Reading each thread's first
-/// comment as well, to see who opened it, nearly doubles a query's cost (measured 2026-10-26), so
-/// it is not read.
+/// GitHub prices a query by its `first` and `last` arguments before it runs. A read of 10 pull
+/// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the hourly rate limit and asks for 10,320 of the 500,000
+/// nodes a query may ask for. Reading each thread's first comment as well, to see who opened it,
+/// raises the cost to 11 points (both read with `rateLimit(dryRun: true)` on 2026-11-30), so it is
+/// not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
             latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
             reviewRequests(first: 20) { nodes { requestedReviewer { __typename

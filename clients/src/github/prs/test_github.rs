@@ -1,6 +1,6 @@
-//! A stand-in for GitHub's API that answers the two queries a pull request search makes, the
-//! search for the IDs of every match, page by page, and the read of those IDs' fields, and the
-//! changed-files request made for each pull request.
+//! A stand-in for GitHub's API that answers the three requests a pull request search makes: the
+//! search for the IDs of every match, page by page, the read of those IDs' fields, and the
+//! changed-files request for each pull request.
 
 use serde_json::{json, Value};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
@@ -59,8 +59,20 @@ pub(super) struct FakeGitHub {
     pub(super) not_found: Option<String>,
     /// A read of a group holding this ID is answered with this HTTP status.
     pub(super) failing_group: Option<(String, u16)>,
-    /// Every read of fields carries an error beside its data, as one refused field would.
-    pub(super) error_beside_data: bool,
+    /// How a read of fields is answered, unless `not_found` or `failing_group` says otherwise.
+    pub(super) fields_answer: FieldsAnswer,
+}
+
+/// How the stand-in answers a read of fields.
+pub(super) enum FieldsAnswer {
+    /// A node for every ID asked for.
+    Whole,
+    /// A node for every ID, with an error beside the data, as one refused field would carry.
+    WithErrorBesideData,
+    /// One node fewer than it asked for.
+    OneShort,
+    /// No data, and GitHub's node-limit error.
+    Refused,
 }
 
 /// A stand-in that answers with `matches` and nothing unusual.
@@ -71,7 +83,7 @@ pub(super) fn finding(matches: Vec<Value>) -> FakeGitHub {
         endless: false,
         not_found: None,
         failing_group: None,
-        error_beside_data: false,
+        fields_answer: FieldsAnswer::Whole,
     }
 }
 
@@ -102,6 +114,12 @@ impl FakeGitHub {
                 return ResponseTemplate::new(*status);
             }
         }
+        if matches!(self.fields_answer, FieldsAnswer::Refused) {
+            return ResponseTemplate::new(200).set_body_json(json!({
+                "data": null,
+                "errors": [{ "type": "MAX_NODE_LIMIT_EXCEEDED", "message": "This query requests up to 598,200 possible nodes which exceeds the maximum limit of 500,000." }]
+            }));
+        }
         let mut errors = Vec::new();
         let nodes: Vec<Value> = ids
             .iter()
@@ -122,7 +140,12 @@ impl FakeGitHub {
                     .unwrap_or(Value::Null)
             })
             .collect();
-        if self.error_beside_data {
+        let nodes = if matches!(self.fields_answer, FieldsAnswer::OneShort) {
+            nodes[..nodes.len() - 1].to_vec()
+        } else {
+            nodes
+        };
+        if matches!(self.fields_answer, FieldsAnswer::WithErrorBesideData) {
             errors.push(json!({ "type": "FORBIDDEN", "message": "Resource protected by organization SAML enforcement." }));
         }
         ResponseTemplate::new(200)

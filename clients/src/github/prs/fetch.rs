@@ -3,21 +3,47 @@ use domain::{
     ChangedFile, CiStatus, GithubPrsRepo, MergeBlocker, MergeReadiness, PrKind, PullRequest,
     RepoSlug, ReviewComment, ReviewDecision, ReviewThread, Urgency,
 };
+use futures::StreamExt;
 use serde::Deserialize;
 
-use futures::StreamExt;
-
 use super::super::age;
-use super::activity::{activity, ActivityNodes};
+use super::activity::{activity, ActivityNodes, ACTIVITY_FIELDS};
 use super::search::{matching_prs, MAX_IN_FLIGHT};
 
 const GITHUB_API: &str = "https://api.github.com";
 
+/// The longest one request to GitHub may take. It is longer than GitHub's own limit of 10 s, so
+/// GitHub's answer to a slow query still arrives, and shorter than the refresh's limit for a
+/// whole source. A stalled request for IDs or fields fails the search and says which; a stalled
+/// patch read leaves that pull request's files without patches, as any failed patch read does.
+const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+// ── GraphQL query ─────────────────────────────────────────────────────────────
+
+/// The query for the fields of the pull requests its `$ids` names: every field a [`PrNode`] is
+/// read from.
+fn fields_query() -> String {
+    format!(
+        "query($ids: [ID!]!) {{ nodes(ids: $ids) {{ ... on PullRequest {{
+            number title url body
+            author {{ login }}
+            createdAt isDraft reviewDecision mergeStateStatus
+            headRefName baseRefName
+            repository {{ nameWithOwner }}
+            assignees(first: 10) {{ nodes {{ login }} }}
+            commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }}
+            files(first: 100) {{ totalCount nodes {{ path additions deletions }} }}
+            comments(first: 50) {{ nodes {{ author {{ login }} createdAt body }} }}
+            {ACTIVITY_FIELDS}
+        }} }} }}"
+    )
+}
+
 // ── GraphQL response types ────────────────────────────────────────────────────
 
-/// A pull request as GitHub answers `fields_query` in `search.rs`, so the two change together.
+/// A pull request as GitHub answers [`fields_query`].
 #[derive(Deserialize)]
-pub(super) struct PrNode {
+struct PrNode {
     number: u64,
     title: String,
     url: String,
@@ -139,7 +165,8 @@ struct PrCommentNode {
 
 // ── Public fetch functions ────────────────────────────────────────────────────
 
-/// Returns PRs across the given repos where review has been requested from `github_username`.
+/// Returns PRs across the given repos where review has been requested from the token's owner
+/// (`@me`).
 ///
 /// # Errors
 /// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
@@ -164,8 +191,8 @@ pub async fn prs_awaiting_review(
     .await
 }
 
-/// Returns open non-draft PRs across the given repos not authored by `github_username` and not
-/// where their review was explicitly requested.
+/// Returns open non-draft PRs across the given repos not authored by the token's owner (`@me`) and
+/// not where the owner's review was explicitly requested.
 ///
 /// # Errors
 /// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
@@ -190,8 +217,8 @@ pub async fn external_prs(
     .await
 }
 
-/// Returns open non-draft PRs across the given repos authored by `github_username`, excluding any
-/// PR assigned to someone other than `github_username`.
+/// Returns open non-draft PRs across the given repos authored by the token's owner (`@me`),
+/// excluding any PR assigned to someone other than `github_username`.
 ///
 /// # Errors
 /// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
@@ -216,8 +243,8 @@ pub async fn my_open_prs(
     .await
 }
 
-/// Returns open draft PRs across the given repos authored by `github_username`, excluding any PR
-/// assigned to someone other than `github_username`.
+/// Returns open draft PRs across the given repos authored by the token's owner (`@me`), excluding
+/// any PR assigned to someone other than `github_username`.
 ///
 /// # Errors
 /// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
@@ -253,6 +280,12 @@ struct Search {
 
 /// The pull requests `search` finds in `repos`, as `me` sees them, with their changed files'
 /// patches. `base` is GitHub's API root.
+///
+/// For n matches this waits on ⌈n/100⌉ ID pages one after another (1.5 to 2.3 s each), then
+/// ⌈n/10⌉ reads of fields six at a time (2.4 to 3.2 s each), then n reads of patches six at a time
+/// (0.4 to 0.6 s each), with the page size, group size and limit set in `search.rs` and the times
+/// read on 2026-11-30 (issue #437). By those figures it passes the refresh's limit of 60 s for one
+/// source at about 400 matches.
 async fn fetch_prs(
     base: &str,
     token: &str,
@@ -268,9 +301,14 @@ async fn fetch_prs(
         .map(|r| format!("repo:{}", r.repo))
         .collect::<Vec<_>>()
         .join(" ");
-    let nodes = matching_prs(base, token, &format!("{} {repo_filters}", search.query)).await?;
+    let client = reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .context("failed to build the GitHub client")?;
+    let query = format!("{} {repo_filters}", search.query);
+    let nodes = matching_prs(&client, base, token, &query, &fields_query()).await?;
     let mut prs = nodes_to_prs(nodes, search, me, repos)?;
-    enrich_with_file_patches(base, token, &mut prs).await;
+    enrich_with_file_patches(&client, base, token, &mut prs).await;
     Ok(prs)
 }
 
@@ -393,13 +431,14 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
 }
 
 async fn fetch_file_patches(
+    client: &reqwest::Client,
     base: &str,
     token: &str,
     repo: &str,
     number: u64,
 ) -> std::collections::HashMap<String, Option<String>> {
     let result: Result<Vec<PrFileEntry>> = async {
-        let entries: Vec<PrFileEntry> = reqwest::Client::new()
+        let entries: Vec<PrFileEntry> = client
             .get(format!("{base}/repos/{repo}/pulls/{number}/files"))
             .query(&[("per_page", "100")])
             .bearer_auth(token)
@@ -425,14 +464,19 @@ async fn fetch_file_patches(
         .collect()
 }
 
-async fn enrich_with_file_patches(base: &str, token: &str, prs: &mut [PullRequest]) {
+async fn enrich_with_file_patches(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    prs: &mut [PullRequest],
+) {
     let requests: Vec<_> = prs
         .iter()
         .map(|pr| {
             let token = token.to_string();
             let repo = pr.repo.to_string();
             let number = pr.number;
-            async move { fetch_file_patches(base, &token, &repo, number).await }
+            async move { fetch_file_patches(client, base, &token, &repo, number).await }
         })
         .collect();
 
@@ -486,6 +530,7 @@ fn parse_review_decision(s: Option<&str>) -> Option<ReviewDecision> {
 mod tests {
     use super::super::test_github::{
         finding, graphql_bodies, node_json, numbered_up_to, reads_fields, requested_ids, serve,
+        FieldsAnswer,
     };
     use super::*;
     use rstest::rstest;
@@ -651,7 +696,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_query_fails_with_githubs_reason() {
+    async fn a_refused_search_for_ids_fails_with_githubs_reason() {
         let mut github = finding(vec![]);
         github.search_answer = Some(serde_json::json!({
             "data": null,
@@ -696,7 +741,7 @@ mod tests {
     #[tokio::test]
     async fn an_error_beside_data_still_returns_the_search() {
         let mut github = finding(vec![node_json("alice", "owner/repo", &[], false)]);
-        github.error_beside_data = true;
+        github.fields_answer = FieldsAnswer::WithErrorBesideData;
         let server = serve(github).await;
 
         let prs = fetch_mine(&server).await.unwrap();
@@ -729,12 +774,14 @@ mod tests {
 
         let _ = fetch_external(&server).await.unwrap();
 
-        let groups: Vec<Vec<String>> = graphql_bodies(&server)
+        let mut groups: Vec<Vec<String>> = graphql_bodies(&server)
             .await
             .iter()
             .filter(|body| reads_fields(body))
             .map(requested_ids)
             .collect();
+        // The groups are sent a few at a time, so they can arrive in any order.
+        groups.sort_by_key(|group| pr_number(&group[0]));
         let sizes: Vec<usize> = groups.iter().map(Vec::len).collect();
         assert_eq!(sizes, [10, 10, 5]);
         let asked: Vec<String> = groups.into_iter().flatten().collect();
@@ -799,6 +846,68 @@ mod tests {
         let message = format!("{error:#}");
         assert!(message.contains("pull requests 11–20 of 25"), "{message}");
         assert!(message.contains("502"), "{message}");
+    }
+
+    fn pr_number(id: &str) -> u64 {
+        id.trim_start_matches("PR_").parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_search_sends_its_query_with_a_filter_for_each_repo() {
+        let server = serve(finding(numbered_up_to(1))).await;
+
+        let _ = fetch_prs(
+            &server.uri(),
+            "token",
+            &search(PrKind::External, false),
+            &[
+                pr_repo("owner/repo", vec![]),
+                pr_repo("owner/other", vec![]),
+            ],
+            "me",
+        )
+        .await
+        .unwrap();
+
+        let searches: Vec<serde_json::Value> = graphql_bodies(&server)
+            .await
+            .into_iter()
+            .filter(|body| !reads_fields(body))
+            .collect();
+        assert_eq!(
+            searches[0]["variables"]["q"],
+            "is:open is:pr repo:owner/repo repo:owner/other"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_read_of_fields_answering_fewer_pull_requests_than_it_asked_for_fails_the_search() {
+        let mut github = finding(numbered_up_to(3));
+        github.fields_answer = FieldsAnswer::OneShort;
+        let server = serve(github).await;
+
+        let error = fetch_external(&server).await.unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("answered 2 of 3 pull requests"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_read_of_fields_fails_with_githubs_reason() {
+        let mut github = finding(numbered_up_to(3));
+        github.fields_answer = FieldsAnswer::Refused;
+        let server = serve(github).await;
+
+        let error = fetch_external(&server).await.unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("exceeds the maximum limit of 500,000"),
+            "{message}"
+        );
     }
 
     /// GitHub returns `null` for the author of a deleted account.
