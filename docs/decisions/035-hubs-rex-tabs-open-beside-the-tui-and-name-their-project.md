@@ -22,12 +22,11 @@ amended: 2026-11-30
 - Numbers collide across my repositories. On 2026-11-30, `ooloth/hub` and `ooloth/dotfiles` had
   about 60 numbers open in both at once, every one opened by `ooloth`
   (`gh search issues --author ooloth --owner ooloth --state open --include-prs`).
-- Rex sets `REX_BLOCK`, the pane's id, and `REX_SESSION`, the id of the session the pane started
-  in. A pane keeps its id when its tab moves to another session, so `REX_SESSION` can name a
-  session the pane has left. `rex block inspect <block id> --json` prints the session that holds
-  the pane now, as a top-level `session_id`. `rex window ls -s` takes only a session's id: given a
-  block's id it fails with `"block:…" is a block ID, not a session` (observed 2026-11-30, Rex
-  `0.1.0-preview.16`, for the TUI's pane and a Claude Code pane).
+- Rex sets `REX_BLOCK`, the pane's id. `REX_SESSION` was missing from some panes on 2026-11-30,
+  including a running `hub-tui`, so hub does not read it. `rex block inspect <block id> --json`
+  prints the session that holds the pane, as a top-level `session_id`. `rex window ls -s` takes
+  only a session's id: given a block's id it fails with `"block:…" is a block ID, not a session`
+  (observed 2026-11-30, Rex `0.1.0-preview.16`, for the TUI's pane and a Claude Code pane).
 
 ## Decision
 

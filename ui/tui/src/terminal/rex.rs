@@ -2,7 +2,7 @@
 //!
 //! Rex calls a window a tab, and its CLI calls it a window. hub's tabs open in
 //! the session that holds the TUI's pane (decision 035). hub asks Rex which
-//! session holds the pane now, lists that session's tabs, and a new tab names
+//! session holds the pane, lists that session's tabs, and a new tab names
 //! the session by the id the listing printed, so the tab opens where hub looked.
 
 use super::window::OpenWindow;
@@ -34,9 +34,7 @@ pub(super) struct SessionWindows {
 /// The session that holds `pane`, and the windows open in it.
 ///
 /// `rex window ls -s` takes only a session's id, so the session is looked up
-/// from the pane first. It is looked up on every launch rather than read from
-/// `REX_SESSION`, which names the session the pane started in and goes stale
-/// when its tab moves to another session.
+/// from the pane first.
 pub(super) fn open_windows(pane: &RexPane) -> Result<SessionWindows> {
     let session = pane_session(pane)?;
     let out = run(&[
