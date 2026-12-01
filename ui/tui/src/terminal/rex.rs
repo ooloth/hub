@@ -188,14 +188,18 @@ fn command_args(cwd: Option<&Path>, env: &[(String, String)], command: &str) -> 
 fn parse_pane_session(inspection: &str) -> Result<RexSessionId> {
     let parsed: serde_json::Value = serde_json::from_str(inspection)
         .context("rex block inspect printed something other than JSON")?;
-    match parsed
+    let Some(session) = session_id(&parsed) else {
+        bail!("rex block inspect printed no session_id");
+    };
+    Ok(session)
+}
+
+/// The top-level `session_id` that `rex block inspect` and `rex window ls` print.
+fn session_id(output: &serde_json::Value) -> Option<RexSessionId> {
+    output
         .get("session_id")
         .and_then(serde_json::Value::as_str)
         .and_then(RexSessionId::parse)
-    {
-        Some(session) => Ok(session),
-        None => bail!("rex block inspect printed no session_id"),
-    }
 }
 
 /// Reads `rex window ls --json` output.
@@ -209,11 +213,7 @@ fn parse_pane_session(inspection: &str) -> Result<RexSessionId> {
 fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
     let parsed: serde_json::Value =
         serde_json::from_str(listing).context("rex window ls printed something other than JSON")?;
-    let Some(session) = parsed
-        .get("session_id")
-        .and_then(serde_json::Value::as_str)
-        .and_then(RexSessionId::parse)
-    else {
+    let Some(session) = session_id(&parsed) else {
         bail!("rex window ls printed no session_id");
     };
     let Some(windows) = parsed.get("windows").and_then(serde_json::Value::as_array) else {

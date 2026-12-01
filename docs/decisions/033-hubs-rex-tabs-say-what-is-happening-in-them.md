@@ -77,8 +77,8 @@ A tab someone relabels by hand in Rex is no longer found, and asking for it open
 is a tab whose author renames their GitHub account.
 
 hub looks for a tab only in its repository's session. A tab with the same label in any other
-session, such as one the launcher opened there with `-s` or one moved to another session, is not
-found, and asking for it opens a second one.
+session, such as one the launcher opened there with `-s`, is not found, and asking for it opens a
+second one.
 
 A label doesn't name the repository, and a session's label names only the repository, not its
 owner. So a tab for PR 12 of another owner's repository with the same name, by the same author and
