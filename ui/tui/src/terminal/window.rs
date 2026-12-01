@@ -439,10 +439,10 @@ mod tests {
         let failure: anyhow::Result<WindowPlace> = Err(anyhow::anyhow!(
             "exit status: 1: Error: no Rex server is running"
         ))
-        .context("rex window ls failed");
+        .context("rex block inspect failed");
         assert_eq!(
             launch_notice(failure).as_deref(),
-            Some("rex window ls failed: exit status: 1: Error: no Rex server is running")
+            Some("rex block inspect failed: exit status: 1: Error: no Rex server is running")
         );
     }
 
