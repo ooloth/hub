@@ -33,19 +33,23 @@ pub(super) struct SessionWindows {
 
 /// The session that holds `pane`, and the windows open in it.
 ///
-/// `rex window ls -s` takes only a session's id, so the session is looked up
+/// `rex window ls -s` takes a session, not a pane, so the session is looked up
 /// from the pane first.
 pub(super) fn open_windows(pane: &RexPane) -> Result<SessionWindows> {
     let session = pane_session(pane)?;
-    let out = run(&[
+    let out = run(&window_listing_args(&session)).context("rex window ls failed")?;
+    parse_window_listing(&out)
+}
+
+/// The arguments to `rex` that list the windows open in `session`.
+fn window_listing_args(session: &RexSessionId) -> Vec<OsString> {
+    vec![
         "window".into(),
         "ls".into(),
         "-s".into(),
         session.as_str().into(),
         "--json".into(),
-    ])
-    .context("rex window ls failed")?;
-    parse_window_listing(&out)
+    ]
 }
 
 /// The session that holds `pane` now.
@@ -81,7 +85,7 @@ pub(super) fn new_window(
 /// `rex`'s stderr and never `args`, which hold the prompts and MCP config.
 fn run(args: &[OsString]) -> Result<String> {
     let out = Command::new("rex")
-        .args(args)
+        .args(invocation(args))
         .output()
         .context("failed to run rex")?;
     if !out.status.success() {
@@ -89,6 +93,25 @@ fn run(args: &[OsString]) -> Result<String> {
         bail!("{}: {}", out.status, stderr.trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The options every `rex` call takes, ahead of its subcommand.
+///
+/// The TUI waits on each call, so `--timeout` bounds how long a Rex server that
+/// stops answering can freeze it. Rex applies it to the connection and to the
+/// request, so a launch, which makes up to three calls, waits at most about
+/// 12 s. Left to itself, Rex waits 10 s for each. A call took 0.02 to 0.06 s on
+/// 2026-11-30 (Rex `0.1.0-preview.16`). `--autostart=false` stops a call from
+/// starting a server, because hub only ever talks to the Rex that encloses it.
+const OPTIONS: [&str; 3] = ["--timeout", "2s", "--autostart=false"];
+
+/// `args` behind the options every `rex` call takes.
+fn invocation(args: &[OsString]) -> Vec<OsString> {
+    OPTIONS
+        .iter()
+        .map(OsString::from)
+        .chain(args.iter().cloned())
+        .collect()
 }
 
 /// The arguments to `rex` that open one window in an existing session.
@@ -218,7 +241,10 @@ fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_window_args, parse_pane_session, parse_window_listing, ENV, SHELL};
+    use super::{
+        invocation, new_window_args, parse_pane_session, parse_window_listing, window_listing_args,
+        ENV, SHELL,
+    };
     use domain::RexSessionId;
     use proptest::prelude::*;
     use rstest::rstest;
@@ -294,6 +320,27 @@ mod tests {
             parse_pane_session("Usage: rex block inspect [BLOCK] [flags]").unwrap_err()
         );
         assert!(message.contains("JSON"), "{message}");
+    }
+
+    #[test]
+    fn every_call_passes_a_two_second_timeout_and_turns_off_autostart() {
+        let args: Vec<OsString> = vec!["window".into(), "ls".into()];
+        assert_eq!(
+            invocation(&args),
+            ["--timeout", "2s", "--autostart=false", "window", "ls"]
+                .map(OsString::from)
+                .to_vec()
+        );
+    }
+
+    #[test]
+    fn a_listing_names_the_session_with_s() {
+        assert_eq!(
+            window_listing_args(&session()),
+            ["window", "ls", "-s", session().as_str(), "--json"]
+                .map(OsString::from)
+                .to_vec()
+        );
     }
 
     fn pairs(listing: &str) -> Vec<(String, String)> {

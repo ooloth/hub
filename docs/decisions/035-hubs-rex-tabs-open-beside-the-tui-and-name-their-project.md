@@ -22,11 +22,14 @@ amended: 2026-11-30
 - Numbers collide across my repositories. On 2026-11-30, `ooloth/hub` and `ooloth/dotfiles` had
   about 60 numbers open in both at once, every one opened by `ooloth`
   (`gh search issues --author ooloth --owner ooloth --state open --include-prs`).
-- Rex sets `REX_BLOCK`, the pane's id. `REX_SESSION` was missing from some panes on 2026-11-30,
-  including a running `hub-tui`, so hub does not read it. `rex block inspect <block id> --json`
-  prints the session that holds the pane, as a top-level `session_id`. `rex window ls -s` takes
-  only a session's id: given a block's id it fails with `"block:…" is a block ID, not a session`
-  (observed 2026-11-30, Rex `0.1.0-preview.16`, for the TUI's pane and a Claude Code pane).
+- Rex sets `REX_BLOCK`, the pane's id. An agent reported `REX_SESSION` missing from some panes on
+  2026-11-30, including a running `hub-tui`, but nobody has reproduced it: later that day every
+  process with `REX_BLOCK` also had `REX_SESSION` (`ps -wwE`). hub reads `REX_BLOCK` so it does
+  not depend on that report. `rex block inspect <block id> --json` prints the session that holds
+  the pane, as a top-level `session_id`. `rex window ls -s` takes a session, by its id, label or
+  id suffix, and not a block: given a block's id it fails with
+  `"block:…" is a block ID, not a session` (observed 2026-11-30, Rex `0.1.0-preview.16`, for the
+  TUI's pane and a Claude Code pane).
 
 ## Decision
 
@@ -46,7 +49,7 @@ projects:
 | Tab | Label |
 |---|---|
 | A PR or issue you opened | `hub#205: investigate` |
-| A PR or issue someone else opened | `clinops#305 (alice): investigate` |
+| A PR or issue someone else opened | `portal#305 (alice): investigate` |
 | A review | `hub#205: review-code`, `review-converge` or `review-pr-comments-converge` |
 | lazygit, Octo, the diff | `hub#205: lazygit`, `octo` or `diff` |
 | CI | `hub CI test-suite: investigate` |
@@ -91,8 +94,9 @@ untracked repository whose name equals another project's chosen `short_name` sha
 
 ## Revisit when
 
-The launcher or `monitor-prs` move to the session they are started from, or Rex gives tabs a field
-other than the label that hub could match on.
+The launcher or `monitor-prs` move to the session they are started from, Rex gives tabs a field
+other than the label that hub could match on, or `REX_SESSION` is shown to be set in every pane Rex
+opens, which would let hub read it and drop the `rex block inspect` call.
 
 ## Also update
 
