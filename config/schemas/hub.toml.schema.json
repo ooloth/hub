@@ -18,7 +18,7 @@
         },
         "github_username": {
           "type": "string",
-          "description": "GitHub login of the authenticated user. Your own pull requests and issues leave it out of Rex tab labels; hub refuses to start when it is not a GitHub login.",
+          "description": "GitHub login of the account that owns github_token. The pull request searches find that account's pull requests and review requests, and this login decides whose move each pull request is and which pull requests assigned to someone else are left out, so the two must name the same account. Your own pull requests and issues leave it out of Rex tab labels; hub refuses to start when it is not a GitHub login.",
           "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,38}$"
         },
         "linear_token": {
@@ -172,7 +172,7 @@
     },
     "workflow_github_ci": {
       "type": "object",
-      "description": "Surfaces failed CI runs on the default branch. Reads repo from parent project. Credentials via GITHUB_TOKEN.",
+      "description": "Surfaces failed CI runs on the default branch. Reads repo from parent project. Uses [credentials] github_token.",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
@@ -185,7 +185,7 @@
     },
     "workflow_github_issues": {
       "type": "object",
-      "description": "Surfaces open issues assigned to the authenticated user. Reads repo from parent project. Credentials via GITHUB_TOKEN.",
+      "description": "Surfaces open issues assigned to the authenticated user. Reads repo from parent project. Uses [credentials] github_token.",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {
@@ -194,7 +194,7 @@
     },
     "workflow_github_prs": {
       "type": "object",
-      "description": "Surfaces pull requests awaiting review. Reads repo from parent project. Credentials via GITHUB_TOKEN.",
+      "description": "Surfaces my open pull requests, my drafts, pull requests awaiting my review, and other people's open pull requests. Reads repo from parent project. Uses [credentials] github_token.",
       "required": ["name"],
       "additionalProperties": false,
       "properties": {

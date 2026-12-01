@@ -11,7 +11,7 @@
 
 [credentials]
 github_token    = "op://Scripts/GitHub/personal-access-token"
-github_username = "your-github-username"                      # a GitHub login; your own PRs and issues leave it out of Rex tab labels
+github_username = "your-github-username"                      # the login that owns github_token; decides whose move each PR is
 # linear_token  = "op://Scripts/Linear/api-key"   # required if using linear workflows
 # loki_token    = "op://Scripts/Loki/token"        # optional; omit for VPN-only endpoints
 
