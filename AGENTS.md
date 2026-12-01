@@ -123,7 +123,7 @@ Hard rules for agents:
 - **Owned types**: structs hold `String`/`Vec<T>`. Functions that only read take `&str`/`&[T]`. Return owned values, not references.
 - **No lifetime annotations**: if you're writing `'a`, stop and restructure. Return owned types instead.
 - **Clone freely**: don't fight the borrow checker. Clone across `.await` points. Optimize only if profiling shows it matters.
-- **Async**: `#[tokio::main]`, `features = ["full"]`. Use `tokio::join!` for parallel work. Use `tokio::time`, not `std::thread::sleep`, inside async. Use `tokio::fs` for file I/O that could block; reading a small local file (config, a HEAD ref) with `std::fs` is fine, as `~/.agents/standards/rust.md` says.
+- **Async**: `#[tokio::main]`, `features = ["full"]`. Use `tokio::join!` for parallel work, or a bounded stream such as `buffered` when the number of requests grows with the data. Use `tokio::time`, not `std::thread::sleep`, inside async. Use `tokio::fs` for file I/O that could block; reading a small local file (config, a HEAD ref) with `std::fs` is fine, as `~/.agents/standards/rust.md` says.
 - **Secrets**: wrapped in `Secret<String>` (secrecy crate) throughout `Config`, `LokiEnv`, and `StatusParams`. Sourced from `hub.toml`'s `[credentials]` table; `op://` references are resolved at startup via `op read`. `.expose_secret()` is called only at client call sites.
 - **CLI**: `clap` with derive macros. Annotate structs; don't use the builder API.
 - **Newtypes over primitives**: IDs, status values, and domain-meaningful strings are
@@ -132,7 +132,8 @@ Hard rules for agents:
   baked in, impossible to substitute for an unrelated string. New domain concepts
   follow the same pattern — the type is proof of validity, not a comment.
   An ID that no code outside one client reads, such as a GraphQL node ID, is still a newtype, but
-  it is defined in that client and kept private to it.
+  it is defined in that client and kept private to it. An opaque ID with no format hub may rely on
+  is checked only by parsing it from the wire.
 
 ## Development
 
