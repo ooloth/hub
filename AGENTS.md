@@ -131,6 +131,7 @@ Hard rules for agents:
   `RepoSlug` (already in `domain/`) is the model: one construction path, validation
   baked in, impossible to substitute for an unrelated string. New domain concepts
   follow the same pattern — the type is proof of validity, not a comment.
+  An ID only one client's wire format uses, such as a GraphQL node ID, stays private to that client.
 
 ## Development
 
@@ -424,7 +425,7 @@ builds it.
 | Doc                                      | Covers                                                                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `docs/vision.md`                         | **Read this first** — the why; the trust-building flywheel; what we are and are not building                      |
-| `docs/architecture/worktrees.md`         | PR investigation worktrees — read before touching `fetch.rs`                                                      |
+| `docs/architecture/worktrees.md`         | PR investigation worktrees — read before touching `workflows/src/fetch.rs`                                        |
 | `docs/architecture/secrets.md`           | 1Password → op read → Secret<String> model                                                                        |
 | `docs/architecture/private-workflows.md` | Two-repo model for private workflows                                                                              |
 | `docs/questions/`                        | Open design questions, one per file                                                                               |

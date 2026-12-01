@@ -49,9 +49,9 @@ what is fetched, and they are recorded in the issue that builds each one, starti
 
 The repository activity lookup goes, along with the undecided state a failed lookup causes, so a
 refresh makes one request fewer for each pull request that needed one. The query has to read the
-newest comments in each review thread rather than the first 10, which makes each search response
-larger. No new store is added: the facts are cached on each pull request in the existing cache row,
-whose schema version moves.
+newest comments in each review thread rather than the first 10, which makes each read of a pull
+request's fields larger. No new store is added: the facts are cached on each pull request in the
+existing cache row, whose schema version moves.
 
 ## Rejected
 
@@ -85,8 +85,10 @@ a reply an agent leaves in a person's thread still reads as mine.
 A review body or top-level comment can only be answered by order, so any comment of mine after it,
 an agent's included, answers it.
 
-Each search response grows, because every review thread brings its newest comments. GitHub limits
-how many nodes a GraphQL query may ask for, and a refresh that exceeds the limit fails as a whole.
+Each pull request's fields grow, because every review thread brings its newest comments. GitHub
+limits how many nodes a GraphQL query may ask for and how long it may run, about 10 seconds, so hub
+reads the fields of 10 pull requests per query (#437), and a query that exceeds either limit fails
+its whole search.
 
 What one query reads is bounded, and the bounds are where the reading can be wrong. Only the newest
 50 threads of a pull request are read, so feedback in an older unresolved thread is missed. Who
@@ -98,7 +100,8 @@ turn ends again once the check finishes.
 
 ## Revisit when
 
-A refresh fails with a GraphQL node or complexity limit error while reading review threads. Or a
+A refresh fails with a GraphQL node or complexity limit error, or a read of 10 pull requests' fields
+runs past GitHub's time limit, while reading review threads. Or a
 turn is needed that GitHub's state cannot show, such as one that depends on something I did in hub
 itself. Hub-local state such as a snooze is not ruled out by this record. It would sit on top of
 the reading, not replace it.
