@@ -58,9 +58,11 @@ What the checks miss:
   it. A live run with Claude Code 2.1.296 showed it does: a worktree containing a `.mcp.json` with
   two servers opened with no MCP prompt, and `/mcp` listed only the configured server.
 - **MCP servers defined by agents.** `/mcp` in an investigation still lists the servers that agent
-  definitions declare, marked agent-only. Those seen so far come from user-level agents. Whether a
-  repository's own `.claude/agents/` can add servers this way under `--strict-mcp-config` is
-  unverified.
+  definitions declare, marked agent-only, but a user-level agent's server doesn't reach the agent:
+  on Claude Code 2.1.336, the browser agent started under `--strict-mcp-config` had none of its
+  Playwright tools, while the same server declared through `--agents` loaded. Whether a
+  repository's own `.claude/agents/` can add servers under the flag is unverified: in a
+  non-interactive run, such an agent's server loaded neither with the flag nor without it.
 - **What the agent does with its own tools.** An agent that runs `claude mcp add`, or starts
   another `claude` process, is outside what hub launches. Containing that is the subject of
   [the permissions question](../questions/should-investigations-run-with-permissions-skipped.md).
