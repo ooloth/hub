@@ -42,6 +42,8 @@ pub mod pass_failure;
 pub mod pr;
 /// Who is asked to review a pull request, who spoke last in its threads, and each verdict.
 pub mod pr_activity;
+/// Whose pull requests a repository shows, from the author lists in `hub.toml`.
+pub mod pr_authors;
 /// The notification group the card about waiting pull requests is posted in, and leftover cards.
 pub mod pr_group;
 /// Which pull request something is about.
@@ -103,6 +105,7 @@ pub use investigation_window::*;
 pub use issue::*;
 pub use loki::*;
 pub use pr::*;
+pub use pr_authors::*;
 pub use pr_window_activity::*;
 pub use profile::*;
 pub use project_short_name::*;

@@ -344,6 +344,7 @@ mod tests {
             monitor: None,
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: launcher,
+            pr_authors: config::PrAuthors::default(),
         }
     }
 

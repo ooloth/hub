@@ -89,13 +89,13 @@ pub struct LinearIssue {
     pub urgency: Urgency,
 }
 
-/// A GitHub repository configured for the github-prs workflow, with the PR authors to exclude.
-#[derive(Clone, Debug)]
+/// A GitHub repository configured for the github-prs workflow, with whose pull requests it shows.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GithubPrsRepo {
     /// Repository slug in `owner/repo` format.
     pub repo: String,
-    /// GitHub usernames whose PRs should be excluded from the signal list.
-    pub exclude_authors: Vec<String>,
+    /// Whose pull requests the repository shows, other than mine.
+    pub rules: crate::RepoAuthorRules,
 }
 
 #[cfg(test)]

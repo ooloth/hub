@@ -6,7 +6,7 @@
 /// GitHub's own logins are letters, digits and single hyphens, and an enterprise-managed account
 /// adds `_` and a short code. Anything else cannot be a login, so it cannot reach a Rex label,
 /// where a parenthesis, colon or line break would change what the label says (decision 033).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash, PartialOrd, Ord)]
 pub struct GitHubLogin(String);
 
 impl GitHubLogin {

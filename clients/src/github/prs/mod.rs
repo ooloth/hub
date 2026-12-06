@@ -1,4 +1,5 @@
 mod activity;
+mod author_search;
 mod fetch;
 mod merge;
 mod search;

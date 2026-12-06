@@ -1,13 +1,16 @@
 use anyhow::{Context, Result};
+use domain::pr_activity::Requested;
 use domain::{
     ChangedFile, CiStatus, FilePatch, GithubPrsRepo, MergeBlocker, MergeReadiness, PrKind,
-    PullRequest, RepoSlug, ReviewComment, ReviewDecision, ReviewThread, Urgency,
+    PullRequest, RepoAuthorRules, RepoSlug, ReviewComment, ReviewDecision, ReviewRequest,
+    ReviewThread, Urgency,
 };
 use futures::StreamExt;
 use serde::Deserialize;
 
 use super::super::age;
 use super::activity::{activity, ActivityNodes, ACTIVITY_FIELDS};
+use super::author_search::external_searches;
 use super::search::{matching_prs, MAX_IN_FLIGHT};
 
 const GITHUB_API: &str = "https://api.github.com";
@@ -186,13 +189,17 @@ pub async fn prs_awaiting_review(
             only_assigned_to_me: false,
         },
         repos,
+        "",
         github_username,
     )
     .await
 }
 
 /// Returns open non-draft PRs across the given repos not authored by the token's owner (`@me`) and
-/// not where the owner's review was explicitly requested.
+/// not where the owner's review was explicitly requested, by the authors each repo's rules show.
+///
+/// Repos that share rules share one search, narrowed to the authors those rules show, and the
+/// searches run at once.
 ///
 /// # Errors
 /// Returns an error if the GitHub API is unreachable, returns a non-2xx response, refuses the
@@ -202,19 +209,32 @@ pub async fn external_prs(
     repos: &[GithubPrsRepo],
     github_username: &str,
 ) -> Result<Vec<PullRequest>> {
-    fetch_prs(
-        GITHUB_API,
-        token,
-        &Search {
-            query: "is:open is:pr -is:draft -author:@me -review-requested:@me",
-            urgency: Urgency::Medium,
-            kind: PrKind::External,
-            only_assigned_to_me: false,
-        },
-        repos,
-        github_username,
+    external_prs_from(GITHUB_API, token, repos, github_username).await
+}
+
+async fn external_prs_from(
+    base: &str,
+    token: &str,
+    repos: &[GithubPrsRepo],
+    me: &str,
+) -> Result<Vec<PullRequest>> {
+    let search = Search {
+        query: "is:open is:pr -is:draft -author:@me -review-requested:@me",
+        urgency: Urgency::Medium,
+        kind: PrKind::External,
+        only_assigned_to_me: false,
+    };
+    let searches: Vec<(Vec<GithubPrsRepo>, String)> = external_searches(repos)
+        .into_iter()
+        .map(|group| (group.repos, group.authors.qualifiers()))
+        .collect();
+    let found = futures::future::try_join_all(
+        searches
+            .iter()
+            .map(|(repos, authors)| fetch_prs(base, token, &search, repos, authors, me)),
     )
-    .await
+    .await?;
+    Ok(found.into_iter().flatten().collect())
 }
 
 /// Returns open non-draft PRs across the given repos authored by the token's owner (`@me`),
@@ -238,6 +258,7 @@ pub async fn my_open_prs(
             only_assigned_to_me: true,
         },
         repos,
+        "",
         github_username,
     )
     .await
@@ -264,6 +285,7 @@ pub async fn my_draft_prs(
             only_assigned_to_me: true,
         },
         repos,
+        "",
         github_username,
     )
     .await
@@ -278,8 +300,9 @@ struct Search {
     only_assigned_to_me: bool,
 }
 
-/// The pull requests `search` finds in `repos`, as `me` sees them, with their changed files'
-/// patches. `base` is GitHub's API root.
+/// The pull requests `search` finds in `repos` by the authors `authors` asks for, as `me` sees
+/// them, with their changed files' patches. `authors` is search qualifiers, each preceded by a
+/// space, or nothing. `base` is GitHub's API root.
 ///
 /// For n matches this waits on ⌈n/100⌉ ID pages one after another (1.5 to 2.3 s each), then
 /// ⌈n/10⌉ reads of fields six at a time (2.4 to 3.2 s each), then n reads of patches six at a time
@@ -291,6 +314,7 @@ async fn fetch_prs(
     token: &str,
     search: &Search,
     repos: &[GithubPrsRepo],
+    authors: &str,
     me: &str,
 ) -> Result<Vec<PullRequest>> {
     if repos.is_empty() {
@@ -305,7 +329,7 @@ async fn fetch_prs(
         .timeout(REQUEST_TIMEOUT)
         .build()
         .context("failed to build the GitHub client")?;
-    let query = format!("{} {repo_filters}", search.query);
+    let query = format!("{} {repo_filters}{authors}", search.query);
     let nodes = matching_prs(&client, base, token, &query, &fields_query()).await?;
     let mut prs = nodes_to_prs(nodes, search, me, repos)?;
     enrich_with_file_patches(&client, base, token, &mut prs).await;
@@ -320,27 +344,51 @@ fn nodes_to_prs(
     me: &str,
     repos: &[GithubPrsRepo],
 ) -> Result<Vec<PullRequest>> {
-    nodes
-        .into_iter()
-        .filter(|node| {
-            !search.only_assigned_to_me || node.assignees.nodes.iter().all(|a| a.login == me)
-        })
-        .filter(|node| {
-            let excluded = repos
-                .iter()
-                .find(|r| r.repo == node.repository.name_with_owner)
-                .is_some_and(|r| {
-                    r.exclude_authors.iter().any(|a| {
-                        node.author
-                            .as_ref()
-                            .is_some_and(|author| a == &author.login)
-                    })
-                });
+    let mut shown = Vec::new();
+    for node in nodes {
+        if search.only_assigned_to_me && !node.assignees.nodes.iter().all(|a| a.login == me) {
+            continue;
+        }
+        let rules = rules_for(repos, &node.repository.name_with_owner)?;
+        let pr = node_to_pr(node, search, me)?;
+        if shows(&rules, &pr, me) {
+            shown.push(pr);
+        }
+    }
+    Ok(shown)
+}
 
-            !excluded
+/// The rules of the repo GitHub calls `name_with_owner`, whatever case either spells it in.
+///
+/// # Errors
+/// Returns an error when the search answered with a pull request from a repo it was not asked
+/// about, which only a change in how GitHub reads the query could cause.
+fn rules_for(repos: &[GithubPrsRepo], name_with_owner: &str) -> Result<RepoAuthorRules> {
+    repos
+        .iter()
+        .find(|r| r.repo.eq_ignore_ascii_case(name_with_owner))
+        .map(|r| r.rules.clone())
+        .ok_or_else(|| {
+            anyhow::anyhow!("the search answered with a pull request from {name_with_owner}, which it was not asked about")
         })
-        .map(|node| node_to_pr(node, search, me))
-        .collect()
+}
+
+/// Whether `pr` shows by `rules`. My own pull requests never reach the rules.
+fn shows(rules: &RepoAuthorRules, pr: &PullRequest, me: &str) -> bool {
+    let request = match pr.kind {
+        PrKind::Mine => return true,
+        PrKind::ToReview if requests_me_by_name(pr, me) => ReviewRequest::FromMe,
+        PrKind::ToReview => ReviewRequest::FromMyTeam,
+        PrKind::External => ReviewRequest::NotRequested,
+    };
+    rules.shows(&pr.author, request)
+}
+
+/// Whether `pr` asks `me` for a review by name, rather than only through a team.
+fn requests_me_by_name(pr: &PullRequest, me: &str) -> bool {
+    pr.activity.requests.iter().any(
+        |request| matches!(request, Requested::Person(login) if login.eq_ignore_ascii_case(me)),
+    )
 }
 
 fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
@@ -560,11 +608,39 @@ mod tests {
         }
     }
 
-    fn pr_repo(repo: &str, exclude_authors: Vec<&str>) -> GithubPrsRepo {
+    /// `repo`, showing everyone but `exclude_authors`, or only `teammates` when there are any.
+    fn pr_repo_with(repo: &str, teammates: &[&str], exclude_authors: &[&str]) -> GithubPrsRepo {
+        let logins = |raws: &[&str]| -> Vec<domain::AuthorLogin> {
+            raws.iter()
+                .map(|raw| domain::AuthorLogin::parse(raw).unwrap())
+                .collect()
+        };
+        let hub = domain::HubAuthorLists {
+            teammates: logins(teammates),
+            exclude_authors: vec![],
+        };
+        let lists = domain::RepoAuthorLists {
+            teammates_only: !teammates.is_empty(),
+            include_authors: vec![],
+            exclude_authors: logins(exclude_authors),
+        };
         GithubPrsRepo {
             repo: repo.into(),
-            exclude_authors: exclude_authors.into_iter().map(String::from).collect(),
+            rules: RepoAuthorRules::new(&hub, &lists).unwrap(),
         }
+    }
+
+    fn pr_repo(repo: &str, exclude_authors: &[&str]) -> GithubPrsRepo {
+        pr_repo_with(repo, &[], exclude_authors)
+    }
+
+    /// A pull request by `author` in `owner/a` asking `requested` for review by name.
+    fn requesting(author: &str, requested: &str) -> PrNode {
+        let mut json = node_json(author, "owner/a", &[], false);
+        json["reviewRequests"] = serde_json::json!({ "nodes": [
+            { "requestedReviewer": { "__typename": "User", "login": requested } }
+        ] });
+        serde_json::from_value(json).unwrap()
     }
 
     #[rstest]
@@ -579,7 +655,7 @@ mod tests {
             vec![node("alice", "owner/repo", assignees)],
             &search(PrKind::Mine, true),
             "alice",
-            &[],
+            &[pr_repo("owner/repo", &[])],
         )
         .unwrap();
         assert_eq!(result.len(), kept);
@@ -588,17 +664,22 @@ mod tests {
     #[rstest]
     #[case::author_excluded_in_its_repo(
         &["dependabot-preview"],
-        vec![pr_repo("owner/a", vec!["dependabot-preview"])],
+        vec![pr_repo("owner/a", &["dependabot-preview"])],
         0
     )]
     #[case::author_excluded_only_in_another_repo(
         &["dependabot"],
-        vec![pr_repo("owner/b", vec!["dependabot"]), pr_repo("owner/a", vec![])],
+        vec![pr_repo("owner/b", &["dependabot"]), pr_repo("owner/a", &[])],
         1
     )]
-    #[case::author_not_on_the_list(&["alice"], vec![pr_repo("owner/a", vec!["dependabot"])], 1)]
-    #[case::no_list(&["alice", "bob"], vec![pr_repo("owner/a", vec![])], 2)]
-    fn a_pull_request_is_left_out_only_when_its_repo_excludes_its_author(
+    #[case::author_not_on_the_list(&["alice"], vec![pr_repo("owner/a", &["dependabot"])], 1)]
+    #[case::no_list(&["alice", "bob"], vec![pr_repo("owner/a", &[])], 2)]
+    #[case::bot_written_with_its_suffix(
+        &["renovate"],
+        vec![pr_repo("owner/a", &["renovate[bot]"])],
+        0
+    )]
+    fn someone_elses_pull_request_is_left_out_only_when_its_repo_excludes_its_author(
         #[case] authors: &[&str],
         #[case] repos: Vec<GithubPrsRepo>,
         #[case] kept: usize,
@@ -608,12 +689,102 @@ mod tests {
                 .iter()
                 .map(|author| node(author, "owner/a", &[]))
                 .collect(),
-            &search(PrKind::ToReview, false),
+            &search(PrKind::External, false),
             "me",
             &repos,
         )
         .unwrap();
         assert_eq!(result.len(), kept);
+    }
+
+    #[test]
+    fn a_teammates_only_repo_leaves_out_someone_elses_pull_request_by_a_stranger() {
+        let repos = [pr_repo_with("owner/a", &["alice"], &[])];
+        let result = nodes_to_prs(
+            vec![node("alice", "owner/a", &[]), node("zed", "owner/a", &[])],
+            &search(PrKind::External, false),
+            "me",
+            &repos,
+        )
+        .unwrap();
+        let authors: Vec<&str> = result.iter().map(|pr| pr.author.as_str()).collect();
+        assert_eq!(authors, vec!["alice"]);
+    }
+
+    #[test]
+    fn an_excluded_author_who_asks_me_by_name_is_still_shown() {
+        let repos = [pr_repo("owner/a", &["carol"])];
+        let result = nodes_to_prs(
+            vec![requesting("carol", "Me")],
+            &search(PrKind::ToReview, false),
+            "me",
+            &repos,
+        )
+        .unwrap();
+        assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn an_excluded_author_who_asks_only_my_team_is_left_out() {
+        let repos = [pr_repo("owner/a", &["carol"])];
+        let result = nodes_to_prs(
+            vec![requesting("carol", "someone-else")],
+            &search(PrKind::ToReview, false),
+            "me",
+            &repos,
+        )
+        .unwrap();
+        assert_eq!(result.len(), 0);
+    }
+
+    #[test]
+    fn a_stranger_who_asks_my_team_is_shown_in_a_teammates_only_repo() {
+        let repos = [pr_repo_with("owner/a", &["alice"], &[])];
+        let result = nodes_to_prs(
+            vec![requesting("zed", "someone-else")],
+            &search(PrKind::ToReview, false),
+            "me",
+            &repos,
+        )
+        .unwrap();
+        assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn my_own_pull_request_is_shown_in_a_repo_that_excludes_me() {
+        let repos = [pr_repo("owner/a", &["alice"])];
+        let result = nodes_to_prs(
+            vec![node("alice", "owner/a", &[])],
+            &search(PrKind::Mine, true),
+            "alice",
+            &repos,
+        )
+        .unwrap();
+        assert_eq!(result.len(), 1);
+    }
+
+    #[test]
+    fn a_pull_request_from_a_repo_the_search_did_not_ask_about_fails_the_search() {
+        let error = nodes_to_prs(
+            vec![node("alice", "owner/elsewhere", &[])],
+            &search(PrKind::External, false),
+            "me",
+            &[pr_repo("owner/a", &[])],
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("owner/elsewhere"), "{error}");
+    }
+
+    #[test]
+    fn a_repo_is_matched_whatever_case_github_spells_it_in() {
+        let result = nodes_to_prs(
+            vec![node("carol", "Owner/A", &[])],
+            &search(PrKind::External, false),
+            "me",
+            &[pr_repo("owner/a", &["carol"])],
+        )
+        .unwrap();
+        assert_eq!(result.len(), 0);
     }
 
     // ── drafts ────────────────────────────────────────────────────────────────
@@ -673,7 +844,8 @@ mod tests {
             &server.uri(),
             "token",
             &search(PrKind::Mine, true),
-            &[pr_repo("owner/repo", vec![])],
+            &[pr_repo("owner/repo", &[])],
+            "",
             "alice",
         )
         .await
@@ -684,7 +856,8 @@ mod tests {
             &server.uri(),
             "token",
             &search(PrKind::External, false),
-            &[pr_repo("owner/repo", vec![])],
+            &[pr_repo("owner/repo", &[])],
+            "",
             "me",
         )
         .await
@@ -855,10 +1028,8 @@ mod tests {
             &server.uri(),
             "token",
             &search(PrKind::External, false),
-            &[
-                pr_repo("owner/repo", vec![]),
-                pr_repo("owner/other", vec![]),
-            ],
+            &[pr_repo("owner/repo", &[]), pr_repo("owner/other", &[])],
+            "",
             "me",
         )
         .await
@@ -873,6 +1044,41 @@ mod tests {
             searches[0]["variables"]["q"],
             "is:open is:pr repo:owner/repo repo:owner/other"
         );
+    }
+
+    #[tokio::test]
+    async fn other_peoples_pull_requests_are_searched_once_per_set_of_rules_narrowed_to_their_authors(
+    ) {
+        let server = serve(finding(vec![])).await;
+
+        let prs = external_prs_from(
+            &server.uri(),
+            "token",
+            &[
+                pr_repo("owner/repo", &["renovate[bot]"]),
+                pr_repo_with("owner/platform", &["alice", "bob"], &[]),
+                pr_repo("owner/other", &["renovate[bot]"]),
+            ],
+            "me",
+        )
+        .await
+        .unwrap();
+
+        let mut queries: Vec<String> = graphql_bodies(&server)
+            .await
+            .into_iter()
+            .filter(|body| !reads_fields(body))
+            .map(|body| body["variables"]["q"].as_str().unwrap().to_string())
+            .collect();
+        queries.sort();
+        assert_eq!(
+            queries,
+            vec![
+                "is:open is:pr -is:draft -author:@me -review-requested:@me repo:owner/platform author:alice author:bob",
+                "is:open is:pr -is:draft -author:@me -review-requested:@me repo:owner/repo repo:owner/other -author:app/renovate",
+            ]
+        );
+        assert_eq!(prs.len(), 0);
     }
 
     #[tokio::test]

@@ -10,6 +10,20 @@ pub(crate) struct HubToml {
     pub monitor: Option<Monitor>,
     #[serde(default)]
     pub investigation: crate::investigation::InvestigationToml,
+    #[serde(default)]
+    pub prs: PrsToml,
+}
+
+/// The `[prs]` section of `hub.toml`: author lists every `github-prs` repository uses.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PrsToml {
+    /// The authors a `teammates_only` repository shows, as GitHub logins.
+    #[serde(default)]
+    pub teammates: Vec<String>,
+    /// Authors hidden in every repository whose own `include_authors` does not name them.
+    #[serde(default)]
+    pub exclude_authors: Vec<String>,
 }
 
 /// Raw credential values from the `[credentials]` section of `hub.toml`.
@@ -79,7 +93,14 @@ pub enum WorkflowConfig {
     /// Poll open pull requests for a repo (`name = "github-prs"`).
     #[serde(rename = "github-prs")]
     GithubPrs {
-        /// PR authors to hide from the results (e.g. bots).
+        /// Whether only `[prs] teammates` show, rather than everyone, before `include_authors`
+        /// and `exclude_authors` add and remove names. Defaults to `false`.
+        #[serde(default)]
+        teammates_only: bool,
+        /// PR authors to show here, even when `[prs]` excludes them.
+        #[serde(default)]
+        include_authors: Vec<String>,
+        /// PR authors to hide here (e.g. bots), teammates included.
         #[serde(default)]
         exclude_authors: Vec<String>,
     },
@@ -214,7 +235,7 @@ mod tests {
     #[rstest]
     #[case("github-ci", WorkflowConfig::GithubCi { lookback: None })]
     #[case("github-issues", WorkflowConfig::GithubIssues {})]
-    #[case("github-prs", WorkflowConfig::GithubPrs { exclude_authors: vec![] })]
+    #[case("github-prs", WorkflowConfig::GithubPrs { teammates_only: false, include_authors: vec![], exclude_authors: vec![] })]
     fn all_workflow_types_parse_with_name_only(
         #[case] name: &str,
         #[case] expected: WorkflowConfig,
@@ -256,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn github_prs_exclude_authors_are_read() {
+    fn github_prs_author_lists_are_read() {
         let result = parse(&with_credentials(
             r#"
             [[project]]
@@ -265,6 +286,8 @@ mod tests {
 
             [[project.workflow]]
             name = "github-prs"
+            teammates_only = true
+            include_authors = ["dana"]
             exclude_authors = ["dependabot", "renovate"]
         "#,
         ))
@@ -272,9 +295,36 @@ mod tests {
         assert_eq!(
             result.project[0].workflow,
             vec![WorkflowConfig::GithubPrs {
+                teammates_only: true,
+                include_authors: vec!["dana".into()],
                 exclude_authors: vec!["dependabot".into(), "renovate".into()],
             }]
         );
+    }
+
+    #[test]
+    fn the_prs_section_is_read() {
+        let result = parse(&with_credentials(
+            r#"
+            [prs]
+            teammates = ["alice", "bob"]
+            exclude_authors = ["renovate[bot]"]
+        "#,
+        ))
+        .unwrap();
+        assert_eq!(
+            result.prs,
+            PrsToml {
+                teammates: vec!["alice".into(), "bob".into()],
+                exclude_authors: vec!["renovate[bot]".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_misspelled_key_in_the_prs_section_is_refused() {
+        let error = parse(&with_credentials("[prs]\nteamates = [\"alice\"]")).unwrap_err();
+        assert!(format!("{error:#}").contains("teamates"), "{error:#}");
     }
 
     #[test]
