@@ -391,6 +391,7 @@ mod tests {
             github_token: Secret::new("ghp-token-value".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],
+            pr_logins_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
             linear_token: None,

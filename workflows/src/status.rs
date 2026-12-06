@@ -27,6 +27,9 @@ pub const MY_DRAFT_PRS: &str = "github my draft prs";
 /// The source that reports pull requests whose review is requested from me.
 pub const PRS_AWAITING_REVIEW: &str = "github prs awaiting review";
 
+/// The source that asks GitHub about every login `hub.toml`'s author lists show pull requests by.
+pub const PR_AUTHORS: &str = "github pr authors";
+
 /// Bump when the serialized `StatusReport` format changes incompatibly.
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
@@ -150,6 +153,9 @@ pub struct StatusParams {
     pub github_username: String,
     /// GitHub repositories to fetch PRs from.
     pub pr_repos: Vec<domain::GithubPrsRepo>,
+    /// The people `hub.toml`'s author lists show pull requests by, whose logins each refresh asks
+    /// GitHub about.
+    pub pr_logins_to_check: Vec<domain::GitHubLogin>,
     /// GitHub repositories to fetch issues from.
     pub issue_repos: Vec<String>,
     /// `(owner/repo, workflow_name)` pairs for CI failure fetching.
@@ -221,6 +227,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         github_token,
         github_username,
         pr_repos,
+        pr_logins_to_check,
         issue_repos,
         ci_repos,
         linear_token,
@@ -273,6 +280,21 @@ fn sources(params: StatusParams) -> Vec<Source> {
         let prs = clients::github::external_prs(token.expose_secret(), &repos, &user).await?;
         Ok(answer(prs.into_iter().map(StatusItem::Pr)))
     }));
+
+    // A search for a login GitHub does not know matches nothing and says nothing, so the logins
+    // the author lists show are asked about on their own, and a misspelled one fails this source
+    // without holding back the searches. With no lists, there is nothing to ask.
+    if !pr_logins_to_check.is_empty() {
+        let token = github_token.clone();
+        sources.push(Source::new(PR_AUTHORS, async move {
+            let unknown =
+                clients::github::unknown_logins(token.expose_secret(), &pr_logins_to_check).await?;
+            if !unknown.is_empty() {
+                anyhow::bail!("{}", unknown_logins_reason(&unknown));
+            }
+            Ok(answer(std::iter::empty()))
+        }));
+    }
 
     let (token, repos) = (github_token, ci_repos);
     sources.push(Source::new("github ci failures", async move {
@@ -329,6 +351,15 @@ fn answer(items: impl IntoIterator<Item = StatusItem>) -> SourceAnswer {
 
 /// Keeps the first occurrence of each pull request. A PR can match several queries
 /// (author and review-requested, say).
+/// Why the author check failed: the logins GitHub knows no user by, and how a bot is written.
+fn unknown_logins_reason(unknown: &[domain::GitHubLogin]) -> String {
+    let names: Vec<String> = unknown.iter().map(ToString::to_string).collect();
+    format!(
+        "hub.toml's author lists name logins GitHub knows no user by: {}. Fix the spelling in [prs] teammates or include_authors; a bot is written with its suffix, as name[bot]",
+        names.join(", ")
+    )
+}
+
 fn dedupe_prs(items: &mut Vec<StatusItem>) {
     let mut seen: std::collections::HashSet<(String, u64)> = std::collections::HashSet::new();
     items.retain(|item| match item {
@@ -358,6 +389,7 @@ mod tests {
             github_token: Secret::new("token".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],
+            pr_logins_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
             linear_token: None,
@@ -412,6 +444,28 @@ mod tests {
             names.iter().any(|name| name == "linear issues"),
             "{names:?}"
         );
+    }
+
+    #[test]
+    fn the_author_check_is_asked_only_when_the_author_lists_name_someone() {
+        let names = source_names(StatusParams {
+            pr_logins_to_check: vec![domain::GitHubLogin::parse("alice").unwrap()],
+            ..params()
+        });
+
+        assert!(names.iter().any(|name| name == PR_AUTHORS), "{names:?}");
+        assert!(!source_names(params()).iter().any(|name| name == PR_AUTHORS));
+    }
+
+    #[test]
+    fn the_author_checks_reason_names_each_unknown_login() {
+        let reason = unknown_logins_reason(&[
+            domain::GitHubLogin::parse("alcie").unwrap(),
+            domain::GitHubLogin::parse("dependabot").unwrap(),
+        ]);
+
+        assert!(reason.contains("alcie, dependabot"), "{reason}");
+        assert!(reason.contains("name[bot]"), "{reason}");
     }
 
     fn failed(source: &str, error: &str) -> crate::sources::SourceError {
