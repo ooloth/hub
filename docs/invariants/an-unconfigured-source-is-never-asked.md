@@ -26,6 +26,10 @@ would then be recorded as `partial`, and `no_source_answered` could never occur 
   a refresh with no Linear token does not ask Linear, and
   `linear_is_asked_only_when_a_linear_token_is_configured` checks that one with a token does.
 - Loki and GCP are asked once per configured environment, so an unconfigured one has nothing to ask.
+- The `github pr authors` check is asked only when `hub.toml`'s author lists name a person
+  (`the_author_check_is_asked_only_when_the_author_lists_name_someone`), and a check that passes
+  counts as neither answered nor failed, so it cannot turn an outage of every source into
+  `partial`.
 
 What these do not cover: a new source added to `sources` in `workflows/src/status.rs` that is
 asked whether or not it is configured. No check enumerates the sources against their

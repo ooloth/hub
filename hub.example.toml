@@ -15,6 +15,16 @@ github_username = "your-github-username"                      # the login that o
 # linear_token  = "op://Scripts/Linear/api-key"   # required if using linear workflows
 # loki_token    = "op://Scripts/Loki/token"        # optional; omit for VPN-only endpoints
 
+# ── Pull request authors ──────────────────────────────────────────────────────
+# Whose pull requests the github-prs workflows show. These lists never hide your
+# own pull requests or those that ask for your review by name, and one that asks a
+# team you belong to shows unless its author is excluded. A bot is written with
+# its suffix, as "dependabot[bot]".
+
+# [prs]
+# teammates = ["alice", "bob"]           # who a teammates_only project shows
+# exclude_authors = ["renovate[bot]"]    # hidden in every project that does not include them
+
 # ── Projects without deployments ──────────────────────────────────────────────
 # Use [[project.workflow]] for codebase-level observations (PRs, issues, CI).
 
@@ -44,7 +54,9 @@ name = "github-ci"
 #
 # [[project.workflow]]
 # name = "github-prs"
-# exclude_authors = ["dependabot", "renovate"]
+# teammates_only = true                  # show only [prs] teammates (default false: everyone)
+# include_authors = ["dana"]             # also shown here, even when [prs] excludes them
+# exclude_authors = ["dependabot[bot]"]  # hidden here, teammates included
 #
 # [[project.workflow]]
 # name = "github-issues"

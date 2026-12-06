@@ -18,7 +18,7 @@ pub mod daemon_pass;
 pub mod file_patch;
 /// GCP Cloud Logging query configuration and log entry types.
 pub mod gcp;
-/// The GitHub login of whoever wrote a pull request or issue.
+/// A GitHub login: an author shown in a tab label, or a person `hub.toml`'s author lists name.
 pub mod github_login;
 /// The program every investigation starts in place of `claude`, chosen per device.
 pub mod investigation_launcher;

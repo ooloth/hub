@@ -34,6 +34,19 @@ established, so a reader can tell how far to trust it and when to check it again
 - **`nodes(ids:)` accepts at most 100 IDs, and GitHub's documentation does not say so.** Asked for
   101 on 2026-11-30, GitHub answered `ARGUMENT_LIMIT`: "You may not provide more than 100 node ids;
   you provided 101."
+- **GitHub's search ORs repeated `author:` qualifiers, ANDs repeated `-author:` ones, and finds a
+  bot's pull requests only as `app/<name>`.** On 2026-12-06, among rust-lang/rust's 1,499 open pull
+  requests, `author:Kobzol` matched 20, `author:itsfuad` 3 and both together 23, while
+  `-author:Kobzol` matched 1,479 and adding `-author:itsfuad` 1,476. On ooloth/hub,
+  `-author:dependabot` matched all 36 pull requests and `-author:app/dependabot` matched 24, while
+  GraphQL names that author `dependabot`. The author narrowing in
+  `clients/src/github/prs/author_search.rs` rests on these.
+- **A search for `author:` a login GitHub knows no user by matches nothing and reports no error.**
+  GraphQL's `user(login:)` answers `null` for such a login, and for a bot's login too, with a
+  `NOT_FOUND` error beside the data (both read 2026-12-06). Hub's `repo`-scoped token can make that
+  lookup, as the `github pr authors` source showed on its first live refresh the same day. A
+  misspelled login in `hub.toml`'s author lists would otherwise hide that person's pull requests
+  with no sign, which is why that source asks about each one.
 - **GraphQL does not say when a commit was pushed.** `Commit.pushedDate` returns null (read
   2026-10-19 on ooloth/hub#53), and a commit's `committedDate` is set when it is made, not when it
   is pushed. The REST repository activity API,

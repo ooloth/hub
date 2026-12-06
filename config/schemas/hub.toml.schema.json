@@ -38,18 +38,18 @@
     },
     "prs": {
       "type": "object",
-      "description": "Author lists every github-prs workflow uses.",
+      "description": "Author lists the github-prs workflows share. teammates matter only in a teammates_only project; exclude_authors applies in every project that does not include the author.",
       "additionalProperties": false,
       "properties": {
         "teammates": {
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
-          "description": "Authors whose pull requests a teammates_only repository shows. Each refresh asks GitHub about every login here, and reports one GitHub does not know as a failed source."
+          "description": "Authors whose pull requests a teammates_only repository shows. Each refresh asks GitHub about every person named here or in an include_authors, and reports a login GitHub knows no user by as a failed source. A bot is not looked up."
         },
         "exclude_authors": {
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
-          "description": "Authors whose pull requests are hidden in every repository whose own include_authors does not name them."
+          "description": "Authors whose pull requests are hidden in every repository whose own include_authors does not name them, unless they ask for your review by name. A bot is written with its suffix, as 'renovate[bot]'."
         }
       }
     },
@@ -224,12 +224,12 @@
         "teammates_only": {
           "type": "boolean",
           "default": false,
-          "description": "Show only pull requests by [prs] teammates, rather than everyone's, before include_authors and exclude_authors add and remove names. Your own pull requests, and those that ask for your review by name, always show."
+          "description": "Show only pull requests by [prs] teammates, rather than everyone's, before include_authors and exclude_authors add and remove names. These lists never hide your own pull requests or those that ask for your review by name, and a pull request that asks a team you belong to shows unless its author is excluded."
         },
         "include_authors": {
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
-          "description": "Authors whose pull requests show in this repository, even when [prs] exclude_authors names them. In a teammates_only repository, these show beside the teammates."
+          "description": "Authors whose pull requests show in this repository, even when [prs] exclude_authors names them. In a teammates_only repository, these show beside the teammates. Each refresh asks GitHub about every person named here."
         },
         "exclude_authors": {
           "type": "array",

@@ -1,4 +1,5 @@
-//! The GitHub login of whoever wrote a pull request or issue, as a tab label shows it.
+//! A GitHub login, as GitHub spells it: an author shown in a tab label, or a person `hub.toml`'s
+//! author lists name.
 
 /// A GitHub login: letters, digits, `-` and `_`, at most [`Self::MAX_LEN`] characters, never
 /// starting with `-`.

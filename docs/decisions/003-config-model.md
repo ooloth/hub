@@ -12,9 +12,11 @@ poor fit for structured lists of projects and their properties.
 
 One gitignored config file with a committed example:
 
-**`hub.toml`** — structure and credentials. Has three top-level concepts:
-`[credentials]` for secrets, `[[project]]` for codebases, and `[monitor]`
-for non-project observations. Credential values are either plain strings or
+**`hub.toml`** — structure and credentials. Its top-level concepts are
+`[credentials]` for secrets, `[[project]]` for codebases, `[monitor]` for
+non-project observations, `[investigation]` for what every investigation on a
+device receives, and `[prs]` for the pull request author lists every
+`github-prs` workflow shares. Credential values are either plain strings or
 1Password references (`op://Vault/Item/field`), resolved at startup via
 `op read`. No separate `.env` file or `op run` wrapper is needed.
 
@@ -84,11 +86,37 @@ anything not tied to a codebase. Same workflow object model:
 name = "home-server-health"
 ```
 
+### Pull request authors
+
+`[prs]` holds two author lists the `github-prs` workflows share. `teammates`
+are the authors a project shows when its `github-prs` workflow sets
+`teammates_only`; everywhere else every author shows. `exclude_authors` are
+hidden in every project. A project's own `include_authors` adds names and its
+`exclude_authors` removes them, and for that project they win over `[prs]`: its
+include shows an author `[prs]` excludes, and its exclude hides a teammate.
+
+```toml
+[prs]
+teammates = ["alice", "bob"]
+
+[[project.workflow]]
+name = "github-prs"
+teammates_only = true
+include_authors = ["dana"]
+exclude_authors = ["bob"]
+```
+
+The author lists never hide my own pull requests or those that ask for my
+review by name, and a pull request that asks a team I belong to shows unless
+its author is excluded. `teammates` and the shared exclusions sit at the top
+level because a teammate is the same person in every repository, so each is
+written once. Only what differs between repositories sits on a project.
+
 ### Workflow config
 
-Workflow objects have `name` as the only required field. Everything beyond
-that is defined by the individual workflow implementation. The config parser
-passes the full object to the workflow; the workflow reads what it needs.
+Workflow objects have `name` as the only required field. Each workflow's other
+fields are typed in its `WorkflowConfig` variant in `config/src/toml.rs`, read
+when `hub.toml` is read.
 Per-workflow object shapes live as `workflow_<name>` definitions in
 `config/schemas/hub.toml.schema.json` and document what each workflow accepts.
 
@@ -120,6 +148,7 @@ machine. When hub-private is in use, per-device configs live in
 - `hub.example.toml` is committed to the repo and kept up to date as
   credentials and workflows are added.
 - Missing required credentials (`github_token`, `github_username`) produce
-  a clear startup error. Optional credentials produce no items when absent.
-- Per-workflow config (e.g. polling cadence) fits naturally as additional
-  fields on the workflow object; no schema changes required.
+  a clear startup error. A source whose optional credential is absent is not asked.
+- Per-workflow config (e.g. polling cadence) fits as additional fields on the
+  workflow object, added to its `WorkflowConfig` variant and its
+  `workflow_<name>` schema definition.
