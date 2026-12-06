@@ -24,6 +24,7 @@ impl PrAuthors {
             teammates: logins(&prs.teammates, "[prs] teammates")?,
             exclude_authors: logins(&prs.exclude_authors, "[prs] exclude_authors")?,
         };
+        hub.check().map_err(|reason| anyhow!("{reason}"))?;
         let mut repos = Vec::new();
         let mut shown_by_name = hub.teammates.clone();
         for project in projects.as_slice() {
@@ -143,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn an_exclusion_written_the_old_way_still_hides_its_author() {
+    fn an_exclusion_without_the_bot_suffix_still_hides_the_bot() {
         let resolved = resolve(
             r#"
             [[project]]
@@ -215,6 +216,21 @@ mod tests {
         let message = format!("{error:#}");
         assert!(message.contains("project org/a"), "{message}");
         assert!(message.contains("bob"), "{message}");
+    }
+
+    #[test]
+    fn a_contradiction_in_prs_is_refused_naming_prs_with_no_project_using_it() {
+        let error = resolve(
+            r#"
+            [prs]
+            teammates = ["alice"]
+            exclude_authors = ["Alice"]
+            "#,
+        )
+        .unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("[prs]"), "{message}");
+        assert!(!message.contains("project"), "{message}");
     }
 
     #[test]

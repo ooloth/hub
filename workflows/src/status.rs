@@ -283,7 +283,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
 
     // A search for a login GitHub does not know matches nothing and says nothing, so the logins
     // the author lists show are asked about on their own, and a misspelled one fails this source
-    // without holding back the searches. With no lists, there is nothing to ask.
+    // without holding back the searches. When the lists name no person, there is nothing to ask.
     if !pr_logins_to_check.is_empty() {
         let token = github_token.clone();
         sources.push(Source::new(PR_AUTHORS, async move {
@@ -292,7 +292,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
             if !unknown.is_empty() {
                 anyhow::bail!("{}", unknown_logins_reason(&unknown));
             }
-            Ok(answer(std::iter::empty()))
+            Ok(SourceAnswer::CheckPassed)
         }));
     }
 
@@ -349,8 +349,6 @@ fn answer(items: impl IntoIterator<Item = StatusItem>) -> SourceAnswer {
     SourceAnswer::Own(items.into_iter().collect())
 }
 
-/// Keeps the first occurrence of each pull request. A PR can match several queries
-/// (author and review-requested, say).
 /// Why the author check failed: the logins GitHub knows no user by, and how a bot is written.
 fn unknown_logins_reason(unknown: &[domain::GitHubLogin]) -> String {
     let names: Vec<String> = unknown.iter().map(ToString::to_string).collect();
@@ -360,6 +358,8 @@ fn unknown_logins_reason(unknown: &[domain::GitHubLogin]) -> String {
     )
 }
 
+/// Keeps the first occurrence of each pull request. A PR can match several queries
+/// (author and review-requested, say).
 fn dedupe_prs(items: &mut Vec<StatusItem>) {
     let mut seen: std::collections::HashSet<(String, u64)> = std::collections::HashSet::new();
     items.retain(|item| match item {

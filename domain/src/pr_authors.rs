@@ -97,6 +97,21 @@ pub struct HubAuthorLists {
     pub exclude_authors: Vec<AuthorLogin>,
 }
 
+impl HubAuthorLists {
+    /// Whether the lists agree with each other.
+    ///
+    /// # Errors
+    /// Returns why not: an author both a teammate and excluded.
+    pub fn check(&self) -> Result<(), String> {
+        match first_in_both(&self.teammates, &self.exclude_authors) {
+            Some(author) => Err(format!(
+                "{author} is in both teammates and exclude_authors in [prs]"
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
 /// The author lists in one project's `github-prs` workflow.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RepoAuthorLists {
@@ -173,11 +188,7 @@ impl RepoAuthorRules {
     /// `[prs]`, an author both included and excluded by the repository, or a `teammates_only`
     /// repository left with nobody to show.
     pub fn new(hub: &HubAuthorLists, repo: &RepoAuthorLists) -> Result<Self, String> {
-        if let Some(author) = first_in_both(&hub.teammates, &hub.exclude_authors) {
-            return Err(format!(
-                "{author} is in both teammates and exclude_authors in [prs]"
-            ));
-        }
+        hub.check()?;
         if let Some(author) = first_in_both(&repo.include_authors, &repo.exclude_authors) {
             return Err(format!(
                 "{author} is in both include_authors and exclude_authors"

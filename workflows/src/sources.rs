@@ -13,6 +13,10 @@ use crate::status::StatusItem;
 pub(crate) enum SourceAnswer {
     /// The source answered for itself, with the signals it found.
     Own(Vec<StatusItem>),
+    /// The source is a check on hub's configuration, not a source of signals, and it found
+    /// nothing wrong. It counts as neither answered nor failed: a refresh where every source of
+    /// signals failed has still had no source answer.
+    CheckPassed,
     /// The source runs several sources inside it, each of which answered or failed on its own.
     /// The private workflows name only the sources inside them.
     // Only the private workflows answer this way, so a build without them never constructs it.
@@ -111,6 +115,7 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
                 gathered.items.extend(items);
                 gathered.answered.push(name);
             }
+            Ok(Ok(SourceAnswer::CheckPassed)) => {}
             Ok(Ok(SourceAnswer::Several {
                 items,
                 answered,
@@ -259,6 +264,19 @@ mod tests {
         let gathered = gather(sources, LIMIT).await;
 
         assert_eq!(gathered.answered, vec!["quick", "empty"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_that_passes_leaves_an_outage_of_every_source_with_none_answered() {
+        let sources = vec![
+            Source::new("broken", async { Err(anyhow::anyhow!("down")) }),
+            Source::new("check", async { Ok(SourceAnswer::CheckPassed) }),
+        ];
+
+        let gathered = gather(sources, LIMIT).await;
+
+        assert_eq!(gathered.answered, Vec::<String>::new());
+        assert_eq!(failures(&gathered), vec!["broken: down"]);
     }
 
     #[tokio::test(start_paused = true)]

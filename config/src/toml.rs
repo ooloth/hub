@@ -14,14 +14,15 @@ pub(crate) struct HubToml {
     pub prs: PrsToml,
 }
 
-/// The `[prs]` section of `hub.toml`: author lists every `github-prs` repository uses.
+/// The `[prs]` section of `hub.toml`: author lists the `github-prs` workflows share.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PrsToml {
     /// The authors a `teammates_only` repository shows, as GitHub logins.
     #[serde(default)]
     pub teammates: Vec<String>,
-    /// Authors hidden in every repository whose own `include_authors` does not name them.
+    /// Authors hidden in every repository whose own `include_authors` does not name them, unless
+    /// they ask for my review by name.
     #[serde(default)]
     pub exclude_authors: Vec<String>,
 }
@@ -81,8 +82,11 @@ pub struct Environment {
 }
 
 /// A workflow configuration entry, discriminated by the `name` field in TOML.
+///
+/// A key a workflow does not read is refused, so a misspelled one, such as `teamates_only`,
+/// stops hub at startup rather than leaving the setting at its default.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(tag = "name")]
+#[serde(tag = "name", deny_unknown_fields)]
 pub enum WorkflowConfig {
     /// Poll GitHub Actions runs for a repo (`name = "github-ci"`).
     #[serde(rename = "github-ci")]
@@ -100,7 +104,8 @@ pub enum WorkflowConfig {
         /// PR authors to show here, even when `[prs]` excludes them.
         #[serde(default)]
         include_authors: Vec<String>,
-        /// PR authors to hide here (e.g. bots), teammates included.
+        /// PR authors to hide here (e.g. bots), teammates included, unless they ask for my review
+        /// by name.
         #[serde(default)]
         exclude_authors: Vec<String>,
     },
@@ -300,6 +305,21 @@ mod tests {
                 exclude_authors: vec!["dependabot".into(), "renovate".into()],
             }]
         );
+    }
+
+    #[rstest]
+    #[case::github_prs("github-prs", "teamates_only = true", "teamates_only")]
+    #[case::github_ci("github-ci", "look_back = \"48h\"", "look_back")]
+    fn a_misspelled_workflow_key_is_refused_naming_it(
+        #[case] name: &str,
+        #[case] line: &str,
+        #[case] key: &str,
+    ) {
+        let toml = with_credentials(&format!(
+            "[[project]]\nrepo = \"ooloth/hub\"\n[[project.workflow]]\nname = \"{name}\"\n{line}"
+        ));
+        let error = parse(&toml).unwrap_err();
+        assert!(format!("{error:#}").contains(key), "{error:#}");
     }
 
     #[test]
