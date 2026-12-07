@@ -232,9 +232,11 @@ fn refresh_status_text(
     }
 }
 
-/// The whole right-hand status text: any author `hub.toml` names that GitHub has no account for,
-/// the profile and the refresh, then a warning when the daemon's refreshes have stopped reaching
-/// the signals or the notifications.
+/// The whole right-hand status text: the profile and the refresh, a warning when the daemon's
+/// refreshes have stopped reaching the signals or the notifications, then any author `hub.toml`
+/// names that GitHub has no account for. A narrow terminal cuts the text off at its end, and a
+/// stopped daemon leaves every signal going stale where a misspelled author hides only that
+/// author's pull requests, so the daemon's warning comes first.
 pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     let status = right_status_text(
         app.profile,
@@ -244,9 +246,9 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     );
     let warning = daemon_warning(&app.data.daemon, app.data.database_error.as_deref(), now);
     [
-        unknown_authors_warning(&app.data.unknown_authors),
         Some(status),
         warning,
+        unknown_authors_warning(&app.data.unknown_authors),
     ]
     .into_iter()
     .flatten()
@@ -258,8 +260,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
 /// What the status bar says about authors `hub.toml` names that GitHub has no account for, or
 /// nothing when there are none. It names `hub.toml`, not a source, because the fix is a spelling
 /// there, not anything GitHub has to do. It names the first author and counts the rest, so the
-/// warning stays short however many there are and leaves room for the daemon's warning after it.
-/// The daemon's log names every one.
+/// warning stays short however many there are. The daemon's log names every one.
 fn unknown_authors_warning(unknown: &[domain::AuthorLogin]) -> Option<String> {
     match unknown {
         [] => None,

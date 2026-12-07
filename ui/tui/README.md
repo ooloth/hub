@@ -92,7 +92,7 @@ Decision logic is extracted into pure helper functions that unit tests call dire
   number out of every row in the filtered list, at the top right of the list's border
 - `position_title_fits(left, right, block_width)` (`render/unified.rs`): whether that
   position fits beside the filter title; when it does not, it is left out
-- `right_text(app, now)` (`render/status_bar.rs`): the whole right of the status bar, led by
+- `right_text(app, now)` (`render/status_bar.rs`): the whole right of the status bar, ending in
   `! hub.toml: unknown author …` when the author lists name one GitHub has no account for
 - `right_status_text(profile, state, last_updated, now)` (`render/status_bar.rs`): the
   profile and the refresh state on the right of the status bar
