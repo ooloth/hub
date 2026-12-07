@@ -857,9 +857,13 @@ mod tests {
 
     #[rstest]
     #[case::one(&["alcie"], "! hub.toml: unknown author alcie · updated 4m ago")]
-    #[case::several(
+    #[case::two(
         &["alcie", "dependabott[bot]"],
-        "! hub.toml: unknown authors alcie, dependabott[bot] · updated 4m ago"
+        "! hub.toml: unknown authors alcie +1 more · updated 4m ago"
+    )]
+    #[case::three(
+        &["alcie", "bobb", "dependabott[bot]"],
+        "! hub.toml: unknown authors alcie +2 more · updated 4m ago"
     )]
     fn an_unknown_author_is_named_as_a_problem_in_hub_toml_before_the_refresh_status(
         #[case] unknown: &[&str],

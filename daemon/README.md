@@ -191,8 +191,8 @@ least one answered), `no_source_answered` (every source failed) or `pass_failed`
 failed, with `error`). `payload` says whether the cache was replaced: `written`, or `kept` when
 nothing that answered had any signals and something failed. `pid` changes when the daemon
 restarts. `unknown_authors=zzqqnotauser93847,dependabott[bot]` ends the line when `[prs] teammates`
-or an `include_authors` names an author GitHub has no account for; the TUI's status bar names them
-too.
+or an `include_authors` names an author GitHub has no account for. The TUI's status bar names the
+first of them and counts the rest.
 
 Each round of the notifier prints one line saying what it did with the card. A round works from the
 newest pass that reached its sources, so a pass that arrives while a round is still posting is

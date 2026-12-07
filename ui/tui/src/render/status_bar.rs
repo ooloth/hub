@@ -257,13 +257,17 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
 
 /// What the status bar says about authors `hub.toml` names that GitHub has no account for, or
 /// nothing when there are none. It names `hub.toml`, not a source, because the fix is a spelling
-/// there, not anything GitHub has to do.
+/// there, not anything GitHub has to do. It names the first author and counts the rest, so the
+/// warning stays short however many there are and leaves room for the daemon's warning after it.
+/// The daemon's log names every one.
 fn unknown_authors_warning(unknown: &[domain::AuthorLogin]) -> Option<String> {
-    let names: Vec<String> = unknown.iter().map(ToString::to_string).collect();
-    match names.as_slice() {
+    match unknown {
         [] => None,
         [one] => Some(format!("! hub.toml: unknown author {one}")),
-        many => Some(format!("! hub.toml: unknown authors {}", many.join(", "))),
+        [first, rest @ ..] => Some(format!(
+            "! hub.toml: unknown authors {first} +{} more",
+            rest.len()
+        )),
     }
 }
 
