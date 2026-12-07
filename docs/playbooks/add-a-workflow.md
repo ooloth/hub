@@ -78,7 +78,7 @@ new signal fails the build there until it gets an arm, `None` when `i` has nothi
 
 ## 5. Register in the Rust config
 
-In `config/src/toml.rs`, add a variant to the `WorkflowConfig` enum:
+In `config/src/workflow_config.rs`, add a variant to the `WorkflowConfig` enum:
 
 ```rust
 #[serde(rename = "my-workflow")]

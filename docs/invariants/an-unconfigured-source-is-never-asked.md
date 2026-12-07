@@ -3,7 +3,9 @@
 ## The invariant
 
 A refresh asks a source only when `hub.toml` configures it, so a source with no configuration is
-named neither among the sources that answered nor among those that failed.
+named neither among the sources that answered nor among those that failed. A check on `hub.toml`
+that GitHub answered counts the same way, whatever it found: neither among the sources that
+answered nor among those that failed.
 
 ## Why it must hold
 
@@ -26,10 +28,12 @@ would then be recorded as `partial`, and `no_source_answered` could never occur 
   a refresh with no Linear token does not ask Linear, and
   `linear_is_asked_only_when_a_linear_token_is_configured` checks that one with a token does.
 - Loki and GCP are asked once per configured environment, so an unconfigured one has nothing to ask.
-- The `github pr authors` check is asked only when `hub.toml`'s author lists name a person
-  (`the_author_check_is_asked_only_when_the_author_lists_name_someone`), and a check that passes
-  counts as neither answered nor failed, so it cannot turn an outage of every source into
-  `partial`.
+- The `github pr authors` check is asked only when `[prs] teammates` or a project's
+  `include_authors` names someone (`the_author_check_is_asked_only_when_the_author_lists_name_someone`
+  in `workflows/src/status.rs`). An answer from it, unknown authors included, counts as neither
+  answered nor failed (`a_check_that_answers_leaves_an_outage_of_every_source_with_none_answered`
+  in `workflows/src/sources.rs`). Only a check that could not get an answer from GitHub counts as
+  failed.
 
 What these do not cover: a new source added to `sources` in `workflows/src/status.rs` that is
 asked whether or not it is configured. No check enumerates the sources against their

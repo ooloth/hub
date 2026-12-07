@@ -14,6 +14,8 @@ Types and pure business logic. The shared vocabulary of the system.
   `loki.rs`, `gcp.rs`)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
+- whose pull requests a repository shows: `AuthorLogin`, `RepoAuthorRules` and `Involvement`
+  (`pr_authors.rs`)
 - `RepoSlug`, `UntrustedText` and the investigation types `InvestigationPrompt` and
   `InvestigationWindow`
 - `ProjectShortName`, what a project is called in tmux window names and Rex tab labels

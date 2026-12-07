@@ -86,37 +86,10 @@ anything not tied to a codebase. Same workflow object model:
 name = "home-server-health"
 ```
 
-### Pull request authors
-
-`[prs]` holds two author lists the `github-prs` workflows share. `teammates`
-are the authors a project shows when its `github-prs` workflow sets
-`teammates_only`; everywhere else every author shows. `exclude_authors` are
-hidden in every project. A project's own `include_authors` adds names and its
-`exclude_authors` removes them, and for that project they win over `[prs]`: its
-include shows an author `[prs]` excludes, and its exclude hides a teammate.
-
-```toml
-[prs]
-teammates = ["alice", "bob"]
-
-[[project.workflow]]
-name = "github-prs"
-teammates_only = true
-include_authors = ["dana"]
-exclude_authors = ["bob"]
-```
-
-The author lists never hide my own pull requests or those that ask for my
-review by name, and a pull request that asks a team I belong to shows unless
-its author is excluded. `teammates` and the shared exclusions sit at the top
-level because a teammate is the same person in every repository, so each is
-written once. Only what differs between repositories sits on a project.
-
 ### Workflow config
 
-Workflow objects have `name` as the only required field. Each workflow's other
-fields are typed in its `WorkflowConfig` variant in `config/src/toml.rs`, read
-when `hub.toml` is read.
+Each workflow's fields are typed in its `WorkflowConfig` variant in
+`config/src/workflow_config.rs`, read when `hub.toml` is read.
 Per-workflow object shapes live as `workflow_<name>` definitions in
 `config/schemas/hub.toml.schema.json` and document what each workflow accepts.
 
@@ -148,7 +121,36 @@ machine. When hub-private is in use, per-device configs live in
 - `hub.example.toml` is committed to the repo and kept up to date as
   credentials and workflows are added.
 - Missing required credentials (`github_token`, `github_username`) produce
-  a clear startup error. A source whose optional credential is absent is not asked.
+  a clear startup error. A source with nothing configured is not asked;
+  [the invariant](../invariants/an-unconfigured-source-is-never-asked.md) says
+  how each one tells.
 - Per-workflow config (e.g. polling cadence) fits as additional fields on the
   workflow object, added to its `WorkflowConfig` variant and its
   `workflow_<name>` schema definition.
+
+## Addendum (2026-12-06) — Pull request authors
+
+`[prs]` holds two author lists the `github-prs` workflows share. `teammates`
+are the authors a project shows when its `github-prs` workflow sets
+`teammates_only`; everywhere else every author shows. `exclude_authors` are
+hidden in every project, except in a pull request that asks for my review by
+name. A project's own `include_authors` adds names and its
+`exclude_authors` removes them, and for that project they win over `[prs]`: its
+include shows an author `[prs]` excludes, and its exclude hides a teammate.
+
+```toml
+[prs]
+teammates = ["alice", "bob"]
+
+[[project.workflow]]
+name = "github-prs"
+teammates_only = true
+include_authors = ["dana"]
+exclude_authors = ["bob"]
+```
+
+The author lists never hide my own pull requests or those that ask for my
+review by name, and a pull request that asks a team I belong to shows unless
+its author is excluded. `teammates` and the shared exclusions sit at the top
+level because a teammate is the same person in every repository, so each is
+written once. Only what differs between repositories sits on a project.

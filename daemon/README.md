@@ -190,7 +190,9 @@ hub-daemon pass at=2026-10-03T23:15:55Z pid=4242 profile=dev outcome=partial pay
 least one answered), `no_source_answered` (every source failed) or `pass_failed` (the pass itself
 failed, with `error`). `payload` says whether the cache was replaced: `written`, or `kept` when
 nothing that answered had any signals and something failed. `pid` changes when the daemon
-restarts.
+restarts. `unknown_authors=zzqqnotauser93847,dependabott[bot]` ends the line when `[prs] teammates`
+or an `include_authors` names an author GitHub has no account for; the TUI's status bar names them
+too.
 
 Each round of the notifier prints one line saying what it did with the card. A round works from the
 newest pass that reached its sources, so a pass that arrives while a round is still posting is

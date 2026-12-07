@@ -35,18 +35,31 @@ established, so a reader can tell how far to trust it and when to check it again
   101 on 2026-11-30, GitHub answered `ARGUMENT_LIMIT`: "You may not provide more than 100 node ids;
   you provided 101."
 - **GitHub's search ORs repeated `author:` qualifiers, ANDs repeated `-author:` ones, and finds a
-  bot's pull requests only as `app/<name>`.** On 2026-12-06, among rust-lang/rust's 1,499 open pull
-  requests, `author:Kobzol` matched 20, `author:itsfuad` 3 and both together 23, while
-  `-author:Kobzol` matched 1,479 and adding `-author:itsfuad` 1,476. On ooloth/hub,
-  `-author:dependabot` matched all 36 pull requests and `-author:app/dependabot` matched 24, while
-  GraphQL names that author `dependabot`. The author narrowing in
+  bot's pull requests as `app/<name>` or `<name>[bot]`, never by the bare name GraphQL reports.**
+  On 2026-12-06, among rust-lang/rust's 1,499 open pull requests, `author:Kobzol` matched 20,
+  `author:itsfuad` 3 and both together 23, while `-author:Kobzol` matched 1,479 and adding
+  `-author:itsfuad` 1,476. On ooloth/hub, `author:app/dependabot` and `author:dependabot[bot]`
+  each matched 12 of 36 pull requests, and `-author:dependabot` matched all 36, while GraphQL
+  names that author `dependabot`. The author narrowing in
   `clients/src/github/prs/author_search.rs` rests on these.
-- **A search for `author:` a login GitHub knows no user by matches nothing and reports no error.**
-  GraphQL's `user(login:)` answers `null` for such a login, and for a bot's login too, with a
-  `NOT_FOUND` error beside the data (both read 2026-12-06). Hub's `repo`-scoped token can make that
-  lookup, as the `github pr authors` source showed on its first live refresh the same day. A
-  misspelled login in `hub.toml`'s author lists would otherwise hide that person's pull requests
-  with no sign, which is why that source asks about each one.
+- **GraphQL's search for `author:` a login GitHub knows no user by matches nothing and reports no
+  error.** REST's search refuses the same query with 422, "The listed users cannot be searched
+  either because the users do not exist or you do not have permission to view the users"; hub
+  searches through GraphQL. GraphQL's `user(login:)` answers `null` for such a login, and for a
+  bot's login too, with a `NOT_FOUND` error naming its alias beside the data, and REST's
+  `GET /apps/<name>` answers 404 for an app GitHub does not have (all read 2026-12-06). A
+  misspelled author in `[prs] teammates` or an `include_authors` would otherwise hide that
+  author's pull requests with no sign, which is why the `github pr authors` source asks about
+  each of them. Hub's `repo`-scoped token makes both lookups: on 2026-12-06 a daemon pass naming a
+  teammate and `dependabot[bot]` reported no unknown author and no failed source, and one naming
+  `zzqqnotauser93847` and `dependabott[bot]` reported both as unknown.
+- **A negated login GitHub does not know matches nothing when it is a search's only `-author:`,
+  and is ignored beside another one.** On sharkdp/fd on 2026-12-06,
+  `is:open is:pr -is:draft -author:@me -review-requested:@me` matched 65 with or without
+  `-author:zzqqnotauser93847`, `-author:renovate` or `-author:app/renovat`, and the same search
+  without `-author:@me` and with `-author:zzqqnotauser93847` matched 0. Hub's search for other
+  people's pull requests always holds `-author:@me`, so a misspelled exclusion hides nobody rather
+  than everybody, and exclusions are not looked up.
 - **GraphQL does not say when a commit was pushed.** `Commit.pushedDate` returns null (read
   2026-10-19 on ooloth/hub#53), and a commit's `committedDate` is set when it is made, not when it
   is pushed. The REST repository activity API,

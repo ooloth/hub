@@ -78,7 +78,7 @@ name = "your-workflow-name"
 a specific code project. Its `name` is a free string, so a new name needs no change to
 hub's config. Use `[[project.workflow]]` inside a `[[project]]` block for integrations
 that are scoped to a repo. Those names are a closed set, the `WorkflowConfig` variants in
-`config/src/toml.rs`, and an unknown one fails `Config::load`.
+`config/src/workflow_config.rs`, and an unknown one fails `Config::load`.
 
 ## 8. Verify
 
