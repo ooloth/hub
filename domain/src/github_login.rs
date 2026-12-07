@@ -1,5 +1,4 @@
-//! A GitHub login, as GitHub spells it: an author shown in a tab label, or a person `hub.toml`'s
-//! author lists name.
+//! A GitHub login: the shape of the name GitHub gives an account.
 
 /// A GitHub login: letters, digits, `-` and `_`, at most [`Self::MAX_LEN`] characters, never
 /// starting with `-`.
@@ -7,7 +6,7 @@
 /// GitHub's own logins are letters, digits and single hyphens, and an enterprise-managed account
 /// adds `_` and a short code. Anything else cannot be a login, so it cannot reach a Rex label,
 /// where a parenthesis, colon or line break would change what the label says (decision 033).
-#[derive(Clone, Debug, Eq, PartialEq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GitHubLogin(String);
 
 impl GitHubLogin {

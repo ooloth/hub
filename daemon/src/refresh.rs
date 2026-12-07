@@ -9,7 +9,7 @@ pub(crate) fn params(config: &config::Config) -> StatusParams {
         github_token: config.github_token.clone(),
         github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),
-        pr_logins_to_check: config.pr_logins_to_check(),
+        pr_authors_to_check: config.pr_authors_to_check(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
         linear_token: config.linear_token.clone(),

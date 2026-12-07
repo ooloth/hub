@@ -4,6 +4,9 @@
 /// Raw TOML types that mirror the structure of `hub.toml`.
 pub mod toml;
 
+/// The workflows a project entry in `hub.toml` names, and the keys each one reads.
+pub mod workflow_config;
+
 /// The `[investigation]` section: what every investigation on this device receives.
 pub mod investigation;
 

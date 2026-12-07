@@ -200,6 +200,43 @@ pub(crate) mod tests {
         assert!(message.contains("\"tools/cc.bash\""), "{message}");
     }
 
+    #[test]
+    fn reading_refuses_a_project_that_includes_and_excludes_one_author_naming_the_project() {
+        let (dir, path) = hub_toml_with(
+            "contradictory-authors",
+            "[[project]]\nrepo = \"org/a\"\n[[project.workflow]]\nname = \"github-prs\"\n\
+             include_authors = [\"bob\"]\nexclude_authors = [\"bob\"]\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("project org/a"), "{message}");
+        assert!(message.contains("bob"), "{message}");
+    }
+
+    #[test]
+    fn reading_gives_a_teammates_only_repo_only_the_teammates() {
+        let (dir, path) = hub_toml_with(
+            "teammates-only",
+            "[prs]\nteammates = [\"alice\"]\n\n[[project]]\nrepo = \"org/a\"\n\
+             [[project.workflow]]\nname = \"github-prs\"\nteammates_only = true\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let repos = result.unwrap().pr_authors.repos();
+        assert_eq!(repos.len(), 1);
+        assert!(repos[0]
+            .rules
+            .shows("alice", domain::Involvement::Uninvolved));
+        assert!(!repos[0]
+            .rules
+            .shows("carol", domain::Involvement::Uninvolved));
+    }
+
     /// The daemon reads `hub.toml` this way and launches no investigation, so a launcher that
     /// is absolute but missing must not stop it.
     #[test]

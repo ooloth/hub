@@ -2,13 +2,17 @@
 //!
 //! `[prs]` holds lists for every repository, and each project's `github-prs` workflow its own.
 
+use serde::{Deserialize, Serialize};
+
 use crate::GitHubLogin;
 
 /// An author named in `hub.toml`: a person, or an app's bot.
 ///
-/// A bot is written with GitHub's `[bot]` suffix. GraphQL names a bot without the suffix, as `dependabot`, while GitHub's search needs to be told
-/// it is an app, so the two are kept apart here and compared by name alone.
-#[derive(Clone, Debug, Eq, PartialEq, Hash, PartialOrd, Ord)]
+/// A bot is written with GitHub's `[bot]` suffix. GraphQL names a bot without the suffix, as
+/// `dependabot`, while GitHub's search finds no bot by that bare name (`docs/constraints.md`), so
+/// the two are kept apart here and compared by name alone.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum AuthorLogin {
     /// A person's account, such as `alice`.
     User(GitHubLogin),
@@ -66,8 +70,8 @@ fn names(list: &[AuthorLogin], author: &AuthorLogin) -> bool {
     list.iter().any(|listed| listed.same_as(author))
 }
 
-/// `authors`, each account once, sorted by name.
-fn settled(authors: impl IntoIterator<Item = AuthorLogin>) -> Vec<AuthorLogin> {
+/// `authors`, each account once whatever case or suffix it was written in, sorted by name.
+pub fn each_account_once(authors: impl IntoIterator<Item = AuthorLogin>) -> Vec<AuthorLogin> {
     let mut sorted: Vec<AuthorLogin> = authors.into_iter().collect();
     sorted.sort_by_key(AuthorLogin::sort_key);
     sorted.dedup_by(|a, b| a.same_as(b));
@@ -77,6 +81,20 @@ fn settled(authors: impl IntoIterator<Item = AuthorLogin>) -> Vec<AuthorLogin> {
 /// The first author both `a` and `b` name.
 fn first_in_both(a: &[AuthorLogin], b: &[AuthorLogin]) -> Option<AuthorLogin> {
     a.iter().find(|author| names(b, author)).cloned()
+}
+
+impl From<AuthorLogin> for String {
+    fn from(author: AuthorLogin) -> Self {
+        author.to_string()
+    }
+}
+
+impl TryFrom<String> for AuthorLogin {
+    type Error = String;
+
+    fn try_from(raw: String) -> Result<Self, String> {
+        Self::parse(&raw)
+    }
 }
 
 impl std::fmt::Display for AuthorLogin {
@@ -124,19 +142,21 @@ pub struct RepoAuthorLists {
     pub exclude_authors: Vec<AuthorLogin>,
 }
 
-/// Whether a pull request asks for my review, and how.
+/// How a pull request involves me: I wrote it, it asks for my review, or neither.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReviewRequest {
-    /// It asks me by name.
-    FromMe,
-    /// It asks a team I belong to, and not me by name.
-    FromMyTeam,
-    /// It asks neither.
-    NotRequested,
+pub enum Involvement {
+    /// I wrote it.
+    Wrote,
+    /// It asks me for a review by name.
+    AskedByName,
+    /// It asks a team I belong to for a review, and not me by name.
+    AskedThroughTeam,
+    /// I did not write it, and it asks me for nothing.
+    Uninvolved,
 }
 
 /// The authors a repository shows before its exclusions: everyone, or a named few.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Population {
     /// Every author.
     Everyone,
@@ -147,7 +167,7 @@ pub enum Population {
 /// The authors a `teammates_only` repository shows.
 ///
 /// Never empty, since a search with no author in it would match every author instead of none.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShownAuthors(Vec<AuthorLogin>);
 
 impl ShownAuthors {
@@ -161,7 +181,7 @@ impl ShownAuthors {
 /// Whose pull requests one repository shows.
 ///
 /// Settled from `[prs]` and the repository's own lists.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RepoAuthorRules {
     population: Population,
     excluded: Vec<AuthorLogin>,
@@ -194,7 +214,7 @@ impl RepoAuthorRules {
                 "{author} is in both include_authors and exclude_authors"
             ));
         }
-        let excluded = settled(
+        let excluded = each_account_once(
             repo.exclude_authors.iter().cloned().chain(
                 hub.exclude_authors
                     .iter()
@@ -203,7 +223,7 @@ impl RepoAuthorRules {
             ),
         );
         let population = if repo.teammates_only {
-            let shown = settled(
+            let shown = each_account_once(
                 hub.teammates
                     .iter()
                     .chain(&repo.include_authors)
@@ -238,16 +258,17 @@ impl RepoAuthorRules {
         &self.excluded
     }
 
-    /// Whether a pull request by `author` shows here, given how it asks for my review.
+    /// Whether a pull request by `author` shows here, given how it involves me.
     ///
-    /// `author` is the login as GraphQL names it. A pull request I wrote never reaches these rules.
+    /// `author` is the login as GraphQL names it. My own pull request and one that asks me for a
+    /// review by name show whatever the lists say.
     #[must_use]
-    pub fn shows(&self, author: &str, request: ReviewRequest) -> bool {
+    pub fn shows(&self, author: &str, involvement: Involvement) -> bool {
         let excluded = self.excluded.iter().any(|hidden| hidden.is(author));
-        match request {
-            ReviewRequest::FromMe => true,
-            ReviewRequest::FromMyTeam => !excluded,
-            ReviewRequest::NotRequested => match &self.population {
+        match involvement {
+            Involvement::Wrote | Involvement::AskedByName => true,
+            Involvement::AskedThroughTeam => !excluded,
+            Involvement::Uninvolved => match &self.population {
                 Population::Everyone => !excluded,
                 Population::Only(shown) => {
                     !excluded && shown.authors().iter().any(|listed| listed.is(author))
@@ -410,23 +431,26 @@ mod tests {
 
     // ── RepoAuthorRules::shows ───────────────────────────────────────────────────
 
-    /// The precedence rule, one row per branch: a request by name always shows; an excluded author
-    /// is hidden otherwise; a team's request shows; then the repository's population decides.
+    /// The precedence rule, one row per branch: my own pull request and a request by name always
+    /// show; an excluded author is hidden otherwise; a team's request shows; then the repository's
+    /// population decides.
     #[rstest]
-    #[case::named_request_beats_exclusion(false, "carol", ReviewRequest::FromMe, true)]
-    #[case::named_request_beats_population(true, "zed", ReviewRequest::FromMe, true)]
-    #[case::exclusion_beats_team_request(false, "carol", ReviewRequest::FromMyTeam, false)]
-    #[case::team_request_beats_population(true, "zed", ReviewRequest::FromMyTeam, true)]
-    #[case::exclusion_hides(false, "carol", ReviewRequest::NotRequested, false)]
-    #[case::everyone_shows_a_stranger(false, "zed", ReviewRequest::NotRequested, true)]
-    #[case::teammates_only_hides_a_stranger(true, "zed", ReviewRequest::NotRequested, false)]
-    #[case::teammates_only_shows_a_teammate(true, "alice", ReviewRequest::NotRequested, true)]
-    #[case::teammates_only_shows_an_include(true, "dana", ReviewRequest::NotRequested, true)]
-    #[case::bot_named_by_graphql(false, "renovate", ReviewRequest::NotRequested, false)]
+    #[case::my_own_beats_exclusion(false, "carol", Involvement::Wrote, true)]
+    #[case::my_own_beats_population(true, "zed", Involvement::Wrote, true)]
+    #[case::named_request_beats_exclusion(false, "carol", Involvement::AskedByName, true)]
+    #[case::named_request_beats_population(true, "zed", Involvement::AskedByName, true)]
+    #[case::exclusion_beats_team_request(false, "carol", Involvement::AskedThroughTeam, false)]
+    #[case::team_request_beats_population(true, "zed", Involvement::AskedThroughTeam, true)]
+    #[case::exclusion_hides(false, "carol", Involvement::Uninvolved, false)]
+    #[case::everyone_shows_a_stranger(false, "zed", Involvement::Uninvolved, true)]
+    #[case::teammates_only_hides_a_stranger(true, "zed", Involvement::Uninvolved, false)]
+    #[case::teammates_only_shows_a_teammate(true, "alice", Involvement::Uninvolved, true)]
+    #[case::teammates_only_shows_an_include(true, "dana", Involvement::Uninvolved, true)]
+    #[case::bot_named_by_graphql(false, "renovate", Involvement::Uninvolved, false)]
     fn a_pull_request_shows_by_the_precedence_rule(
         #[case] teammates_only: bool,
         #[case] by: &str,
-        #[case] request: ReviewRequest,
+        #[case] request: Involvement,
         #[case] expected: bool,
     ) {
         let rules = RepoAuthorRules::new(
@@ -435,5 +459,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rules.shows(by, request), expected);
+    }
+
+    /// Any author list, with or without `teammates_only`, and any author.
+    fn any_rules_and_author() -> impl Strategy<Value = (RepoAuthorRules, String)> {
+        let names = || {
+            prop::collection::vec(
+                prop::sample::select(vec!["alice", "bob", "carol", "renovate[bot]"]),
+                0..3,
+            )
+        };
+        (
+            any::<bool>(),
+            names(),
+            names(),
+            names(),
+            names(),
+            prop::sample::select(vec!["alice", "bob", "carol", "renovate", "zed"]),
+        )
+            .prop_filter_map(
+                "lists that contradict themselves are refused",
+                |(only, teammates, hidden, include, exclude, by)| {
+                    let rules = RepoAuthorRules::new(
+                        &hub(&teammates, &hidden),
+                        &repo(only, &include, &exclude),
+                    )
+                    .ok()?;
+                    Some((rules, by.to_string()))
+                },
+            )
+    }
+
+    proptest! {
+        #[test]
+        fn my_own_pull_request_and_a_request_by_name_always_show(
+            (rules, by) in any_rules_and_author(),
+        ) {
+            prop_assert!(rules.shows(&by, Involvement::Wrote));
+            prop_assert!(rules.shows(&by, Involvement::AskedByName));
+        }
     }
 }

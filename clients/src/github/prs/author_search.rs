@@ -1,19 +1,21 @@
 //! The searches for other people's pull requests, one per set of repositories that share author
-//! rules, each narrowed to the authors those rules can show, so a pull request the rules hide is
-//! never read.
+//! rules, each narrowed to the authors those rules can show, so most pull requests the rules hide
+//! are never read.
 //!
-//! GitHub's search ORs repeated `author:` qualifiers and ANDs repeated `-author:` ones (counted on
-//! 2026-12-06: `author:a author:b` matched 23 pull requests where `a` matched 20 and `b` 3), and it
-//! knows an app's bot only as `app/<name>`: `-author:dependabot` matched as many as no qualifier
-//! at all. The narrowing only saves reads. Whether a pull request shows is still decided by
-//! [`domain::RepoAuthorRules::shows`] once it is read.
+//! The narrowing rests on how GitHub's search reads author qualifiers, which `docs/constraints.md`
+//! records: repeated `author:` are `ORed` and repeated `-author:` `ANDed`, a bot is searched as
+//! `app/<name>`, and a negated login GitHub does not know is ignored only beside another
+//! `-author:`, which the search's own `-author:@me` always is. The narrowing only saves reads.
+//! Whether a pull request shows is still decided by [`domain::RepoAuthorRules::shows`] once it is
+//! read, so a bot excluded without its `[bot]` suffix, which the search cannot narrow out, is still
+//! hidden.
 
 use domain::{AuthorLogin, GithubPrsRepo, Population, RepoAuthorRules};
 
-/// One search for other people's pull requests: the repositories it covers, which all have the
-/// same rules, and the authors it is narrowed to.
+/// One search: the repositories it covers, which all have the same rules, and the authors it is
+/// narrowed to.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct ExternalSearch {
+pub(super) struct SearchScope {
     pub(super) repos: Vec<GithubPrsRepo>,
     pub(super) authors: AuthorNarrowing,
 }
@@ -27,6 +29,27 @@ pub(super) enum AuthorNarrowing {
     Only(Vec<AuthorLogin>),
 }
 
+impl SearchScope {
+    /// `base_query` narrowed to these repositories and authors, as GitHub's search reads it.
+    pub(super) fn query(&self, base_query: &str) -> String {
+        let repos = self
+            .repos
+            .iter()
+            .map(|repo| format!("repo:{}", repo.repo))
+            .collect::<Vec<String>>()
+            .join(" ");
+        format!("{base_query} {repos}{}", self.authors.qualifiers())
+    }
+}
+
+/// One search over `repos` that asks for every author, for the searches that need no narrowing.
+pub(super) fn everyone_in(repos: &[GithubPrsRepo]) -> Vec<SearchScope> {
+    vec![SearchScope {
+        repos: repos.to_vec(),
+        authors: AuthorNarrowing::AllBut(Vec::new()),
+    }]
+}
+
 impl AuthorNarrowing {
     fn of(rules: &RepoAuthorRules) -> Self {
         match rules.population() {
@@ -37,7 +60,7 @@ impl AuthorNarrowing {
 
     /// The qualifiers that ask GitHub for these authors, each preceded by a space, or nothing
     /// when every author is asked for.
-    pub(super) fn qualifiers(&self) -> String {
+    fn qualifiers(&self) -> String {
         let (sign, authors) = match self {
             Self::AllBut(authors) => ("-", authors),
             Self::Only(authors) => ("", authors),
@@ -50,7 +73,8 @@ impl AuthorNarrowing {
     }
 
     /// Whether GitHub's answer to these qualifiers includes a pull request by `login`, as GraphQL
-    /// names its author.
+    /// names its author, for authors GitHub knows. An author it does not know is the
+    /// `github pr authors` source's to report.
     #[cfg(test)]
     fn admits(&self, login: &str) -> bool {
         match self {
@@ -69,7 +93,7 @@ fn searched_as(author: &AuthorLogin) -> String {
 }
 
 /// One search per distinct set of rules among `repos`, in the order each set first appears.
-pub(super) fn external_searches(repos: &[GithubPrsRepo]) -> Vec<ExternalSearch> {
+pub(super) fn external_searches(repos: &[GithubPrsRepo]) -> Vec<SearchScope> {
     let mut searches: Vec<(RepoAuthorRules, Vec<GithubPrsRepo>)> = Vec::new();
     for repo in repos {
         match searches.iter_mut().find(|(rules, _)| rules == &repo.rules) {
@@ -77,9 +101,9 @@ pub(super) fn external_searches(repos: &[GithubPrsRepo]) -> Vec<ExternalSearch> 
             None => searches.push((repo.rules.clone(), vec![repo.clone()])),
         }
     }
-    let searches: Vec<ExternalSearch> = searches
+    let searches: Vec<SearchScope> = searches
         .into_iter()
-        .map(|(rules, repos)| ExternalSearch {
+        .map(|(rules, repos)| SearchScope {
             authors: AuthorNarrowing::of(&rules),
             repos,
         })
@@ -92,7 +116,7 @@ pub(super) fn external_searches(repos: &[GithubPrsRepo]) -> Vec<ExternalSearch> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::{HubAuthorLists, RepoAuthorLists, ReviewRequest};
+    use domain::{HubAuthorLists, Involvement, RepoAuthorLists};
     use proptest::prelude::*;
 
     fn author(raw: &str) -> AuthorLogin {
@@ -212,7 +236,7 @@ mod tests {
             let repos: Vec<GithubPrsRepo> = repos.into_iter().flatten().collect();
             for search in external_searches(&repos) {
                 for repo in &search.repos {
-                    if repo.rules.shows(login, ReviewRequest::NotRequested) {
+                    if repo.rules.shows(login, Involvement::Uninvolved) {
                         prop_assert!(search.authors.admits(login), "{login} in {}", repo.repo);
                     }
                 }

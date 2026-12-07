@@ -71,10 +71,11 @@ impl Config {
         self.pr_authors.repos()
     }
 
-    /// The people whose logins a refresh asks GitHub about, because the author lists show them.
+    /// The authors a refresh asks GitHub about: every one `[prs] teammates` or an
+    /// `include_authors` names.
     #[must_use]
-    pub fn pr_logins_to_check(&self) -> Vec<domain::GitHubLogin> {
-        self.pr_authors.logins_to_check()
+    pub fn pr_authors_to_check(&self) -> Vec<domain::AuthorLogin> {
+        self.pr_authors.authors_to_check()
     }
 
     /// Returns repo slugs that have the `github-issues` workflow configured.

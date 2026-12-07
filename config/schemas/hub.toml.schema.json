@@ -38,13 +38,13 @@
     },
     "prs": {
       "type": "object",
-      "description": "Author lists the github-prs workflows share. teammates matter only in a teammates_only project; exclude_authors applies in every project that does not include the author.",
+      "description": "Author lists the github-prs workflows share. teammates decide what shows only in a teammates_only project; exclude_authors applies in every project that does not include the author.",
       "additionalProperties": false,
       "properties": {
         "teammates": {
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
-          "description": "Authors whose pull requests a teammates_only repository shows. Each refresh asks GitHub about every person named here or in an include_authors, and reports a login GitHub knows no user by as a failed source. A bot is not looked up."
+          "description": "Authors whose pull requests a teammates_only repository shows. A bot is written with its suffix, as 'dependabot[bot]'. Each refresh asks GitHub about every author named here or in an include_authors, and the status bar names any GitHub has no account for."
         },
         "exclude_authors": {
           "type": "array",
@@ -229,7 +229,7 @@
         "include_authors": {
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
-          "description": "Authors whose pull requests show in this repository, even when [prs] exclude_authors names them. In a teammates_only repository, these show beside the teammates. Each refresh asks GitHub about every person named here."
+          "description": "Authors whose pull requests show in this repository, even when [prs] exclude_authors names them. In a teammates_only repository, these show beside the teammates. A bot is written with its suffix, as 'dependabot[bot]'. Each refresh asks GitHub about every author named here."
         },
         "exclude_authors": {
           "type": "array",

@@ -70,6 +70,7 @@ mod tests {
             report: StatusReport {
                 items,
                 errors: failed.iter().map(|name| (*name).to_string()).collect(),
+                unknown_authors: vec![],
             },
             sources: SourceOutcomes::new(
                 answered.iter().map(|name| (*name).to_string()).collect(),

@@ -2,6 +2,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
 
+pub use crate::workflow_config::WorkflowConfig;
+
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub(crate) struct HubToml {
     pub credentials: CredentialsToml,
@@ -18,7 +20,8 @@ pub(crate) struct HubToml {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PrsToml {
-    /// The authors a `teammates_only` repository shows, as GitHub logins.
+    /// The authors a `teammates_only` repository shows, as GitHub logins, a bot's with its `[bot]`
+    /// suffix.
     #[serde(default)]
     pub teammates: Vec<String>,
     /// Authors hidden in every repository whose own `include_authors` does not name them, unless
@@ -79,63 +82,6 @@ pub struct Environment {
     /// Workflows enabled for this environment (e.g. log queries).
     #[serde(default)]
     pub workflow: Vec<WorkflowConfig>,
-}
-
-/// A workflow configuration entry, discriminated by the `name` field in TOML.
-///
-/// A key a workflow does not read is refused, so a misspelled one, such as `teamates_only`,
-/// stops hub at startup rather than leaving the setting at its default.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(tag = "name", deny_unknown_fields)]
-pub enum WorkflowConfig {
-    /// Poll GitHub Actions runs for a repo (`name = "github-ci"`).
-    #[serde(rename = "github-ci")]
-    GithubCi {
-        /// How far back to look for runs (e.g. `"24h"`). Defaults to `"24h"`.
-        lookback: Option<String>,
-    },
-    /// Poll open pull requests for a repo (`name = "github-prs"`).
-    #[serde(rename = "github-prs")]
-    GithubPrs {
-        /// Whether only `[prs] teammates` show, rather than everyone, before `include_authors`
-        /// and `exclude_authors` add and remove names. Defaults to `false`.
-        #[serde(default)]
-        teammates_only: bool,
-        /// PR authors to show here, even when `[prs]` excludes them.
-        #[serde(default)]
-        include_authors: Vec<String>,
-        /// PR authors to hide here (e.g. bots), teammates included, unless they ask for my review
-        /// by name.
-        #[serde(default)]
-        exclude_authors: Vec<String>,
-    },
-    /// Poll open GitHub issues for a repo (`name = "github-issues"`).
-    #[serde(rename = "github-issues")]
-    GithubIssues {},
-    /// Query Google Cloud Logging (`name = "gcp-logs"`).
-    #[serde(rename = "gcp-logs")]
-    GcpLogs {
-        /// Display title shown in the TUI for this query.
-        title: String,
-        /// Log filter query string.
-        query: String,
-        /// How far back to query (e.g. `"1h"`). Defaults to `"1h"`.
-        lookback: Option<String>,
-        /// JSON field name containing the log message. Defaults to `"message"`.
-        message_field: Option<String>,
-    },
-    /// Query a Loki instance (`name = "loki-logs"`).
-    #[serde(rename = "loki-logs")]
-    LokiLogs {
-        /// Display title shown in the TUI for this query.
-        title: String,
-        /// `LogQL` query string.
-        query: String,
-        /// How far back to query (e.g. `"1h"`). Defaults to `"1h"`.
-        lookback: Option<String>,
-        /// JSON field name containing the log message. Defaults to `"message"`.
-        message_field: Option<String>,
-    },
 }
 
 /// Monitor configuration from the `[monitor]` section of `hub.toml`.
@@ -310,6 +256,7 @@ mod tests {
     #[rstest]
     #[case::github_prs("github-prs", "teamates_only = true", "teamates_only")]
     #[case::github_ci("github-ci", "look_back = \"48h\"", "look_back")]
+    #[case::github_issues("github-issues", "lable = \"bug\"", "lable")]
     fn a_misspelled_workflow_key_is_refused_naming_it(
         #[case] name: &str,
         #[case] line: &str,

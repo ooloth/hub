@@ -187,6 +187,7 @@ mod tests {
             report: workflows::status::StatusReport {
                 items: (0..items).map(|_| ci_failure()).collect(),
                 errors: vec![],
+                unknown_authors: vec![],
             },
             sources: sources(&["a"], &[]),
         };
@@ -391,7 +392,7 @@ mod tests {
             github_token: Secret::new("ghp-token-value".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],
-            pr_logins_to_check: vec![],
+            pr_authors_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
             linear_token: None,

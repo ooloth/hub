@@ -1,16 +1,16 @@
 use anyhow::{anyhow, Result};
 use domain::{
-    AuthorLogin, GitHubLogin, GithubPrsRepo, HubAuthorLists, RepoAuthorLists, RepoAuthorRules,
+    each_account_once, AuthorLogin, GithubPrsRepo, HubAuthorLists, RepoAuthorLists, RepoAuthorRules,
 };
 
 use crate::{toml, Projects};
 
 /// Whose pull requests each `github-prs` repository shows, settled from `[prs]` and each
-/// project's own lists when `hub.toml` is read, and the logins a refresh asks GitHub about.
+/// project's own lists when `hub.toml` is read, and the authors a refresh asks GitHub about.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrAuthors {
     repos: Vec<GithubPrsRepo>,
-    logins_to_check: Vec<GitHubLogin>,
+    authors_to_check: Vec<AuthorLogin>,
 }
 
 impl PrAuthors {
@@ -41,7 +41,7 @@ impl PrAuthors {
         }
         Ok(Self {
             repos,
-            logins_to_check: people(shown_by_name),
+            authors_to_check: each_account_once(shown_by_name),
         })
     }
 
@@ -51,12 +51,13 @@ impl PrAuthors {
         self.repos.clone()
     }
 
-    /// Every person `teammates` or an `include_authors` names, each once. A search for a login
-    /// GitHub does not know matches nothing and says nothing, so a refresh asks about these. A
-    /// bot is left out: GitHub's user lookup finds no bot, and only a person can be looked up.
+    /// Every author `teammates` or an `include_authors` names, bots included, each once. A search
+    /// for an author GitHub does not know matches nothing and says nothing
+    /// (`docs/constraints.md`), so a refresh asks GitHub about each of these. Exclusions are not
+    /// asked about: a misspelled one hides nobody.
     #[must_use]
-    pub fn logins_to_check(&self) -> Vec<GitHubLogin> {
-        self.logins_to_check.clone()
+    pub fn authors_to_check(&self) -> Vec<AuthorLogin> {
+        self.authors_to_check.clone()
     }
 }
 
@@ -89,20 +90,6 @@ fn logins(raws: &[String], place: &str) -> Result<Vec<AuthorLogin>> {
     raws.iter()
         .map(|raw| AuthorLogin::parse(raw).map_err(|reason| anyhow!("{place}: {reason}")))
         .collect()
-}
-
-/// The people among `authors`, each once whatever its case, sorted.
-fn people(authors: Vec<AuthorLogin>) -> Vec<GitHubLogin> {
-    let mut people: Vec<GitHubLogin> = authors
-        .into_iter()
-        .filter_map(|author| match author {
-            AuthorLogin::User(login) => Some(login),
-            AuthorLogin::Bot(_) => None,
-        })
-        .collect();
-    people.sort_by_key(|login| login.as_str().to_ascii_lowercase());
-    people.dedup_by(|a, b| a.as_str().eq_ignore_ascii_case(b.as_str()));
-    people
 }
 
 #[cfg(test)]
@@ -156,7 +143,7 @@ mod tests {
         )
         .unwrap();
         let rules = &resolved.repos()[0].rules;
-        assert!(!rules.shows("dependabot", domain::ReviewRequest::NotRequested));
+        assert!(!rules.shows("dependabot", domain::Involvement::Uninvolved));
     }
 
     #[test]
@@ -194,7 +181,7 @@ mod tests {
         )
         .unwrap();
         let repos = resolved.repos();
-        let request = domain::ReviewRequest::NotRequested;
+        let request = domain::Involvement::Uninvolved;
         assert!(!repos[0].rules.shows("alice", request));
         assert!(repos[1].rules.shows("alice", request));
         assert!(matches!(repos[1].rules.population(), Population::Only(_)));
@@ -242,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn the_people_to_check_are_every_teammate_and_include_once_without_bots() {
+    fn the_authors_to_check_are_every_teammate_and_include_once_bots_included() {
         let resolved = resolve(
             r#"
             [prs]
@@ -257,10 +244,10 @@ mod tests {
         )
         .unwrap();
         let checked: Vec<String> = resolved
-            .logins_to_check()
+            .authors_to_check()
             .iter()
             .map(ToString::to_string)
             .collect();
-        assert_eq!(checked, vec!["alice", "bob", "dana"]);
+        assert_eq!(checked, vec!["alice", "bob", "dana", "renovate[bot]"]);
     }
 }

@@ -27,7 +27,8 @@ pub const MY_DRAFT_PRS: &str = "github my draft prs";
 /// The source that reports pull requests whose review is requested from me.
 pub const PRS_AWAITING_REVIEW: &str = "github prs awaiting review";
 
-/// The source that asks GitHub about every login `hub.toml`'s author lists show pull requests by.
+/// The source that asks GitHub about every author `[prs] teammates` and each `include_authors`
+/// name.
 pub const PR_AUTHORS: &str = "github pr authors";
 
 /// Bump when the serialized `StatusReport` format changes incompatibly.
@@ -118,6 +119,10 @@ pub struct StatusReport {
     /// Names of API sources that failed during the refresh (e.g., "github ci failures").
     #[serde(default)]
     pub errors: Vec<String>,
+    /// Authors `hub.toml`'s author lists name that GitHub has no account for. Left out of the
+    /// payload when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown_authors: Vec<domain::AuthorLogin>,
 }
 
 /// One refresh: the report the cache stores, and why each failed source failed.
@@ -153,9 +158,9 @@ pub struct StatusParams {
     pub github_username: String,
     /// GitHub repositories to fetch PRs from.
     pub pr_repos: Vec<domain::GithubPrsRepo>,
-    /// The people `hub.toml`'s author lists show pull requests by, whose logins each refresh asks
+    /// The authors `[prs] teammates` and each `include_authors` name, whom each refresh asks
     /// GitHub about.
-    pub pr_logins_to_check: Vec<domain::GitHubLogin>,
+    pub pr_authors_to_check: Vec<domain::AuthorLogin>,
     /// GitHub repositories to fetch issues from.
     pub issue_repos: Vec<String>,
     /// `(owner/repo, workflow_name)` pairs for CI failure fetching.
@@ -204,6 +209,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
         mut items,
         answered,
         errors,
+        unknown_authors,
     } = gathered;
     dedupe_prs(&mut items);
     items.sort_by_key(|i| (i.urgency(), Reverse(i.age())));
@@ -216,7 +222,11 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
         .map(|failure| failure.source().to_string())
         .collect();
     Refresh {
-        report: StatusReport { items, errors },
+        report: StatusReport {
+            items,
+            errors,
+            unknown_authors,
+        },
         sources: SourceOutcomes::new(answered, failures),
     }
 }
@@ -227,7 +237,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         github_token,
         github_username,
         pr_repos,
-        pr_logins_to_check,
+        pr_authors_to_check,
         issue_repos,
         ci_repos,
         linear_token,
@@ -281,18 +291,16 @@ fn sources(params: StatusParams) -> Vec<Source> {
         Ok(answer(prs.into_iter().map(StatusItem::Pr)))
     }));
 
-    // A search for a login GitHub does not know matches nothing and says nothing, so the logins
-    // the author lists show are asked about on their own, and a misspelled one fails this source
-    // without holding back the searches. When the lists name no person, there is nothing to ask.
-    if !pr_logins_to_check.is_empty() {
+    // A search for an author GitHub does not know matches nothing and says nothing, so the authors
+    // the lists show are asked about on their own, beside the searches. When the lists name
+    // nobody, there is nothing to ask.
+    if !pr_authors_to_check.is_empty() {
         let token = github_token.clone();
         sources.push(Source::new(PR_AUTHORS, async move {
-            let unknown =
-                clients::github::unknown_logins(token.expose_secret(), &pr_logins_to_check).await?;
-            if !unknown.is_empty() {
-                anyhow::bail!("{}", unknown_logins_reason(&unknown));
-            }
-            Ok(SourceAnswer::CheckPassed)
+            let unknown_authors =
+                clients::github::unknown_authors(token.expose_secret(), &pr_authors_to_check)
+                    .await?;
+            Ok(SourceAnswer::Checked { unknown_authors })
         }));
     }
 
@@ -349,15 +357,6 @@ fn answer(items: impl IntoIterator<Item = StatusItem>) -> SourceAnswer {
     SourceAnswer::Own(items.into_iter().collect())
 }
 
-/// Why the author check failed: the logins GitHub knows no user by, and how a bot is written.
-fn unknown_logins_reason(unknown: &[domain::GitHubLogin]) -> String {
-    let names: Vec<String> = unknown.iter().map(ToString::to_string).collect();
-    format!(
-        "hub.toml's author lists name logins GitHub knows no user by: {}. Fix the spelling in [prs] teammates or include_authors; a bot is written with its suffix, as name[bot]",
-        names.join(", ")
-    )
-}
-
 /// Keeps the first occurrence of each pull request. A PR can match several queries
 /// (author and review-requested, say).
 fn dedupe_prs(items: &mut Vec<StatusItem>) {
@@ -389,7 +388,7 @@ mod tests {
             github_token: Secret::new("token".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],
-            pr_logins_to_check: vec![],
+            pr_authors_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
             linear_token: None,
@@ -449,23 +448,12 @@ mod tests {
     #[test]
     fn the_author_check_is_asked_only_when_the_author_lists_name_someone() {
         let names = source_names(StatusParams {
-            pr_logins_to_check: vec![domain::GitHubLogin::parse("alice").unwrap()],
+            pr_authors_to_check: vec![domain::AuthorLogin::parse("alice").unwrap()],
             ..params()
         });
 
         assert!(names.iter().any(|name| name == PR_AUTHORS), "{names:?}");
         assert!(!source_names(params()).iter().any(|name| name == PR_AUTHORS));
-    }
-
-    #[test]
-    fn the_author_checks_reason_names_each_unknown_login() {
-        let reason = unknown_logins_reason(&[
-            domain::GitHubLogin::parse("alcie").unwrap(),
-            domain::GitHubLogin::parse("dependabot").unwrap(),
-        ]);
-
-        assert!(reason.contains("alcie, dependabot"), "{reason}");
-        assert!(reason.contains("name[bot]"), "{reason}");
     }
 
     fn failed(source: &str, error: &str) -> crate::sources::SourceError {
@@ -481,6 +469,7 @@ mod tests {
                 failed("github issues", "401"),
                 failed("linear issues", "timeout"),
             ],
+            unknown_authors: vec![],
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
@@ -504,6 +493,7 @@ mod tests {
             items: vec![],
             answered: vec!["github issues".to_string(), "loki (app · prod)".to_string()],
             errors: vec![failed("linear issues", "timeout")],
+            unknown_authors: vec![],
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
@@ -534,6 +524,7 @@ mod tests {
                 "every source",
                 "sent ghp-token-value lin-token-value loki-token-value to media.internal",
             )],
+            unknown_authors: vec![],
         };
 
         let refresh = refresh_from(gathered, &known_secrets(&params));
@@ -760,6 +751,49 @@ mod tests {
         items
     }
 
+    #[test]
+    fn unknown_authors_reach_the_report_without_counting_as_a_failure() {
+        let alcie = domain::AuthorLogin::parse("alcie").unwrap();
+        let gathered = Gathered {
+            answered: vec!["github issues".to_string()],
+            unknown_authors: vec![alcie.clone()],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+
+        assert_eq!(refresh.report.unknown_authors, vec![alcie]);
+        assert_eq!(refresh.report.errors, Vec::<String>::new());
+        assert!(
+            matches!(
+                crate::freshness::classify(refresh),
+                crate::freshness::RefreshOutcome::Refreshed(_)
+            ),
+            "a refresh whose only problem is an unknown author replaces the cache"
+        );
+    }
+
+    #[test]
+    fn unknown_authors_survive_the_cache() {
+        let report = StatusReport {
+            items: vec![],
+            errors: vec![],
+            unknown_authors: vec![
+                domain::AuthorLogin::parse("alcie").unwrap(),
+                domain::AuthorLogin::parse("dependabott[bot]").unwrap(),
+            ],
+        };
+
+        let payload = serde_json::to_string(&report).unwrap();
+        let read: StatusReport = serde_json::from_str(&payload).unwrap();
+
+        assert_eq!(read.unknown_authors, report.unknown_authors);
+        assert!(
+            payload.contains(r#""unknown_authors":["alcie","dependabott[bot]"]"#),
+            "{payload}"
+        );
+    }
+
     /// The cached payload's format, under the schema version it is stored with. It holds one
     /// signal of each public kind with every field filled, so renaming, adding or removing a
     /// field shows here, and so does renaming any enum variant the payload uses. Renaming a
@@ -771,6 +805,7 @@ mod tests {
         let report = StatusReport {
             items: every_public_signal(),
             errors: vec!["github issues".to_string()],
+            unknown_authors: vec![],
         };
 
         insta::assert_json_snapshot!(serde_json::json!({

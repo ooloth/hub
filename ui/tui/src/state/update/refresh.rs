@@ -37,6 +37,7 @@ pub(super) fn apply_report(
     refreshed_at: chrono::DateTime<Utc>,
 ) {
     app.data.last_updated = Some(refreshed_at);
+    app.data.unknown_authors.clone_from(&report.unknown_authors);
     app.data.refresh_state = if report.errors.is_empty() {
         RefreshState::Idle
     } else {
@@ -49,6 +50,9 @@ pub(super) fn apply_report(
 /// Shows a refresh and caches it, unless it came back with nothing worth caching. Then the
 /// earlier signals and their time stay on screen, and only the failed sources are named.
 pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effect>> {
+    // `classify` drops the report when the refresh keeps the earlier signals, and what the author
+    // check found holds either way.
+    let unknown_authors = fetched.report.unknown_authors.clone();
     match classify(fetched) {
         RefreshOutcome::Refreshed(fresh) => {
             let payload = fresh.payload()?;
@@ -56,6 +60,7 @@ pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effec
             Ok(vec![Effect::WriteCache(payload)])
         }
         RefreshOutcome::NothingRefreshed { sources } => {
+            app.data.unknown_authors = unknown_authors;
             app.data.refresh_state = RefreshState::Partial(
                 sources
                     .failed()
@@ -102,6 +107,7 @@ pub(super) fn apply_database_read(
     // The TUI's own refresh is still running, and says so until it finishes.
     if matches!(app.data.refresh_state, RefreshState::InProgress) {
         app.data.last_updated = Some(cached.refreshed_at);
+        app.data.unknown_authors = report.unknown_authors;
         app.data.raw_items = report.items;
         refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items);
     } else {

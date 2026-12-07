@@ -855,6 +855,46 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::one(&["alcie"], "! hub.toml: unknown author alcie · updated 4m ago")]
+    #[case::several(
+        &["alcie", "dependabott[bot]"],
+        "! hub.toml: unknown authors alcie, dependabott[bot] · updated 4m ago"
+    )]
+    fn an_unknown_author_is_named_as_a_problem_in_hub_toml_before_the_refresh_status(
+        #[case] unknown: &[&str],
+        #[case] expected: &str,
+    ) {
+        let now = reading_at();
+        let app = App {
+            data: DataState {
+                last_updated: Some(now - chrono::Duration::minutes(4)),
+                unknown_authors: unknown
+                    .iter()
+                    .map(|raw| domain::AuthorLogin::parse(raw).unwrap())
+                    .collect(),
+                ..data_with_a_current_daemon()
+            },
+            ..app_with_a_current_daemon()
+        };
+
+        assert_eq!(status_bar::right_text(&app, now), expected);
+    }
+
+    /// A misspelled teammate, as the status bar shows it beside the list.
+    #[test]
+    fn full_screen_unified_list_unknown_author() {
+        let mut app = App {
+            data: DataState {
+                unknown_authors: vec![domain::AuthorLogin::parse("alcie").unwrap()],
+                ..data_with_a_current_daemon()
+            },
+            ..unified_list_app(vec![DisplayItem::Single(pr())])
+        };
+        let buf = draw(&mut app, 120, 15);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
     /// Refreshes stopped long enough ago that the warning crowds the key hints, at the width the
     /// other snapshots use.
     #[test]

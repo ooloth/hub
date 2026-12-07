@@ -16,7 +16,7 @@ use serde::Deserialize;
 /// not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
             latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
-            reviewRequests(first: 20) { nodes { requestedReviewer { __typename
+            reviewRequests(first: 20) { totalCount nodes { requestedReviewer { __typename
                 ... on User { login } ... on Bot { login } ... on Mannequin { login } } } }
             reviewThreads(last: 50) { nodes { isResolved path line diffSide
                 comments(last: 10) { nodes { author { __typename login } createdAt body } }
@@ -31,13 +31,29 @@ pub(super) struct ActivityNodes {
     #[serde(rename = "latestOpinionatedReviews")]
     latest_opinionated_reviews: Connection<VerdictNode>,
     #[serde(rename = "reviewRequests")]
-    review_requests: Connection<RequestNode>,
+    review_requests: RequestConnection,
     #[serde(rename = "reviewThreads")]
     pub(super) review_threads: Connection<ThreadNode>,
     #[serde(rename = "recentReviews")]
     recent_reviews: Connection<ReviewNode>,
     #[serde(rename = "recentComments")]
     recent_comments: Connection<TopLevelCommentNode>,
+}
+
+impl ActivityNodes {
+    /// Whether GitHub holds more review requests than were read, so a request to me by name may
+    /// be among the ones left out.
+    pub(super) const fn requests_cut_short(&self) -> bool {
+        self.review_requests.total_count > self.review_requests.nodes.len()
+    }
+}
+
+/// The review requests read, and how many GitHub holds, which can be more than were read.
+#[derive(Deserialize)]
+struct RequestConnection {
+    #[serde(rename = "totalCount")]
+    total_count: usize,
+    nodes: Vec<RequestNode>,
 }
 
 #[derive(Deserialize)]
@@ -274,7 +290,7 @@ mod tests {
     fn nodes(json: serde_json::Value) -> ActivityNodes {
         let mut full = serde_json::json!({
             "latestOpinionatedReviews": { "nodes": [] },
-            "reviewRequests": { "nodes": [] },
+            "reviewRequests": { "totalCount": 0, "nodes": [] },
             "reviewThreads": { "nodes": [] },
             "recentReviews": { "nodes": [] },
             "recentComments": { "nodes": [] }
@@ -433,7 +449,7 @@ mod tests {
     #[test]
     fn requests_are_read_as_people_bots_or_teams() {
         let activity = read(serde_json::json!({
-            "reviewRequests": { "nodes": [
+            "reviewRequests": { "totalCount": 5, "nodes": [
                 { "requestedReviewer": { "__typename": "User", "login": "ada" } },
                 { "requestedReviewer": { "__typename": "Bot", "login": "Copilot" } },
                 { "requestedReviewer": { "__typename": "Team" } },
