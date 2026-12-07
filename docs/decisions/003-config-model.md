@@ -24,8 +24,7 @@ device receives, and `[prs]` for the pull request author lists every
 
 Each `[[project]]` has a `repo` (`owner/name`), optional `name` and
 `short_name` labels, and workflows. Workflows are always objects — there is
-no string shorthand. `repo` is the only required field; all other fields are
-workflow-defined.
+no string shorthand. `repo` is the only required field.
 
 Projects that have no deployment concept (config repos, static sites, tools)
 list workflows directly under `[[project.workflow]]`:
@@ -41,7 +40,7 @@ name = "github-prs"
 
 Projects that deploy to one or more environments use `[[project.environment]]`.
 Each environment carries the platform context its workflows need (`gcp_project`,
-`service`, etc.) and lists its own workflows under `[[project.environment.workflow]]`:
+`loki_endpoint`, etc.) and lists its own workflows under `[[project.environment.workflow]]`:
 
 ```toml
 [[project]]
@@ -54,22 +53,20 @@ name = "github-prs"
 [[project.environment]]
 env = "prod"
 gcp_project = "company-prod"
-service = "my-app"
 
 [[project.environment.workflow]]
-name = "errors-gcp"
-
-[[project.environment.workflow]]
-name = "user-activity-gcp"
-exclude_users = ["bot@company.com"]
+name = "gcp-logs"
+title = "errors"
+query = 'severity>=ERROR AND resource.labels.service_name="my-app"'
 
 [[project.environment]]
 env = "dev"
 gcp_project = "company-dev"
-service = "my-app"
 
 [[project.environment.workflow]]
-name = "errors-gcp"
+name = "gcp-logs"
+title = "errors"
+query = 'severity>=ERROR AND resource.labels.service_name="my-app"'
 ```
 
 A project may have both `[[project.workflow]]` entries (codebase-level, e.g.
@@ -133,10 +130,11 @@ machine. When hub-private is in use, per-device configs live in
 `[prs]` holds two author lists the `github-prs` workflows share. `teammates`
 are the authors a project shows when its `github-prs` workflow sets
 `teammates_only`; everywhere else every author shows. `exclude_authors` are
-hidden in every project, except in a pull request that asks for my review by
-name. A project's own `include_authors` adds names and its
-`exclude_authors` removes them, and for that project they win over `[prs]`: its
-include shows an author `[prs]` excludes, and its exclude hides a teammate.
+hidden in every project whose own `include_authors` does not name them, except
+in a pull request that asks for my review by name. A project's own
+`include_authors` adds names and its `exclude_authors` removes them, and for
+that project they win over `[prs]`: its include shows an author `[prs]`
+excludes, and its exclude hides a teammate.
 
 ```toml
 [prs]
