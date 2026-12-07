@@ -2,6 +2,7 @@
 number: 034
 status: accepted
 date: 2026-11-18
+amended: 2026-12-06
 ---
 
 # 034 — Investigations start through the launcher hub.toml names
@@ -50,8 +51,8 @@ A launcher that drops or overrides hub's arguments can undo auto mode, the untru
 guidance or `--strict-mcp-config`
 ([the MCP invariant](../invariants/an-investigation-never-loads-mcp-servers-from-the-repository-it-investigates.md)),
 and so can one that adds its own `--permission-mode`, `--append-system-prompt` or `--mcp-config`.
-`cc.bash` keeps a caller's `--permission-mode`, sends its own hints with
-`--append-system-prompt-file` and adds no MCP config for that reason. hub checks none of this: it
+`cc.bash` keeps a caller's `--permission-mode` and adds no system prompt and no MCP config for that
+reason. hub checks none of this: it
 trusts the launcher its own `hub.toml` names. `cc.bash` also runs the work logins before `claude`
 starts, so on the work laptop a tab hub opened in the background
 ([032](032-hubs-rex-tabs-open-in-their-repositorys-session.md), kept by
@@ -73,3 +74,12 @@ and removes the setting before going back to an older build.
 - [x] `hub.example.toml` — documents `launcher` under `[investigation]`.
 - [x] [023](023-investigation-prompts-fence-foreign-text.md) — its line saying investigations run
   `claude --permission-mode auto` now names the launcher too.
+
+## Addendum (2026-12-06) — related-repo hints
+
+`cc.bash` no longer sends related-repo hints, and
+[ooloth/dotfiles#300](https://github.com/ooloth/dotfiles/issues/300) is closed as not planned. Each
+work repo names its related repos in its own `CLAUDE.md` or `AGENTS.md`, which an investigation's
+worktree holds like any other checkout, so hub's sessions get that information with nothing from
+the launcher. The Vertex AI project and the work logins are still why investigations start through
+`cc.bash` on the work laptop.
