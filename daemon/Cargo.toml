@@ -25,7 +25,7 @@
 
 [dev-dependencies]
   proptest = "1"
-  rstest = "0.25"
+  rstest = "0.29"
   secrecy = "0.8"
   store = { path = "../store", features = ["test-support"] }
   tempfile = "3"
