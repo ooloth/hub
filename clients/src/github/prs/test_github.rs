@@ -2,6 +2,9 @@
 //! search for the IDs of every match, page by page, the read of those IDs' fields, and the
 //! changed-files request for each pull request.
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Value};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -27,7 +30,7 @@ pub(super) fn node_json(author: &str, repo: &str, assignees: &[&str], draft: boo
         "files": { "totalCount": 0, "nodes": [] },
         "comments": { "nodes": [] },
         "latestOpinionatedReviews": { "nodes": [] },
-        "reviewRequests": { "nodes": [] },
+        "reviewRequests": { "totalCount": 0, "nodes": [] },
         "reviewThreads": { "nodes": [] },
         "recentReviews": { "nodes": [] },
         "recentComments": { "nodes": [] }
@@ -65,6 +68,49 @@ pub(super) struct FakeGitHub {
     pub(super) files_status: u16,
     /// The body of every changed-files request answered with 200.
     pub(super) files_answer: Value,
+    /// Each search finds only the matches in the repos its `repo:` qualifiers name, rather than
+    /// every match.
+    pub(super) by_repo: bool,
+    /// How long every answer takes, and when each request arrived, so a test can count the
+    /// requests open at once: each is open for `delay` from its arrival.
+    pub(super) timing: Option<Timing>,
+}
+
+/// The delay every answer takes, and the arrival of every request, in order.
+#[derive(Clone)]
+pub(super) struct Timing {
+    pub(super) delay: Duration,
+    pub(super) arrivals: Arc<Mutex<Vec<Instant>>>,
+}
+
+impl Timing {
+    /// A delay of `delay` on every answer, with no arrival yet.
+    pub(super) fn of(delay: Duration) -> Self {
+        Self {
+            delay,
+            arrivals: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn arrived(&self) {
+        self.arrivals.lock().unwrap().push(Instant::now());
+    }
+
+    /// The most requests open at once: for each arrival, how many arrived within one delay of it,
+    /// itself included.
+    pub(super) fn most_open_at_once(&self) -> usize {
+        let arrivals = self.arrivals.lock().unwrap();
+        arrivals
+            .iter()
+            .map(|at| {
+                arrivals
+                    .iter()
+                    .filter(|other| **other <= *at && at.duration_since(**other) < self.delay)
+                    .count()
+            })
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 /// How the stand-in answers a read of fields.
@@ -90,24 +136,44 @@ pub(super) fn finding(matches: Vec<Value>) -> FakeGitHub {
         fields_answer: FieldsAnswer::Whole,
         files_status: 200,
         files_answer: json!([]),
+        by_repo: false,
+        timing: None,
     }
 }
 
 impl FakeGitHub {
-    fn id_page(&self, first: usize, after: Option<&str>) -> Value {
+    /// The matches the search `query` finds.
+    fn found_by(&self, query: &str) -> Vec<&Value> {
+        self.matches
+            .iter()
+            .filter(|node| {
+                !self.by_repo
+                    || query.split(' ').any(|qualifier| {
+                        qualifier
+                            == format!(
+                                "repo:{}",
+                                node["repository"]["nameWithOwner"].as_str().unwrap()
+                            )
+                    })
+            })
+            .collect()
+    }
+
+    fn id_page(&self, query: &str, first: usize, after: Option<&str>) -> Value {
+        let found = self.found_by(query);
         let start: usize = match after {
             Some(cursor) => cursor.parse().unwrap(),
             None => 0,
         };
-        let end = (start + first).min(self.matches.len());
-        let ids: Vec<Value> = self.matches[start..end]
+        let end = (start + first).min(found.len());
+        let ids: Vec<Value> = found[start..end]
             .iter()
             .map(|node| json!({ "id": node["id"] }))
             .collect();
         json!({ "data": { "search": {
-            "issueCount": self.matches.len(),
+            "issueCount": found.len(),
             "pageInfo": {
-                "hasNextPage": self.endless || end < self.matches.len(),
+                "hasNextPage": self.endless || end < found.len(),
                 "endCursor": end.to_string()
             },
             "nodes": ids
@@ -159,8 +225,8 @@ impl FakeGitHub {
     }
 }
 
-impl Respond for FakeGitHub {
-    fn respond(&self, request: &Request) -> ResponseTemplate {
+impl FakeGitHub {
+    fn answer(&self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
         if reads_fields(&body) {
             return self.fields(&requested_ids(&body));
@@ -168,10 +234,40 @@ impl Respond for FakeGitHub {
         match &self.search_answer {
             Some(answer) => ResponseTemplate::new(200).set_body_json(answer),
             None => ResponseTemplate::new(200).set_body_json(self.id_page(
+                body["variables"]["q"].as_str().unwrap(),
                 usize::try_from(body["variables"]["first"].as_u64().unwrap()).unwrap(),
                 body["variables"]["after"].as_str(),
             )),
         }
+    }
+}
+
+impl Respond for FakeGitHub {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        timed(self.timing.as_ref(), self.answer(request))
+    }
+}
+
+/// `answer`, delayed and its request's arrival recorded when `timing` says so.
+fn timed(timing: Option<&Timing>, answer: ResponseTemplate) -> ResponseTemplate {
+    match timing {
+        Some(timing) => {
+            timing.arrived();
+            answer.set_delay(timing.delay)
+        }
+        None => answer,
+    }
+}
+
+/// The changed-files answer, timed as the rest of the stand-in is.
+struct FilesAnswer {
+    answer: ResponseTemplate,
+    timing: Option<Timing>,
+}
+
+impl Respond for FilesAnswer {
+    fn respond(&self, _request: &Request) -> ResponseTemplate {
+        timed(self.timing.as_ref(), self.answer.clone())
     }
 }
 
@@ -188,9 +284,12 @@ pub(super) fn requested_ids(body: &Value) -> Vec<String> {
 /// A server answering as `fake` does.
 pub(super) async fn serve(fake: FakeGitHub) -> MockServer {
     let server = MockServer::start().await;
-    let files = match fake.files_status {
-        200 => ResponseTemplate::new(200).set_body_json(fake.files_answer.clone()),
-        status => ResponseTemplate::new(status),
+    let files = FilesAnswer {
+        answer: match fake.files_status {
+            200 => ResponseTemplate::new(200).set_body_json(fake.files_answer.clone()),
+            status => ResponseTemplate::new(status),
+        },
+        timing: fake.timing.clone(),
     };
     Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/graphql"))

@@ -4,6 +4,9 @@
 /// Raw TOML types that mirror the structure of `hub.toml`.
 pub mod toml;
 
+/// The workflows a project entry in `hub.toml` names, and the keys each one reads.
+pub mod workflow_config;
+
 /// The `[investigation]` section: what every investigation on this device receives.
 pub mod investigation;
 
@@ -28,10 +31,14 @@ pub mod project;
 /// Resolved, credential-injected configuration used at runtime.
 pub mod resolved;
 
+/// Whose pull requests each repository shows, settled from `hub.toml`'s author lists.
+pub mod pr_authors;
+
 /// Reads `HUB_PROFILE` from the environment.
 pub mod profile;
 
 pub use config_file::ConfigFile;
 pub use op_responsibility::OpResponsibility;
+pub use pr_authors::PrAuthors;
 pub use project::{Project, Projects};
 pub use resolved::{Config, Resolved};

@@ -1,4 +1,4 @@
-//! The GitHub login of whoever wrote a pull request or issue, as a tab label shows it.
+//! A GitHub login: the shape of the name GitHub gives an account.
 
 /// A GitHub login: letters, digits, `-` and `_`, at most [`Self::MAX_LEN`] characters, never
 /// starting with `-`.

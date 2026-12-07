@@ -53,6 +53,15 @@ name = "github-prs"
 name = "github-issues"
 ```
 
+In a repository every team uses, `github-prs` can show only some authors. Set
+`teammates_only = true` to show only the `[prs] teammates`, then add names with
+`include_authors` and remove them with `exclude_authors`. These lists never hide
+your own pull requests or those that ask for your review by name, and one that
+asks a team you belong to shows unless its author is excluded. A bot is written
+with its suffix, as `dependabot[bot]`. Each refresh asks GitHub about every
+author named in `teammates` or an `include_authors`, and the TUI's status bar
+names any GitHub has no account for, as `! hub.toml: unknown author alcie`.
+
 ## 3. Add environments (if the project is deployed)
 
 If the project runs in one or more environments, add `[[project.environment]]`

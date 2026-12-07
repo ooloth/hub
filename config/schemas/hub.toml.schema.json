@@ -36,6 +36,23 @@
       "description": "Codebases to observe on this device.",
       "items": { "$ref": "#/definitions/project" }
     },
+    "prs": {
+      "type": "object",
+      "description": "Author lists the github-prs workflows share. teammates decide what shows only in a teammates_only project; exclude_authors applies in every project that does not include the author.",
+      "additionalProperties": false,
+      "properties": {
+        "teammates": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/author_login" },
+          "description": "Authors whose pull requests a teammates_only repository shows. A bot is written with its suffix, as 'dependabot[bot]'. Each refresh asks GitHub about every author named here or in an include_authors, and the status bar names any GitHub has no account for."
+        },
+        "exclude_authors": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/author_login" },
+          "description": "Authors whose pull requests are hidden in every repository whose own include_authors does not name them, unless they ask for your review by name. A bot is written with its suffix, as 'renovate[bot]'."
+        }
+      }
+    },
     "monitor": {
       "$ref": "#/definitions/monitor"
     },
@@ -192,6 +209,11 @@
         "name": { "const": "github-issues" }
       }
     },
+    "author_login": {
+      "type": "string",
+      "description": "A GitHub login, or a bot's login with its [bot] suffix.",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,38}(\\[bot\\])?$"
+    },
     "workflow_github_prs": {
       "type": "object",
       "description": "Surfaces my open pull requests, my drafts, pull requests awaiting my review, and other people's open pull requests. Reads repo from parent project. Uses [credentials] github_token.",
@@ -199,10 +221,20 @@
       "additionalProperties": false,
       "properties": {
         "name": { "const": "github-prs" },
+        "teammates_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show only pull requests by [prs] teammates, rather than everyone's, before include_authors and exclude_authors add and remove names. These lists never hide your own pull requests or those that ask for your review by name, and a pull request that asks a team you belong to shows unless its author is excluded."
+        },
+        "include_authors": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/author_login" },
+          "description": "Authors whose pull requests show in this repository, even when [prs] exclude_authors names them. In a teammates_only repository, these show beside the teammates. A bot is written with its suffix, as 'dependabot[bot]'. Each refresh asks GitHub about every author named here."
+        },
         "exclude_authors": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "GitHub usernames to exclude — e.g. 'dependabot'."
+          "items": { "$ref": "#/definitions/author_login" },
+          "description": "Authors whose pull requests are hidden in this repository, teammates included, unless they ask for your review by name. A bot is written with its suffix, as 'dependabot[bot]'."
         }
       }
     },

@@ -23,6 +23,8 @@ HubToml {
             ),
             workflow: [
                 GithubPrs {
+                    teammates_only: false,
+                    include_authors: [],
                     exclude_authors: [
                         "dependabot",
                     ],
@@ -99,5 +101,9 @@ HubToml {
         launcher: Some(
             "/opt/tools/cc.bash",
         ),
+    },
+    prs: PrsToml {
+        teammates: [],
+        exclude_authors: [],
     },
 }

@@ -92,6 +92,8 @@ Decision logic is extracted into pure helper functions that unit tests call dire
   number out of every row in the filtered list, at the top right of the list's border
 - `position_title_fits(left, right, block_width)` (`render/unified.rs`): whether that
   position fits beside the filter title; when it does not, it is left out
+- `right_text(app, now)` (`render/status_bar.rs`): the whole right of the status bar, ending in
+  `! hub.toml: unknown author …` when the author lists name one GitHub has no account for
 - `right_status_text(profile, state, last_updated, now)` (`render/status_bar.rs`): the
   profile and the refresh state on the right of the status bar
 - `daemon_warning(daemon, database_error, now)` (`render/status_bar.rs`): the warning that
@@ -151,6 +153,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_help_popup` | keybind popup overlaid on list |
 | `full_screen_unified_list_dev_profile` | `dev` profile label at the right of the status bar |
 | `full_screen_unified_list_refreshes_overdue` | the daemon warning crowding the key hints at 80 columns |
+| `full_screen_unified_list_unknown_author` | a misspelled author named as a problem in `hub.toml` at the right of the status bar |
 | `full_screen_unified_list_turn_reasons_{80,200}` | a turn's reason after `PR`, in one column, never truncated |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |

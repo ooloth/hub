@@ -855,6 +855,75 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::one(&["alcie"], "updated 4m ago · ! hub.toml: unknown author alcie")]
+    #[case::two(
+        &["alcie", "dependabott[bot]"],
+        "updated 4m ago · ! hub.toml: unknown authors alcie +1 more"
+    )]
+    #[case::three(
+        &["alcie", "bobb", "dependabott[bot]"],
+        "updated 4m ago · ! hub.toml: unknown authors alcie +2 more"
+    )]
+    fn an_unknown_author_is_named_as_a_problem_in_hub_toml_after_the_refresh_status(
+        #[case] unknown: &[&str],
+        #[case] expected: &str,
+    ) {
+        let now = reading_at();
+        let app = App {
+            data: DataState {
+                last_updated: Some(now - chrono::Duration::minutes(4)),
+                unknown_authors: unknown
+                    .iter()
+                    .map(|raw| domain::AuthorLogin::parse(raw).unwrap())
+                    .collect(),
+                ..data_with_a_current_daemon()
+            },
+            ..app_with_a_current_daemon()
+        };
+
+        assert_eq!(status_bar::right_text(&app, now), expected);
+    }
+
+    /// A stopped daemon leaves every signal going stale, so its warning comes before a misspelled
+    /// author's, and is the last to be cut off on a narrow terminal.
+    #[test]
+    fn the_daemon_warning_comes_before_an_unknown_author() {
+        let now = reading_at();
+        let app = App {
+            data: DataState {
+                last_updated: Some(now - chrono::Duration::minutes(4)),
+                daemon: daemon_record(
+                    47,
+                    every_fifteen_minutes(),
+                    LastActivity::Pass(PassStatus::Ok),
+                ),
+                unknown_authors: vec![domain::AuthorLogin::parse("alcie").unwrap()],
+                ..data_with_a_current_daemon()
+            },
+            ..app_with_a_current_daemon()
+        };
+
+        assert_eq!(
+            status_bar::right_text(&app, now),
+            "updated 4m ago · ! no refresh in 47m, notifications paused · ! hub.toml: unknown author alcie"
+        );
+    }
+
+    /// A misspelled teammate, as the status bar shows it beside the list.
+    #[test]
+    fn full_screen_unified_list_unknown_author() {
+        let mut app = App {
+            data: DataState {
+                unknown_authors: vec![domain::AuthorLogin::parse("alcie").unwrap()],
+                ..data_with_a_current_daemon()
+            },
+            ..unified_list_app(vec![DisplayItem::Single(pr())])
+        };
+        let buf = draw(&mut app, 120, 15);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
     /// Refreshes stopped long enough ago that the warning crowds the key hints, at the width the
     /// other snapshots use.
     #[test]

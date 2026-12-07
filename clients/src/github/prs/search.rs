@@ -22,9 +22,9 @@ const MAX_ID_PAGES: usize = 10;
 /// with every field (read 2026-11-30, issue #437), inside GitHub's limit of 10 s
 /// (<https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api>).
 const FIELDS_GROUP: usize = 10;
-/// Requests to GitHub one search, or one search's patch reads, holds open at once. Each pull
-/// request search has its own six, and the searches run alongside each other and the refresh's
-/// other sources. Six at once answered without refusal against the real data (read 2026-11-30,
+/// Requests to GitHub one source's pull request searches, or their patch reads, hold open at
+/// once, however many searches the source runs. Each source has its own six, and the sources run
+/// alongside each other. Six at once answered without refusal against the real data (read 2026-11-30,
 /// issue #437).
 pub(super) const MAX_IN_FLIGHT: usize = 6;
 
@@ -102,19 +102,40 @@ pub(super) fn every_match(pages: Vec<IdPage>) -> Result<MatchedPrs> {
     Ok(MatchedPrs(ids))
 }
 
-/// Every pull request GitHub's search for `search` finds, each as `fields_query` reads it, in the
-/// order the search found them. `fields_query` takes the pull requests' IDs as `$ids` and reads
-/// them through `nodes(ids:)`. `base` is GitHub's API root.
+/// Every pull request GitHub's searches for `searches` find, each as `fields_query` reads it, in
+/// the order the searches found them. The searches cover different repositories, so no pull
+/// request is found twice. `fields_query` takes the pull requests' IDs as `$ids` and reads them
+/// through `nodes(ids:)`. `base` is GitHub's API root.
+///
+/// The searches' ID pages, then the reads of every search's fields together, each hold at most
+/// [`MAX_IN_FLIGHT`] requests open, so more searches do not open more requests at once.
 pub(super) async fn matching_prs<T: DeserializeOwned + Send>(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    search: &str,
+    searches: &[String],
     fields_query: &str,
 ) -> Result<Vec<T>> {
-    let pages = read_id_pages(client, base, token, search).await?;
-    let matched = every_match(pages)?;
-    read_pull_requests(client, base, token, fields_query, &matched).await
+    // Each search owns its query, as in `read_pull_requests`: a future that borrowed one would not
+    // be `Send` across every lifetime the stream's closure is called with.
+    let found: Vec<MatchedPrs> = futures::stream::iter(searches.to_vec())
+        .map(|search| async move {
+            read_id_pages(client, base, token, &search)
+                .await
+                .and_then(every_match)
+                .with_context(|| format!("searching {search}"))
+        })
+        .buffered(MAX_IN_FLIGHT)
+        .try_collect()
+        .await?;
+    let ids: Vec<PrNodeId> = found.into_iter().flat_map(|matched| matched.0).collect();
+    let distinct: HashSet<&PrNodeId> = ids.iter().collect();
+    assert_eq!(
+        distinct.len(),
+        ids.len(),
+        "searches over different repositories find different pull requests"
+    );
+    read_pull_requests(client, base, token, fields_query, &MatchedPrs(ids)).await
 }
 
 async fn read_id_pages(

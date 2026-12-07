@@ -13,6 +13,14 @@ use crate::status::StatusItem;
 pub(crate) enum SourceAnswer {
     /// The source answered for itself, with the signals it found.
     Own(Vec<StatusItem>),
+    /// The source is a check on `hub.toml`'s author lists, not a source of signals, and GitHub
+    /// answered it. It counts as neither answered nor failed, whatever it found: a refresh where
+    /// every source of signals failed has still had no source answer, and a misspelled author is
+    /// a problem in `hub.toml`, not a source GitHub failed to answer for.
+    Checked {
+        /// The authors GitHub has no account for, empty when it knows every one.
+        unknown_authors: Vec<domain::AuthorLogin>,
+    },
     /// The source runs several sources inside it, each of which answered or failed on its own.
     /// The private workflows name only the sources inside them.
     // Only the private workflows answer this way, so a build without them never constructs it.
@@ -90,6 +98,8 @@ pub(crate) struct Gathered {
     pub(crate) answered: Vec<String>,
     /// Sources that failed or ran out of time, with what they failed with, in source order.
     pub(crate) errors: Vec<SourceError>,
+    /// Authors `hub.toml` names that GitHub has no account for.
+    pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
 }
 
 /// Asks every source at once and waits at most `limit` for each.
@@ -110,6 +120,9 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
             Ok(Ok(SourceAnswer::Own(items))) => {
                 gathered.items.extend(items);
                 gathered.answered.push(name);
+            }
+            Ok(Ok(SourceAnswer::Checked { unknown_authors })) => {
+                gathered.unknown_authors.extend(unknown_authors);
             }
             Ok(Ok(SourceAnswer::Several {
                 items,
@@ -259,6 +272,26 @@ mod tests {
         let gathered = gather(sources, LIMIT).await;
 
         assert_eq!(gathered.answered, vec!["quick", "empty"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_that_answers_leaves_an_outage_of_every_source_with_none_answered() {
+        let alcie = domain::AuthorLogin::parse("alcie").unwrap();
+        let unknown = vec![alcie.clone()];
+        let sources = vec![
+            Source::new("broken", async { Err(anyhow::anyhow!("down")) }),
+            Source::new("check", async move {
+                Ok(SourceAnswer::Checked {
+                    unknown_authors: unknown,
+                })
+            }),
+        ];
+
+        let gathered = gather(sources, LIMIT).await;
+
+        assert_eq!(gathered.answered, Vec::<String>::new());
+        assert_eq!(failures(&gathered), vec!["broken: down"]);
+        assert_eq!(gathered.unknown_authors, vec![alcie]);
     }
 
     #[tokio::test(start_paused = true)]

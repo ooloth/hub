@@ -12,9 +12,11 @@ poor fit for structured lists of projects and their properties.
 
 One gitignored config file with a committed example:
 
-**`hub.toml`** — structure and credentials. Has three top-level concepts:
-`[credentials]` for secrets, `[[project]]` for codebases, and `[monitor]`
-for non-project observations. Credential values are either plain strings or
+**`hub.toml`** — structure and credentials. Its top-level concepts are
+`[credentials]` for secrets, `[[project]]` for codebases, `[monitor]` for
+non-project observations, `[investigation]` for what every investigation on a
+device receives, and `[prs]` for the pull request author lists every
+`github-prs` workflow shares. Credential values are either plain strings or
 1Password references (`op://Vault/Item/field`), resolved at startup via
 `op read`. No separate `.env` file or `op run` wrapper is needed.
 
@@ -22,8 +24,7 @@ for non-project observations. Credential values are either plain strings or
 
 Each `[[project]]` has a `repo` (`owner/name`), optional `name` and
 `short_name` labels, and workflows. Workflows are always objects — there is
-no string shorthand. `repo` is the only required field; all other fields are
-workflow-defined.
+no string shorthand. `repo` is the only required field.
 
 Projects that have no deployment concept (config repos, static sites, tools)
 list workflows directly under `[[project.workflow]]`:
@@ -39,7 +40,7 @@ name = "github-prs"
 
 Projects that deploy to one or more environments use `[[project.environment]]`.
 Each environment carries the platform context its workflows need (`gcp_project`,
-`service`, etc.) and lists its own workflows under `[[project.environment.workflow]]`:
+`loki_endpoint`, etc.) and lists its own workflows under `[[project.environment.workflow]]`:
 
 ```toml
 [[project]]
@@ -52,22 +53,20 @@ name = "github-prs"
 [[project.environment]]
 env = "prod"
 gcp_project = "company-prod"
-service = "my-app"
 
 [[project.environment.workflow]]
-name = "errors-gcp"
-
-[[project.environment.workflow]]
-name = "user-activity-gcp"
-exclude_users = ["bot@company.com"]
+name = "gcp-logs"
+title = "errors"
+query = 'severity>=ERROR AND resource.labels.service_name="my-app"'
 
 [[project.environment]]
 env = "dev"
 gcp_project = "company-dev"
-service = "my-app"
 
 [[project.environment.workflow]]
-name = "errors-gcp"
+name = "gcp-logs"
+title = "errors"
+query = 'severity>=ERROR AND resource.labels.service_name="my-app"'
 ```
 
 A project may have both `[[project.workflow]]` entries (codebase-level, e.g.
@@ -86,9 +85,8 @@ name = "home-server-health"
 
 ### Workflow config
 
-Workflow objects have `name` as the only required field. Everything beyond
-that is defined by the individual workflow implementation. The config parser
-passes the full object to the workflow; the workflow reads what it needs.
+Each workflow's fields are typed in its `WorkflowConfig` variant in
+`config/src/workflow_config.rs`, read when `hub.toml` is read.
 Per-workflow object shapes live as `workflow_<name>` definitions in
 `config/schemas/hub.toml.schema.json` and document what each workflow accepts.
 
@@ -120,6 +118,37 @@ machine. When hub-private is in use, per-device configs live in
 - `hub.example.toml` is committed to the repo and kept up to date as
   credentials and workflows are added.
 - Missing required credentials (`github_token`, `github_username`) produce
-  a clear startup error. Optional credentials produce no items when absent.
-- Per-workflow config (e.g. polling cadence) fits naturally as additional
-  fields on the workflow object; no schema changes required.
+  a clear startup error. A source with nothing configured is not asked;
+  [the invariant](../invariants/an-unconfigured-source-is-never-asked.md) says
+  how each one tells.
+- Per-workflow config (e.g. polling cadence) fits as additional fields on the
+  workflow object, added to its `WorkflowConfig` variant and its
+  `workflow_<name>` schema definition.
+
+## Addendum (2026-12-06) — Pull request authors
+
+`[prs]` holds two author lists the `github-prs` workflows share. `teammates`
+are the authors a project shows when its `github-prs` workflow sets
+`teammates_only`; everywhere else every author shows. `exclude_authors` are
+hidden in every project whose own `include_authors` does not name them, except
+in a pull request that asks for my review by name. A project's own
+`include_authors` adds names and its `exclude_authors` removes them, and for
+that project they win over `[prs]`: its include shows an author `[prs]`
+excludes, and its exclude hides a teammate.
+
+```toml
+[prs]
+teammates = ["alice", "bob"]
+
+[[project.workflow]]
+name = "github-prs"
+teammates_only = true
+include_authors = ["dana"]
+exclude_authors = ["bob"]
+```
+
+The author lists never hide my own pull requests or those that ask for my
+review by name, and a pull request that asks a team I belong to shows unless
+its author is excluded. `teammates` and the shared exclusions sit at the top
+level because a teammate is the same person in every repository, so each is
+written once. Only what differs between repositories sits on a project.

@@ -180,8 +180,8 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
 ///
 /// The default profile is left unnamed: it is what every installed run uses, so
 /// naming it would grow this block on every run without telling anyone
-/// anything. `mod.rs` sizes the right-hand area from `right_text`, which starts
-/// with this string, and gives the
+/// anything. `mod.rs` sizes the right-hand area from `right_text`, which holds
+/// this string, and gives the
 /// left side `Constraint::Min(0)`, so every character here costs a character of
 /// keybinding hints on a narrow terminal.
 pub(crate) fn right_status_text(
@@ -232,8 +232,11 @@ fn refresh_status_text(
     }
 }
 
-/// The whole right-hand status text: the profile and the refresh, then a warning when the
-/// daemon's refreshes have stopped reaching the signals or the notifications.
+/// The whole right-hand status text: the profile and the refresh, a warning when the daemon's
+/// refreshes have stopped reaching the signals or the notifications, then any author `hub.toml`
+/// names that GitHub has no account for. A narrow terminal cuts the text off at its end, and a
+/// stopped daemon leaves every signal going stale where a misspelled author hides only that
+/// author's pull requests, so the daemon's warning comes first.
 pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     let status = right_status_text(
         app.profile,
@@ -242,10 +245,30 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
         now,
     );
     let warning = daemon_warning(&app.data.daemon, app.data.database_error.as_deref(), now);
-    match (status.is_empty(), warning) {
-        (_, None) => status,
-        (true, Some(warning)) => warning,
-        (false, Some(warning)) => format!("{status} · {warning}"),
+    [
+        Some(status),
+        warning,
+        unknown_authors_warning(&app.data.unknown_authors),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<String>>()
+    .join(" · ")
+}
+
+/// What the status bar says about authors `hub.toml` names that GitHub has no account for, or
+/// nothing when there are none. It names `hub.toml`, not a source, because the fix is a spelling
+/// there, not anything GitHub has to do. It names the first author and counts the rest, so the
+/// warning stays short however many there are. The daemon's log names every one.
+fn unknown_authors_warning(unknown: &[domain::AuthorLogin]) -> Option<String> {
+    match unknown {
+        [] => None,
+        [one] => Some(format!("! hub.toml: unknown author {one}")),
+        [first, rest @ ..] => Some(format!(
+            "! hub.toml: unknown authors {first} +{} more",
+            rest.len()
+        )),
     }
 }
 

@@ -33,4 +33,5 @@ let prs: Vec<PullRequest> = reqwest::Client::new()
 
 GitHub refuses a request with no `User-Agent`. A request without its own timeout can only fail when
 the whole source reaches its one-minute limit (`SOURCE_TIMEOUT` in `workflows/src/status.rs`). The
-pull request client sets its own (`REQUEST_TIMEOUT` in `clients/src/github/prs/fetch.rs`).
+pull request client and the user lookup set their own (`REQUEST_TIMEOUT` in
+`clients/src/github/prs/fetch.rs` and `clients/src/github/users.rs`).

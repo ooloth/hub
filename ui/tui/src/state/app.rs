@@ -23,6 +23,10 @@ pub(crate) struct DataState {
     pub(crate) daemon: domain::daemon_health::DaemonRecord,
     /// Why the last read of the database failed, until a read succeeds.
     pub(crate) database_error: Option<String>,
+    /// Authors `hub.toml`'s author lists name that GitHub has no account for, as of the last
+    /// refresh shown. A refresh whose author check got no answer from GitHub names none here, and
+    /// the check's failure shows among the failed sources instead.
+    pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
 }
 
 #[derive(Debug, Default)]

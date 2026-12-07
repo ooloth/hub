@@ -120,17 +120,23 @@ async fn main() -> Result<()> {
     store::status_cache::ensure_table(&conn)?;
 
     let snapshot = store::snapshot::read(&conn).context("failed to read the hub database")?;
-    let (initial_items, initial_updated, start_refresh) = match snapshot.cached {
-        Some(cached)
-            if cached.schema_version == SCHEMA_VERSION
-                && (Utc::now() - cached.refreshed_at) < refresh_interval_chrono() =>
-        {
-            let report: StatusReport = serde_json::from_str(&cached.payload)
-                .context("failed to deserialize cached status")?;
-            (report.items, Some(cached.refreshed_at), false)
-        }
-        _ => (vec![], None, true),
-    };
+    let (initial_items, initial_unknown_authors, initial_updated, start_refresh) =
+        match snapshot.cached {
+            Some(cached)
+                if cached.schema_version == SCHEMA_VERSION
+                    && (Utc::now() - cached.refreshed_at) < refresh_interval_chrono() =>
+            {
+                let report: StatusReport = serde_json::from_str(&cached.payload)
+                    .context("failed to deserialize cached status")?;
+                (
+                    report.items,
+                    report.unknown_authors,
+                    Some(cached.refreshed_at),
+                    false,
+                )
+            }
+            _ => (vec![], vec![], None, true),
+        };
 
     let initial_filter = Filter::default();
     let initial_display = build_unified(initial_items.clone(), &initial_filter);
@@ -147,6 +153,7 @@ async fn main() -> Result<()> {
             last_updated: initial_updated,
             daemon: snapshot.daemon,
             database_error: None,
+            unknown_authors: initial_unknown_authors,
         },
         ui: UiState {
             screen: Screen::UnifiedList {
@@ -185,6 +192,7 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
         github_token: config.github_token.clone(),
         github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),
+        pr_authors_to_check: config.pr_authors_to_check(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
         linear_token: config.linear_token.clone(),
@@ -225,6 +233,7 @@ fn request_refresh(
             github_token: config.github_token.clone(),
             github_username: config.github_username.as_str().to_string(),
             pr_repos: config.github_pr_repos(),
+            pr_authors_to_check: config.pr_authors_to_check(),
             issue_repos: config.github_issue_repos(),
             ci_repos: config.github_ci_repos(),
             linear_token: config.linear_token.clone(),

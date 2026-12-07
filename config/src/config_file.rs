@@ -21,6 +21,7 @@ pub struct ConfigFile {
     monitor: Option<toml::Monitor>,
     investigation_mcp_servers: domain::InvestigationMcpServers,
     investigation_launcher: domain::InvestigationLauncher,
+    pr_authors: crate::PrAuthors,
 }
 
 impl ConfigFile {
@@ -29,7 +30,8 @@ impl ConfigFile {
     /// # Errors
     /// Returns an error if `hub.toml` is missing or malformed, lacks a required credential, has a
     /// `github_username` that is not a GitHub login, names an investigation launcher that is not
-    /// an absolute path, or gives a project a `name` or `short_name` hub refuses.
+    /// an absolute path, gives a project a `name` or `short_name` hub refuses, or has author lists
+    /// that name something other than a login or contradict themselves.
     pub fn read() -> Result<Self> {
         Self::read_from("hub.toml")
     }
@@ -42,6 +44,8 @@ impl ConfigFile {
         let investigation_launcher = hub_toml.investigation.launcher()?;
         let projects = crate::Projects::resolve(hub_toml.project)
             .context("hub.toml has a [[project]] hub cannot use")?;
+        let pr_authors = crate::PrAuthors::resolve(&hub_toml.prs, &projects)
+            .context("hub.toml has pull request author lists hub cannot use")?;
         Ok(Self {
             credentials: hub_toml.credentials,
             github_username,
@@ -49,6 +53,7 @@ impl ConfigFile {
             monitor: hub_toml.monitor,
             investigation_mcp_servers,
             investigation_launcher,
+            pr_authors,
         })
     }
 
@@ -93,6 +98,7 @@ impl ConfigFile {
             monitor: self.monitor.clone(),
             investigation_mcp_servers: self.investigation_mcp_servers.clone(),
             investigation_launcher: self.investigation_launcher.clone(),
+            pr_authors: self.pr_authors.clone(),
         };
         Ok(Resolved {
             config,
@@ -144,6 +150,7 @@ pub(crate) mod tests {
             monitor: None,
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
+            pr_authors: crate::PrAuthors::default(),
         };
 
         // A plain value never reaches a spawn, so either responsibility will do.
@@ -191,6 +198,43 @@ pub(crate) mod tests {
         let message = format!("{:#}", result.unwrap_err());
         assert!(message.contains("[investigation] launcher"), "{message}");
         assert!(message.contains("\"tools/cc.bash\""), "{message}");
+    }
+
+    #[test]
+    fn reading_refuses_a_project_that_includes_and_excludes_one_author_naming_the_project() {
+        let (dir, path) = hub_toml_with(
+            "contradictory-authors",
+            "[[project]]\nrepo = \"org/a\"\n[[project.workflow]]\nname = \"github-prs\"\n\
+             include_authors = [\"bob\"]\nexclude_authors = [\"bob\"]\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("project org/a"), "{message}");
+        assert!(message.contains("bob"), "{message}");
+    }
+
+    #[test]
+    fn reading_gives_a_teammates_only_repo_only_the_teammates() {
+        let (dir, path) = hub_toml_with(
+            "teammates-only",
+            "[prs]\nteammates = [\"alice\"]\n\n[[project]]\nrepo = \"org/a\"\n\
+             [[project.workflow]]\nname = \"github-prs\"\nteammates_only = true\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let repos = result.unwrap().pr_authors.repos();
+        assert_eq!(repos.len(), 1);
+        assert!(repos[0]
+            .rules
+            .shows("alice", domain::Involvement::Uninvolved));
+        assert!(!repos[0]
+            .rules
+            .shows("carol", domain::Involvement::Uninvolved));
     }
 
     /// The daemon reads `hub.toml` this way and launches no investigation, so a launcher that

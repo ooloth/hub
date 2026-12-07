@@ -463,6 +463,7 @@ mod tests {
             report: StatusReport {
                 items: vec![],
                 errors: failed.iter().map(|source| (*source).to_string()).collect(),
+                unknown_authors: vec![],
             },
             sources: SourceOutcomes::new(
                 answered
@@ -478,6 +479,7 @@ mod tests {
         StatusReport {
             items: vec![ci_failure()],
             errors: vec![],
+            unknown_authors: vec![],
         }
     }
 
@@ -485,6 +487,7 @@ mod tests {
         StatusReport {
             items: vec![ci_failure()],
             errors: vec!["media".to_string(), "linear issues".to_string()],
+            unknown_authors: vec![],
         }
     }
 
@@ -492,6 +495,7 @@ mod tests {
         StatusReport {
             items: vec![ci_failure(), stub_issue()],
             errors: vec![],
+            unknown_authors: vec![],
         }
     }
 
@@ -908,6 +912,18 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_refresh_still_names_the_authors_github_has_no_account_for() {
+        let mut app = showing_an_earlier_refresh();
+        let alcie = domain::AuthorLogin::parse("alcie").unwrap();
+        let mut refresh = empty_refresh(&[], &["github prs"]);
+        refresh.report.unknown_authors = vec![alcie.clone()];
+
+        let _ = handle_msg(&mut app, Msg::FetchResult(Ok(refresh))).unwrap();
+
+        assert_eq!(app.data.unknown_authors, vec![alcie]);
+    }
+
+    #[test]
     fn a_refresh_that_found_the_queue_empty_with_nothing_failing_writes_the_cache_and_empties_the_list(
     ) {
         let mut app = showing_an_earlier_refresh();
@@ -1007,6 +1023,7 @@ mod tests {
         Msg::FetchResult(Ok(fetched(StatusReport {
             items,
             errors: vec![],
+            unknown_authors: vec![],
         })))
     }
 

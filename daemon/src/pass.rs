@@ -13,6 +13,10 @@ pub(crate) struct PassReport {
     /// The pass as it ran.
     pub(crate) pass: Pass,
     pub(crate) recording: Recording,
+    /// Authors `hub.toml`'s author lists name that GitHub has no account for. The line names them,
+    /// and the health record does not: they say nothing about whether the pass reached its
+    /// sources.
+    pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
 }
 
 impl PassReport {
@@ -56,6 +60,14 @@ impl fmt::Display for PassReport {
             PassOutcome::Failed { failure } => {
                 write!(f, " error=\"{}\"", one_line(failure.reason().as_str()))?;
             }
+        }
+        if !self.unknown_authors.is_empty() {
+            let names: Vec<String> = self
+                .unknown_authors
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            write!(f, " unknown_authors={}", names.join(","))?;
         }
         match &self.recording {
             Recording::Recorded => Ok(()),
@@ -132,6 +144,7 @@ mod tests {
                 outcome,
             },
             recording,
+            unknown_authors: vec![],
         }
     }
 
@@ -214,6 +227,30 @@ mod tests {
         assert_eq!(
             line,
             format!("hub-daemon pass at=2026-10-03T23:15:55Z pid=4242 profile=dev {tail}")
+        );
+    }
+
+    #[test]
+    fn a_pass_names_the_authors_github_has_no_account_for() {
+        let report = PassReport {
+            unknown_authors: vec![
+                domain::AuthorLogin::parse("alcie").unwrap(),
+                domain::AuthorLogin::parse("dependabott[bot]").unwrap(),
+            ],
+            ..report(
+                PassOutcome::Wrote {
+                    items: 3,
+                    sources: sources(&["github issues"], &[]),
+                },
+                Recording::Recorded,
+            )
+        };
+
+        assert!(
+            report.to_string().ends_with(
+                "outcome=ok payload=written duration_ms=6412 items=3 answered=1 failed_sources=0 unknown_authors=alcie,dependabott[bot]"
+            ),
+            "{report}"
         );
     }
 

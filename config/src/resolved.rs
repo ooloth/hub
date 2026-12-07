@@ -36,6 +36,8 @@ pub struct Config {
     pub investigation_mcp_servers: domain::InvestigationMcpServers,
     /// What investigations on this device run in place of `claude`, from `[investigation] launcher`.
     pub investigation_launcher: domain::InvestigationLauncher,
+    /// Whose pull requests each `github-prs` repository shows, from `[prs]` and each project.
+    pub pr_authors: crate::PrAuthors,
 }
 
 impl Config {
@@ -62,25 +64,18 @@ impl Config {
             .map_err(|failure| anyhow!("{}", failure.reason()))
     }
 
-    /// Returns repos that have the `github-prs` workflow configured.
+    /// Returns repos that have the `github-prs` workflow configured, with whose pull requests each
+    /// shows.
     #[must_use]
     pub fn github_pr_repos(&self) -> Vec<domain::GithubPrsRepo> {
-        self.projects
-            .as_slice()
-            .iter()
-            .filter_map(|p| {
-                p.workflow.iter().find_map(|w| {
-                    if let toml::WorkflowConfig::GithubPrs { exclude_authors } = w {
-                        Some(domain::GithubPrsRepo {
-                            repo: p.repo.to_string(),
-                            exclude_authors: exclude_authors.clone(),
-                        })
-                    } else {
-                        None
-                    }
-                })
-            })
-            .collect()
+        self.pr_authors.repos()
+    }
+
+    /// The authors a refresh asks GitHub about: every one `[prs] teammates` or an
+    /// `include_authors` names.
+    #[must_use]
+    pub fn pr_authors_to_check(&self) -> Vec<domain::AuthorLogin> {
+        self.pr_authors.authors_to_check()
     }
 
     /// Returns repo slugs that have the `github-issues` workflow configured.
@@ -321,21 +316,26 @@ mod tests {
 
     fn github_prs() -> toml::WorkflowConfig {
         toml::WorkflowConfig::GithubPrs {
+            teammates_only: false,
+            include_authors: vec![],
             exclude_authors: vec![],
         }
     }
 
     fn config(projects: Vec<toml::Project>) -> Config {
+        let projects = crate::Projects::resolve(projects).unwrap();
+        let pr_authors = crate::PrAuthors::resolve(&toml::PrsToml::default(), &projects).unwrap();
         Config {
             github_token: Secret::new("tok".into()),
             github_username: domain::GitHubLogin::parse("user").unwrap(),
             linear_token: None,
             loki_token: None,
             extra_credentials: HashMap::new(),
-            projects: crate::Projects::resolve(projects).unwrap(),
+            projects,
             monitor: None,
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
+            pr_authors,
         }
     }
 
@@ -354,30 +354,13 @@ mod tests {
     }
 
     #[test]
-    fn github_pr_repos_preserves_exclude_authors_per_repo() {
-        let cfg = config(vec![
-            project(
-                "gatsby",
-                "ooloth/gatsbytutorials.com",
-                vec![toml::WorkflowConfig::GithubPrs {
-                    exclude_authors: vec!["dependabot-preview".into()],
-                }],
-            ),
-            project("hub", "ooloth/hub", vec![github_prs()]),
-        ]);
-        let repos = cfg.github_pr_repos();
-        assert_eq!(repos[0].exclude_authors, vec!["dependabot-preview"]);
-        assert_eq!(repos[1].exclude_authors, Vec::<String>::new());
-    }
-
-    #[test]
     fn github_pr_repos_excludes_projects_without_workflow() {
         let cfg = config(vec![project(
             "hub",
             "ooloth/hub",
             vec![toml::WorkflowConfig::GithubCi { lookback: None }],
         )]);
-        assert!(cfg.github_pr_repos().is_empty());
+        assert_eq!(cfg.github_pr_repos(), [] as [domain::GithubPrsRepo; 0]);
     }
 
     // github_issue_repos
