@@ -8,6 +8,15 @@
 > Tier 1/2/3 framing below is replaced by the delegation flywheel described in
 > [vision.md](../vision.md).
 
+> **⚠ The billing premise does not hold as of 2026-12-13.** The first reason below, and the
+> sentence above calling the billing concern still valid, rest on `claude -p` usage leaving the
+> subscription. Anthropic paused that change on 2026-06-15, and when signed in with a Claude plan,
+> `claude -p` and the Agent SDK "still draw from your subscription limits"
+> ([Anthropic help article](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan),
+> read 2026-12-13). Users report that headless runs use the five-hour window faster per token
+> than interactive sessions, which Anthropic has not confirmed
+> ([claude-code#107106](https://github.com/anthropics/claude-code/issues/107106), read 2026-12-13).
+
 > **⚠ Amended by [Decision 020](020-hub-runs-an-unattended-surface.md).** Hub
 > runs an unattended surface. Neither reason given below reaches it: it makes
 > no `claude -p` calls, so it incurs none of the per-call cost that concern is
