@@ -124,7 +124,7 @@ fn reviewer_lines(pr: &PullRequest, width: usize) -> Vec<Line<'static>> {
     let waiting = (
         WAITING_SYMBOL,
         YELLOW,
-        pr.activity.requests.iter().map(requested_name).collect(),
+        requested_names(&pr.activity.requests),
     );
     let names_width = width.saturating_sub(KEY_WIDTH + KEY_GAP.len() + 2).max(1);
     let mut lines = Vec::new();
@@ -162,13 +162,24 @@ fn participant_name(participant: &Participant) -> String {
     }
 }
 
-fn requested_name(requested: &Requested) -> String {
-    match requested {
-        Requested::Person(login) | Requested::Bot(login) => login.clone(),
-        // hub's token cannot read a team's name, and its kind, such as `Team`, reads like a login.
-        Requested::Team(kind) if kind == "Team" => "a team".to_string(),
-        Requested::Team(kind) => kind.clone(),
-    }
+/// Who a review is still requested from: the teams counted together first, then each person or
+/// bot by login. hub's token cannot read a team's name, and a reviewer it cannot see at all is
+/// almost always a team, so both count as one team each.
+fn requested_names(requests: &[Requested]) -> Vec<String> {
+    let teams = requests
+        .iter()
+        .filter(|request| matches!(request, Requested::Team(_)))
+        .count();
+    let team_label = match teams {
+        0 => None,
+        1 => Some("a team".to_string()),
+        n => Some(format!("{n} teams")),
+    };
+    let logins = requests.iter().filter_map(|request| match request {
+        Requested::Person(login) | Requested::Bot(login) => Some(login.clone()),
+        Requested::Team(_) => None,
+    });
+    team_label.into_iter().chain(logins).collect()
 }
 
 /// `names` joined by `, ` into lines at most `width` characters wide, breaking between names, and
@@ -452,7 +463,7 @@ mod tests {
                     Some(crate::render::LAVENDER)
                 ),
                 (
-                    "            ● tidy-dev, a team".to_string(),
+                    "            ● a team, tidy-dev".to_string(),
                     Some(crate::render::YELLOW)
                 ),
             ]
@@ -472,7 +483,7 @@ mod tests {
                 "            ✗ ChangesRequested-0",
                 "            ○ copilot-pull-request-revie",
                 "              wer, you, grace",
-                "            ● tidy-dev, a team",
+                "            ● a team, tidy-dev",
             ]
         );
     }
@@ -509,20 +520,37 @@ mod tests {
         assert_eq!(status_row(&pr), expected);
     }
 
-    #[test]
-    fn a_requested_team_reads_as_a_team_rather_than_a_name() {
+    fn unseen() -> Requested {
+        Requested::Team("an unseen reviewer".to_string())
+    }
+
+    fn person(login: &str) -> Requested {
+        Requested::Person(login.to_string())
+    }
+
+    /// hub's token cannot read a team's name, and a reviewer it cannot see at all is almost always
+    /// a team, so each counts as one team, ahead of the people asked.
+    #[rstest]
+    #[case::one_team(vec![Requested::Team("Team".to_string())], "a team")]
+    #[case::two_unseen_and_a_person(vec![unseen(), person("AFTownsend"), unseen()], "2 teams, AFTownsend")]
+    #[case::a_team_and_an_unseen_reviewer(vec![Requested::Team("Team".to_string()), unseen()], "2 teams")]
+    #[case::people_only(vec![person("ada"), Requested::Bot("Copilot".to_string())], "ada, Copilot")]
+    fn requested_teams_are_counted_together_ahead_of_people(
+        #[case] requests: Vec<Requested>,
+        #[case] expected: &str,
+    ) {
         let pr = PullRequest {
             activity: PrActivity {
-                requests: vec![Requested::Team("Team".to_string())],
+                requests,
                 ..PrActivity::default()
             },
             ..pr_with_all_fields()
         };
 
         assert_eq!(
-            reviewer_rows(&pr, W),
+            reviewer_rows(&pr, 80),
             vec![(
-                "reviewers   ● a team".to_string(),
+                format!("reviewers   ● {expected}"),
                 Some(crate::render::YELLOW)
             )]
         );
