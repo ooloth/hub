@@ -1,7 +1,11 @@
+use domain::pr_reviewer::Stance;
 use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
-use super::types::{Category, FlatRow, GroupKey, LineParts, LogDetailView, LogLine, RowSeparator};
+use super::types::{
+    Category, FlatRow, GroupKey, InlinePiece, InlineSegment, LineParts, LogDetailView, LogLine,
+    RowSeparator,
+};
 
 pub(crate) const fn merge_blocker_word(b: MergeBlocker) -> &'static str {
     match b {
@@ -134,26 +138,70 @@ pub(crate) fn log_detail_view_from_group(items: &[StatusItem]) -> Option<LogDeta
 fn review_status_label(status: domain::ReviewStatus) -> String {
     match status {
         domain::ReviewStatus::ChangesRequested => "changes requested".to_string(),
-        domain::ReviewStatus::Approved(Some(1)) => "1 approval".to_string(),
-        domain::ReviewStatus::Approved(Some(n)) => format!("{n} approvals"),
-        domain::ReviewStatus::Approved(None) => "approved".to_string(),
+        domain::ReviewStatus::Approved => "approved".to_string(),
         domain::ReviewStatus::NoReviews => "no reviews".to_string(),
     }
 }
 
+/// How many reviewers stand where, such as `✓ 1  ○ 2`, or what GitHub's review decision says
+/// when nobody has reviewed it.
+fn review_counts(pr: &domain::PullRequest) -> InlineSegment {
+    let reviewers = pr.activity.reviewers();
+    if reviewers.is_empty() {
+        return review_status_label(pr.review_status()).into();
+    }
+    let counts = STANCES.iter().filter_map(|&stance| {
+        let count = reviewers.iter().filter(|r| r.stance == stance).count();
+        (count > 0).then(|| InlinePiece {
+            text: format!("{} {count}", stance_symbol(stance)),
+            stance: Some(stance),
+        })
+    });
+    let mut pieces = Vec::new();
+    for count in counts {
+        if !pieces.is_empty() {
+            pieces.push(InlinePiece {
+                text: COUNT_GAP.to_string(),
+                stance: None,
+            });
+        }
+        pieces.push(count);
+    }
+    InlineSegment { pieces }
+}
+
+/// Every stance, in the order they are shown.
+pub(crate) const STANCES: [Stance; 3] = [
+    Stance::Approved,
+    Stance::ChangesRequested,
+    Stance::Commented,
+];
+
+/// What sits between two counts in a row, wider than the space inside a count.
+const COUNT_GAP: &str = "  ";
+
+/// The symbol for a reviewer's stance, wherever one is shown.
+pub(crate) const fn stance_symbol(stance: Stance) -> &'static str {
+    match stance {
+        Stance::Approved => "✓",
+        Stance::ChangesRequested => "✗",
+        Stance::Commented => "○",
+    }
+}
+
 fn pr_line(pr: &domain::PullRequest) -> LineParts {
-    let review_status = review_status_label(pr.review_status());
-    let mut dim_inline = if pr.draft {
-        vec![
-            format!(" #{}", pr.number),
-            pr.author.clone(),
-            "draft".to_string(),
-        ]
+    let reviews = if pr.draft {
+        "draft".to_string().into()
     } else {
-        vec![format!(" #{}", pr.number), pr.author.clone(), review_status]
+        review_counts(pr)
     };
+    let mut dim_inline = vec![
+        format!(" #{}", pr.number).into(),
+        pr.author.clone().into(),
+        reviews,
+    ];
     if let Some(blocker) = pr.merge_readiness.blocker() {
-        dim_inline.push(merge_blocker_word(blocker).to_string());
+        dim_inline.push(merge_blocker_word(blocker).to_string().into());
     }
     let subcategory = match domain::pr_turn::TurnReading::of(pr) {
         domain::pr_turn::TurnReading::Turn(turn) => Some(turn.reason.label().to_string()),
@@ -173,9 +221,9 @@ fn pr_line(pr: &domain::PullRequest) -> LineParts {
 
 fn issue_line(i: &domain::Issue) -> LineParts {
     let dim_inline = if i.labels.is_empty() {
-        vec![format!(" #{}", i.number)]
+        vec![format!(" #{}", i.number).into()]
     } else {
-        vec![format!(" #{}", i.number), i.labels.join(", ")]
+        vec![format!(" #{}", i.number).into(), i.labels.join(", ").into()]
     };
     LineParts {
         separator: RowSeparator::Bullet,
@@ -216,7 +264,7 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         StatusItem::Linear(l) => LineParts {
             separator: RowSeparator::Bullet,
             primary: vec![l.title.clone()],
-            dim_inline: vec![format!(" ({})", l.identifier)],
+            dim_inline: vec![format!(" ({})", l.identifier).into()],
             source: None,
             search_only: vec![],
             category: "Linear".to_string(),
@@ -332,7 +380,7 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             let base = item_line(first_item);
             LineParts {
                 separator: RowSeparator::Toggle(*expanded),
-                dim_inline: vec![format!(" ({count})")],
+                dim_inline: vec![format!(" ({count})").into()],
                 ..base
             }
         }

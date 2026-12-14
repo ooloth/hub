@@ -17,6 +17,15 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
                 "by": "carol"
               }
             ],
+            "commenters": [
+              "Me",
+              {
+                "Person": "carol"
+              },
+              {
+                "Bot": "a-bot"
+              }
+            ],
             "my_latest": "2026-11-01T12:07:00Z",
             "open_threads": [
               {
@@ -174,5 +183,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 23
+  "schema_version": 24
 }

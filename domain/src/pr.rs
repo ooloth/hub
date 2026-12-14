@@ -63,13 +63,11 @@ pub enum ReviewDecision {
 pub enum ReviewStatus {
     /// No approvals and no changes-requested reviews.
     NoReviews,
-    /// `Some(n)` is a counted approval total (n > 0). `None` means a decision
-    /// of `Approved` was trusted from `review_decision` with no counted
-    /// approvals to report (the fallback case) — no count is invented.
-    Approved(Option<u32>),
+    /// At least one reviewer's latest verdict approved it, or `review_decision`
+    /// says approved when no verdict was counted (the fallback case).
+    Approved,
     /// At least one changes-requested review exists (or is trusted from
-    /// `review_decision` as a fallback). Carries no count: the word alone
-    /// is shown, regardless of how many approvals also exist.
+    /// `review_decision` as a fallback). Carries no count.
     ChangesRequested,
 }
 
@@ -83,11 +81,11 @@ impl PullRequest {
         }
         let approvals = self.activity.count(Opinion::Approved);
         if approvals > 0 {
-            return ReviewStatus::Approved(Some(approvals));
+            return ReviewStatus::Approved;
         }
         match self.review_decision {
             Some(ReviewDecision::ChangesRequested) => ReviewStatus::ChangesRequested,
-            Some(ReviewDecision::Approved) => ReviewStatus::Approved(None),
+            Some(ReviewDecision::Approved) => ReviewStatus::Approved,
             Some(ReviewDecision::ReviewRequired) | None => ReviewStatus::NoReviews,
         }
     }
@@ -386,12 +384,7 @@ mod tests {
     #[case::no_reviews_when_no_decision_and_no_counts(None, 0, 0, ReviewStatus::NoReviews)]
     // Regression: GitHub's reviewDecision can be null (e.g. no required-review
     // branch protection) even when a raw APPROVED review exists.
-    #[case::approval_counted_even_when_decision_is_null(
-        None,
-        1,
-        0,
-        ReviewStatus::Approved(Some(1))
-    )]
+    #[case::approval_counted_even_when_decision_is_null(None, 1, 0, ReviewStatus::Approved)]
     #[case::changes_requested_even_when_decision_is_null(
         None,
         0,
@@ -400,12 +393,12 @@ mod tests {
     )]
     #[case::changes_requested_trumps_approvals(None, 2, 1, ReviewStatus::ChangesRequested)]
     // Fallback for the (rare) case where reviewDecision reports a real
-    // decision but the counted reviews found nothing: never fabricates a count.
+    // decision but the counted reviews found nothing.
     #[case::approved_decision_trusted_when_counts_are_zero(
         Some(ReviewDecision::Approved),
         0,
         0,
-        ReviewStatus::Approved(None)
+        ReviewStatus::Approved
     )]
     #[case::changes_requested_decision_trusted_when_counts_are_zero(
         Some(ReviewDecision::ChangesRequested),
@@ -417,13 +410,13 @@ mod tests {
         Some(ReviewDecision::ReviewRequired),
         1,
         0,
-        ReviewStatus::Approved(Some(1))
+        ReviewStatus::Approved
     )]
     #[case::approval_count_used_when_decision_agrees(
         Some(ReviewDecision::Approved),
         3,
         0,
-        ReviewStatus::Approved(Some(3))
+        ReviewStatus::Approved
     )]
     fn review_status_combines_the_decision_with_the_counted_reviews(
         #[case] decision: Option<ReviewDecision>,
@@ -474,7 +467,7 @@ mod tests {
             None => String::new(),
         };
         let json = format!(
-            r#"{{"number":1,"title":"t","repo":"o/r","url":"u","age":0,"urgency":"Low","kind":"Mine","author":"a","head_branch":"h","base_branch":"b","activity":{{"requests":[],"open_threads":[],"verdicts":[],"bodies":[],"my_latest":null}}{blocker_field}}}"#
+            r#"{{"number":1,"title":"t","repo":"o/r","url":"u","age":0,"urgency":"Low","kind":"Mine","author":"a","head_branch":"h","base_branch":"b","activity":{{"requests":[],"open_threads":[],"verdicts":[],"commenters":[],"bodies":[],"my_latest":null}}{blocker_field}}}"#
         );
         let pr: PullRequest = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(pr.merge_readiness, expected);

@@ -160,7 +160,7 @@ fn snapshot_item_lines() {
             })
         ),
         format!(
-            "pr_changes_requested:  {}",
+            "pr_one_of_each_verdict: {}",
             pr_line(domain::PullRequest {
                 review_decision: Some(domain::ReviewDecision::ChangesRequested),
                 ..reviewed(domain::PrKind::Mine, 1, 1)
@@ -168,13 +168,13 @@ fn snapshot_item_lines() {
         ),
         format!(
             "pr_approved_null_decision: {}",
-            // Regression: reviewDecision null (e.g. no branch-protection policy)
-            // must not hide a counted approval.
+            // Counts come from the reviewers, so a null reviewDecision (e.g. no
+            // branch-protection policy) hides no approval.
             pr_line(reviewed(domain::PrKind::Mine, 1, 0))
         ),
         format!(
-            "pr_changes_requested_trumps_approvals: {}",
-            // Any changes-requested review shows the bare word, even with approvals.
+            "pr_approvals_beside_changes_requested: {}",
+            // Each stance is counted on its own, so approvals still show beside changes requested.
             pr_line(reviewed(domain::PrKind::Mine, 2, 1))
         ),
         format!("pr_draft:              {}", pr_line(my_draft())),
@@ -623,4 +623,92 @@ fn an_alert_row_still_shows_its_project_and_environment(#[case] item: StatusItem
         line.source
     );
     assert_eq!(line.search_only, Vec::<String>::new());
+}
+
+/// One approval, one request for changes, and my comment review.
+fn every_stance() -> domain::pr_activity::PrActivity {
+    use domain::pr_activity::Participant;
+    domain::pr_activity::PrActivity {
+        commenters: vec![Participant::Me],
+        ..crate::test_support::verdicts(1, 1)
+    }
+}
+
+/// My comment reviews, as on someone else's pull request I reviewed and did not approve.
+fn my_comments() -> domain::pr_activity::PrActivity {
+    domain::pr_activity::PrActivity {
+        commenters: vec![domain::pr_activity::Participant::Me],
+        ..domain::pr_activity::PrActivity::default()
+    }
+}
+
+/// The text a pull request row shows for its reviews.
+fn review_text(
+    activity: domain::pr_activity::PrActivity,
+    decision: Option<domain::ReviewDecision>,
+) -> String {
+    let line = item_line(&StatusItem::Pr(domain::PullRequest {
+        activity,
+        review_decision: decision,
+        ..reviewed(domain::PrKind::Mine, 0, 0)
+    }));
+    line.dim_inline[2].text()
+}
+
+#[rstest]
+#[case::nobody(domain::pr_activity::PrActivity::default(), None, "no reviews")]
+#[case::only_comment_reviews(my_comments(), None, "○ 1")]
+#[case::approvals(crate::test_support::verdicts(2, 0), None, "✓ 2")]
+#[case::every_stance(every_stance(), None, "✓ 1  ✗ 1  ○ 1")]
+#[case::a_decision_with_nobody_counted(
+    domain::pr_activity::PrActivity::default(),
+    Some(domain::ReviewDecision::Approved),
+    "approved"
+)]
+#[case::changes_decided_with_nobody_counted(
+    domain::pr_activity::PrActivity::default(),
+    Some(domain::ReviewDecision::ChangesRequested),
+    "changes requested"
+)]
+fn a_pr_row_counts_its_reviewers_by_where_they_stand(
+    #[case] activity: domain::pr_activity::PrActivity,
+    #[case] decision: Option<domain::ReviewDecision>,
+    #[case] expected: &str,
+) {
+    assert_eq!(review_text(activity, decision), expected);
+}
+
+#[test]
+fn each_count_carries_the_stance_it_counts() {
+    use domain::pr_reviewer::Stance;
+    let line = item_line(&StatusItem::Pr(domain::PullRequest {
+        activity: every_stance(),
+        ..reviewed(domain::PrKind::Mine, 0, 0)
+    }));
+
+    let pieces: Vec<(String, Option<Stance>)> = line.dim_inline[2]
+        .pieces
+        .iter()
+        .map(|piece| (piece.text.clone(), piece.stance))
+        .collect();
+    assert_eq!(
+        pieces,
+        vec![
+            ("✓ 1".to_string(), Some(Stance::Approved)),
+            ("  ".to_string(), None),
+            ("✗ 1".to_string(), Some(Stance::ChangesRequested)),
+            ("  ".to_string(), None),
+            ("○ 1".to_string(), Some(Stance::Commented)),
+        ]
+    );
+}
+
+#[test]
+fn a_draft_row_says_draft_whoever_reviewed_it() {
+    let line = item_line(&StatusItem::Pr(domain::PullRequest {
+        activity: every_stance(),
+        ..my_draft()
+    }));
+
+    assert_eq!(line.dim_inline[2].text(), "draft");
 }

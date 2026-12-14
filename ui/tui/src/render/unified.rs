@@ -1,7 +1,7 @@
 use super::{dim, list_highlight, FOCUS_COLOR};
 use crate::display::{flat_row_line, flat_row_urgency, Filter, FlatRow, LineParts, RowSeparator};
 use crate::render::shared::{
-    bullet_span, push_segments, segment_chars, urgency_color, urgency_style,
+    bullet_span, inline_segment_chars, push_inline_segments, urgency_color, urgency_style,
 };
 use ratatui::{
     layout::Rect,
@@ -42,13 +42,15 @@ pub(crate) fn build_unified_list_item(
         .saturating_sub(chrome_total)
         .saturating_sub(category_prefix_width);
 
+    let primary: Vec<crate::display::InlineSegment> =
+        parts.primary.iter().cloned().map(Into::into).collect();
     let flat = parts.flat();
     let display_text = crate::display::truncate_to_width(&flat, content_budget);
     let display_chars: Vec<char> = display_text.chars().collect();
     let display_len = display_chars.len();
 
-    let primary_len = segment_chars(&parts.primary);
-    let inline_len = segment_chars(&parts.dim_inline);
+    let primary_len = inline_segment_chars(&primary);
+    let inline_len = inline_segment_chars(&parts.dim_inline);
     let bright_end = display_len.min(primary_len);
     let dim_inline_end = display_len.min(primary_len + inline_len);
 
@@ -71,14 +73,14 @@ pub(crate) fn build_unified_list_item(
         spans.push(Span::styled(subcategory, text_style));
     }
     spans.push(separator);
-    push_segments(
+    push_inline_segments(
         &mut spans,
-        &parts.primary,
+        &primary,
         &display_chars[..bright_end],
         Style::default(),
         bullet_color,
     );
-    push_segments(
+    push_inline_segments(
         &mut spans,
         &parts.dim_inline,
         &display_chars[bright_end..dim_inline_end],
@@ -456,5 +458,63 @@ mod tests {
             assert_eq!(border.contains(&right), fits, "{border}");
             assert_eq!(fits, left.chars().count() + 1 + right.chars().count() + 2 <= usize::from(width));
         }
+    }
+
+    /// The colour of each review symbol drawn in a pull request row with an approval, a request
+    /// for changes and a comment review, in a row `width` columns wide.
+    fn review_symbol_colors(width: u16) -> Vec<(String, ratatui::style::Color)> {
+        use domain::pr_activity::{Participant, PrActivity};
+        let pr = domain::PullRequest {
+            title: "Add feature".to_string(),
+            author: "alice".to_string(),
+            activity: PrActivity {
+                commenters: vec![Participant::Me],
+                ..crate::test_support::verdicts(1, 1)
+            },
+            ..pull_request()
+        };
+        let parts = crate::display::item_line(&StatusItem::Pr(pr));
+        let item = super::build_unified_list_item(
+            ratatui::style::Style::default(),
+            ratatui::style::Color::Cyan,
+            parts,
+            usize::from(width),
+        );
+        let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+        let _ = terminal
+            .draw(|frame| frame.render_widget(ratatui::widgets::List::new([item]), frame.area()))
+            .unwrap();
+        let buf = terminal.backend().buffer().clone();
+        (0..width)
+            .map(|x| &buf[(x, 0)])
+            .filter(|cell| ["✓", "✗", "○"].contains(&cell.symbol()))
+            .map(|cell| (cell.symbol().to_string(), cell.fg))
+            .collect()
+    }
+
+    #[test]
+    fn each_review_count_is_drawn_in_its_stances_colour() {
+        use ratatui::style::Color;
+        assert_eq!(
+            review_symbol_colors(120),
+            vec![
+                ("✓".to_string(), Color::Green),
+                ("✗".to_string(), Color::Red),
+                ("○".to_string(), crate::render::LAVENDER),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_cut_short_inside_its_counts_keeps_the_colours_it_shows() {
+        use ratatui::style::Color;
+        // 60 columns end the row between the second count and the third.
+        assert_eq!(
+            review_symbol_colors(60),
+            vec![
+                ("✓".to_string(), Color::Green),
+                ("✗".to_string(), Color::Red)
+            ]
+        );
     }
 }

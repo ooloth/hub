@@ -106,7 +106,8 @@ Visual constants live in `render/theme.rs` (`urgency_color` and `urgency_style` 
 | ------------------ | ---------------------------- | ------------------------------- |
 | `FOCUS_COLOR`      | `Color::Rgb(203, 166, 247)`  | focused borders and titles      |
 | `LAVENDER`         | `Color::Rgb(180, 190, 254)`  | file and section labels in the PR pane |
-| `YELLOW`           | `Color::Rgb(249, 226, 175)`  | review comments in the PR pane, the status bar prompt |
+| `YELLOW`           | `Color::Rgb(249, 226, 175)`  | review comments and still-requested reviewers in the PR pane, the status bar prompt |
+| `stance_color(s)`  | green / red / `LAVENDER`     | a reviewer's stance (approved, changes requested, commented) in rows and the PR pane |
 | `SELECTION_BG`     | `Color::Rgb(41, 45, 62)`     | list selection background       |
 | `dim()`            | `Modifier::DIM`              | secondary and unfocused text    |
 | `list_highlight()` | `SELECTION_BG` + `BOLD`      | stateful list widget highlight  |

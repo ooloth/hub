@@ -141,7 +141,7 @@ fn is_approved(pr: &PullRequest) -> bool {
     match pr.review_decision {
         Some(ReviewDecision::Approved) => true,
         Some(ReviewDecision::ChangesRequested | ReviewDecision::ReviewRequired) => false,
-        None => matches!(pr.review_status(), ReviewStatus::Approved(_)),
+        None => matches!(pr.review_status(), ReviewStatus::Approved),
     }
 }
 
@@ -730,6 +730,7 @@ mod tests {
                     requests,
                     open_threads,
                     verdicts,
+                    commenters: Vec::new(),
                     bodies,
                     my_latest: my_latest.map(minute),
                 },
@@ -782,7 +783,7 @@ mod tests {
             if TurnReading::of(&pr) == TurnReading::Undecided {
                 let approved = match pr.review_decision {
                     Some(decision) => decision == ReviewDecision::Approved,
-                    None => matches!(pr.review_status(), ReviewStatus::Approved(_)),
+                    None => matches!(pr.review_status(), ReviewStatus::Approved),
                 };
                 prop_assert_eq!(pr.kind, PrKind::Mine);
                 prop_assert!(approved, "undecided though not approved: {:?}", pr.review_decision);

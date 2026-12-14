@@ -9,7 +9,7 @@ pub(crate) mod shared;
 pub(crate) mod status_bar;
 pub(crate) mod unified;
 
-pub(crate) use theme::{dim, list_highlight, FOCUS_COLOR, LAVENDER, YELLOW};
+pub(crate) use theme::{dim, list_highlight, stance_color, FOCUS_COLOR, LAVENDER, YELLOW};
 
 use crate::render::shared::{KEYBINDS_LIST, KEYBINDS_MERGE_CONFIRM};
 use crate::render::status_bar::StatusLeft;

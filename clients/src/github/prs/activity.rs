@@ -1,13 +1,15 @@
-//! Who is asked to review a pull request, who spoke last in its open threads, and what each
-//! reviewer concluded, read from the response that reads a pull request's fields into
-//! [`PrActivity`].
+//! Who is asked to review a pull request, who spoke last in its open threads, what each
+//! reviewer concluded, and who left comment reviews, read from the response that reads a pull
+//! request's fields into [`PrActivity`].
 use chrono::{DateTime, Utc};
 use domain::pr_activity::{
     LatestVerdict, OpenThread, Opinion, Participant, PrActivity, Requested, ReviewBody,
 };
 use serde::Deserialize;
 
-/// The fields every read of a pull request's fields asks for so that whose move it is can be read.
+/// The fields every read of a pull request's fields asks for so that whose move it is, and who
+/// reviewed it, can be read. `recentReviews` also gives the comment reviews the reviewer counts
+/// show, so trimming it empties them even though no turn rule reads them.
 ///
 /// GitHub prices a query by its `first` and `last` arguments before it runs. A read of 10 pull
 /// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the hourly rate limit and asks for 10,320 of the 500,000
@@ -141,12 +143,13 @@ struct CommentAuthor {
     login: String,
 }
 
-/// What `nodes` say about whose move it is on a pull request, as `me` sees it.
+/// What `nodes` say about who reviewed a pull request `author` opened, and whose move it is, as
+/// `me` sees it.
 ///
 /// Anything GitHub sends that names nobody, such as a comment from a deleted account, a review
 /// that was never submitted or a time that does not parse, says nothing about whose move it is,
 /// so it is left out.
-pub(super) fn activity(nodes: &ActivityNodes, me: &str) -> PrActivity {
+pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActivity {
     let my_reviews = nodes
         .recent_reviews
         .nodes
@@ -180,6 +183,7 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str) -> PrActivity {
                 .iter()
                 .filter_map(|verdict| latest_verdict(verdict, me)),
         ),
+        commenters: commenters(&nodes.recent_reviews.nodes, me, author),
         bodies: nodes
             .recent_reviews
             .nodes
@@ -188,6 +192,28 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str) -> PrActivity {
             .collect(),
         my_latest: my_reviews.chain(my_comments).max(),
     }
+}
+
+/// Everyone but `author` who submitted a comment review among `reviews`, each once, oldest first.
+///
+/// GitHub records each reply in a review thread as a comment review, so the author's replies in
+/// their own threads would otherwise make them a reviewer of their own pull request. `reviews` is
+/// the newest 100, so someone whose only comment review is older than that is not read.
+fn commenters(reviews: &[ReviewNode], me: &str, author: &str) -> Vec<Participant> {
+    let mut commenters: Vec<Participant> = Vec::new();
+    let submitted_comments = reviews
+        .iter()
+        .filter(|review| review.state == "COMMENTED" && review.submitted_at.is_some());
+    for review in submitted_comments {
+        let Some(actor) = review.author.as_ref() else {
+            continue;
+        };
+        let commenter = participant(actor, me);
+        if actor.login != author && !commenters.contains(&commenter) {
+            commenters.push(commenter);
+        }
+    }
+    commenters
 }
 
 fn participant(actor: &Actor, me: &str) -> Participant {
@@ -304,8 +330,70 @@ mod tests {
         serde_json::from_value(full).unwrap()
     }
 
+    /// The activity in `json` on a pull request I opened, so my own comment reviews are not
+    /// commenters.
     fn read(json: serde_json::Value) -> PrActivity {
-        activity(&nodes(json), "ooloth")
+        activity(&nodes(json), "ooloth", "ooloth")
+    }
+
+    /// The review fields GitHub sent for cli/cli#15159 on 2026-12-11, opened by `babakks`.
+    /// `BagToad` approved, then replied in a thread, which GitHub records as a comment review.
+    /// Copilot left a comment review, and `babakks` replied in two threads.
+    fn cli_15159() -> serde_json::Value {
+        serde_json::json!({
+            "latestOpinionatedReviews": { "nodes": [
+                { "state": "APPROVED", "author": { "__typename": "User", "login": "BagToad" }, "submittedAt": "2026-11-25T16:29:03Z" }
+            ] },
+            "recentReviews": { "nodes": [
+                { "state": "APPROVED", "author": { "__typename": "User", "login": "BagToad" }, "submittedAt": "2026-11-25T16:29:03Z", "body": "" },
+                { "state": "COMMENTED", "author": { "__typename": "Bot", "login": "copilot-pull-request-reviewer" }, "submittedAt": "2026-11-25T16:42:02Z",
+                  "body": "Copilot was unable to review this pull request due to rate limiting. Please try again later. See [Usage limits for GitHub Copilot](https://docs.github.com/en/copilot/concepts/rate-limits) for details." },
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "BagToad" }, "submittedAt": "2026-11-25T17:28:19Z", "body": "" },
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "babakks" }, "submittedAt": "2026-11-25T17:33:05Z", "body": "" },
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "babakks" }, "submittedAt": "2026-11-25T17:35:25Z", "body": "" }
+            ] }
+        })
+    }
+
+    #[test]
+    fn everyone_but_the_author_who_left_a_comment_review_is_a_commenter() {
+        let activity = activity(&nodes(cli_15159()), "ooloth", "babakks");
+
+        assert_eq!(
+            activity.commenters,
+            vec![copilot(), Participant::Person("BagToad".to_string())]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::pending(serde_json::json!(
+        { "state": "PENDING", "author": { "__typename": "User", "login": "ada" }, "submittedAt": null, "body": "" }))]
+    #[case::dismissed(serde_json::json!(
+        { "state": "DISMISSED", "author": { "__typename": "User", "login": "ada" }, "submittedAt": "2026-05-16T01:00:00Z", "body": "" }))]
+    #[case::approved(serde_json::json!(
+        { "state": "APPROVED", "author": { "__typename": "User", "login": "ada" }, "submittedAt": "2026-05-16T01:00:00Z", "body": "" }))]
+    #[case::from_a_deleted_account(serde_json::json!(
+        { "state": "COMMENTED", "author": null, "submittedAt": "2026-05-16T01:00:00Z", "body": "" }))]
+    fn only_a_submitted_comment_review_makes_someone_a_commenter(
+        #[case] review: serde_json::Value,
+    ) {
+        let activity = read(serde_json::json!({ "recentReviews": { "nodes": [review] } }));
+
+        assert_eq!(activity.commenters, Vec::<Participant>::new());
+    }
+
+    #[test]
+    fn my_comment_review_on_someone_elses_pull_request_makes_me_a_commenter() {
+        let activity = activity(
+            &nodes(serde_json::json!({ "recentReviews": { "nodes": [
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" }, "submittedAt": "2026-11-20T19:37:47Z", "body": "" },
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" }, "submittedAt": "2026-11-21T21:06:41Z", "body": "" }
+            ] } })),
+            "ooloth",
+            "alice",
+        );
+
+        assert_eq!(activity.commenters, vec![Participant::Me]);
     }
 
     /// Shaped like an agent pull request on ooloth/hub: Copilot reviewed it with two inline

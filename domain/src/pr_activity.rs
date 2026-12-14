@@ -1,7 +1,7 @@
 //! What one refresh read about a pull request's reviewers, threads and verdicts.
 //!
-//! Who is asked to review it, who spoke last in each open thread, and what each reviewer
-//! concluded. These are facts, read whole on every refresh. Nothing here compares them with a push or with an
+//! Who is asked to review it, who spoke last in each open thread, what each reviewer
+//! concluded, and who left comment reviews. These are facts, read whole on every refresh. Nothing here compares them with a push or with an
 //! earlier refresh (Decision 030).
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -146,6 +146,9 @@ pub struct PrActivity {
     pub open_threads: Vec<OpenThread>,
     /// Each reviewer's latest approval or request for changes.
     pub verdicts: Vec<LatestVerdict>,
+    /// Everyone but the author who submitted a comment review, each once, whether or not they
+    /// also approved or asked for changes.
+    pub commenters: Vec<Participant>,
     /// Reviews people left with a body.
     pub bodies: Vec<ReviewBody>,
     /// When I last did anything on it: a review, a reply in a thread, or a top-level comment.

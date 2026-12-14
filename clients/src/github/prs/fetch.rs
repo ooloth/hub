@@ -399,7 +399,8 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
             )
         })?;
 
-    let activity = activity(&node.activity, me);
+    let author = login_or_ghost(node.author.map(|a| a.login));
+    let activity = activity(&node.activity, me, &author);
     let threads = node.activity.review_threads.nodes;
 
     let thread_comment_count: usize = threads.iter().map(|t| t.comments.nodes.len()).sum();
@@ -462,7 +463,7 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
         urgency: search.urgency,
         kind: search.kind,
         draft: node.is_draft,
-        author: login_or_ghost(node.author.map(|a| a.login)),
+        author,
         review_decision: parse_review_decision(node.review_decision.as_deref()),
         comment_count,
         head_branch: node.head_ref_name,

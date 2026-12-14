@@ -114,11 +114,44 @@ pub(crate) enum RowSeparator {
     TreeChild(bool), // true = last child (renders └), false = non-last (renders │)
 }
 
+/// One of a row's secondary parts, such as `#42` or the review counts, which `·` separates from
+/// the next. It is drawn dim, except a piece that carries a reviewer's stance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InlineSegment {
+    pub(crate) pieces: Vec<InlinePiece>,
+}
+
+/// A run of text in an [`InlineSegment`], drawn in the colour of a reviewer's stance when it has
+/// one, and dim otherwise.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct InlinePiece {
+    pub(crate) text: String,
+    pub(crate) stance: Option<domain::pr_reviewer::Stance>,
+}
+
+impl InlineSegment {
+    /// Its text, every piece in order.
+    pub(crate) fn text(&self) -> String {
+        self.pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect()
+    }
+}
+
+impl From<String> for InlineSegment {
+    fn from(text: String) -> Self {
+        Self {
+            pieces: vec![InlinePiece { text, stance: None }],
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct LineParts {
     pub(crate) separator: RowSeparator,
     pub(crate) primary: Vec<String>,
-    pub(crate) dim_inline: Vec<String>,
+    pub(crate) dim_inline: Vec<InlineSegment>,
     pub(crate) source: Option<String>,
     /// Text the `/` filter matches but the row does not show, such as the
     /// owner a repo row leaves out. Never rendered.
@@ -130,14 +163,16 @@ pub(crate) struct LineParts {
 
 impl LineParts {
     pub(crate) fn flat(&self) -> String {
-        self.primary.join(" · ") + &self.dim_inline.join(" · ")
+        let inline: Vec<String> = self.dim_inline.iter().map(InlineSegment::text).collect();
+        self.primary.join(" · ") + &inline.join(" · ")
     }
 
     pub(crate) fn all_text(&self) -> String {
+        let inline: Vec<String> = self.dim_inline.iter().map(InlineSegment::text).collect();
         let mut parts: Vec<&str> = vec![&self.category];
         parts.extend(self.subcategory.as_deref());
         parts.extend(self.primary.iter().map(String::as_str));
-        parts.extend(self.dim_inline.iter().map(String::as_str));
+        parts.extend(inline.iter().map(String::as_str));
         if let Some(s) = &self.source {
             parts.push(s);
         }

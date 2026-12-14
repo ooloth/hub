@@ -1,17 +1,21 @@
 ---
 source: ui/tui/src/render/pr_detail_columns.rs
-expression: "text.join(\"\\n\")"
+expression: "column_text(&pr_with_all_fields(), H)"
 ---
-checks     ✓ passing
-status     Approved
-reviews    2 approvals
-comments   5 comments
-blocker    conflict
-diff       +110 −15 in 2 files
-author     @alice
-updated    3d ago
-repo       ooloth/hub
-branch     feat/two-col
+checks      ✓ passing
+status      Changes requested
+reviewers   ✓ Approved-0, Approved-1
+            ✗ ChangesRequested-0
+            ○ copilot-pull-request-revie
+              wer, you, grace
+            ● tidy-dev, a team
+comments    5 comments
+blocker     conflict
+diff        +110 −15 in 2 files
+author      @alice
+updated     3d ago
+repo        ooloth/hub
+branch      feat/two-col
 
 ────────────────────────────────────────
 ui/tui/src/render/m…  +30 −10

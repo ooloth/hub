@@ -4,6 +4,9 @@ use ratatui::{
     text::Span,
 };
 
+use super::stance_color;
+use crate::display::InlineSegment;
+
 pub(crate) const fn urgency_color(u: domain::Urgency) -> Color {
     match u {
         domain::Urgency::Critical => Color::Red,
@@ -40,23 +43,27 @@ pub(crate) fn hint_spans(
         .collect()
 }
 
-pub(crate) fn segment_chars(segments: &[String]) -> usize {
-    segments.iter().map(|s| s.chars().count()).sum::<usize>() + segments.len().saturating_sub(1) * 3
+/// How many characters `segments` take once joined by ` · `.
+pub(crate) fn inline_segment_chars(segments: &[InlineSegment]) -> usize {
+    segments
+        .iter()
+        .map(|segment| segment.text().chars().count())
+        .sum::<usize>()
+        + segments.len().saturating_sub(1) * 3
 }
 
+/// Draws as much of `segments` as `chars` holds, joined by ` · `: a piece with a reviewer's stance
+/// in that stance's colour, and everything else in `style`.
 #[allow(clippy::indexing_slicing)] // bounds maintained: pos < chars.len() at each use site
-pub(crate) fn push_segments(
+pub(crate) fn push_inline_segments(
     spans: &mut Vec<Span<'static>>,
-    segments: &[String],
+    segments: &[InlineSegment],
     chars: &[char],
     style: Style,
     bullet_color: Color,
 ) {
-    if chars.is_empty() {
-        return;
-    }
     let mut pos = 0;
-    for (i, seg) in segments.iter().enumerate() {
+    for (i, segment) in segments.iter().enumerate() {
         if pos >= chars.len() {
             break;
         }
@@ -66,20 +73,24 @@ pub(crate) fn push_segments(
                 spans.push(bullet_span(bullet_color));
             } else {
                 let partial: String = chars[pos..sep_end].iter().collect();
-                if !partial.is_empty() {
-                    spans.push(Span::styled(partial, style));
-                }
+                spans.push(Span::styled(partial, style));
             }
             pos = sep_end;
         }
-        if pos >= chars.len() {
-            break;
-        }
-        let take = seg.chars().count().min(chars.len() - pos);
-        if take > 0 {
-            let text: String = chars[pos..pos + take].iter().collect();
-            spans.push(Span::styled(text, style));
-            pos += take;
+        for piece in &segment.pieces {
+            if pos >= chars.len() {
+                break;
+            }
+            let take = piece.text.chars().count().min(chars.len() - pos);
+            if take > 0 {
+                let text: String = chars[pos..pos + take].iter().collect();
+                let piece_style = match piece.stance {
+                    Some(stance) => Style::default().fg(stance_color(stance)),
+                    None => style,
+                };
+                spans.push(Span::styled(text, piece_style));
+                pos += take;
+            }
         }
     }
 }

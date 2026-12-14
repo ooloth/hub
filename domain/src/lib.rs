@@ -48,6 +48,8 @@ pub mod pr_authors;
 pub mod pr_group;
 /// Which pull request something is about.
 pub mod pr_id;
+/// Everyone who reviewed a pull request, and where each of them stands on it.
+pub mod pr_reviewer;
 /// Whether a pull request is waiting on me, and why.
 pub mod pr_turn;
 /// What a window hub opens on a pull request does there.
