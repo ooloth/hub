@@ -167,7 +167,7 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
             .review_requests
             .nodes
             .iter()
-            .map(|request| requested(request.requested_reviewer.as_ref()))
+            .map(|request| requested(request.requested_reviewer.as_ref(), me))
             .collect(),
         open_threads: nodes
             .review_threads
@@ -228,11 +228,12 @@ fn participant(actor: &Actor, me: &str) -> Participant {
 
 /// Who a review is requested from. A reviewer this token cannot see, which GitHub returns as
 /// `null` for a team on a public repository, is still someone else being asked, so it counts.
-fn requested(reviewer: Option<&RequestedReviewer>) -> Requested {
+fn requested(reviewer: Option<&RequestedReviewer>, me: &str) -> Requested {
     let Some(reviewer) = reviewer else {
         return Requested::Team("an unseen reviewer".to_string());
     };
     match (reviewer.typename.as_str(), &reviewer.login) {
+        ("User", Some(login)) if login == me => Requested::Me,
         ("User" | "Mannequin", Some(login)) => Requested::Person(login.clone()),
         ("Bot", Some(login)) => Requested::Bot(login.clone()),
         (typename, _) => Requested::Team(typename.to_string()),
@@ -535,10 +536,11 @@ mod tests {
     }
 
     #[test]
-    fn requests_are_read_as_people_bots_or_teams() {
+    fn requests_are_read_as_me_people_bots_or_teams() {
         let activity = read(serde_json::json!({
-            "reviewRequests": { "totalCount": 5, "nodes": [
+            "reviewRequests": { "totalCount": 6, "nodes": [
                 { "requestedReviewer": { "__typename": "User", "login": "ada" } },
+                { "requestedReviewer": { "__typename": "User", "login": "ooloth" } },
                 { "requestedReviewer": { "__typename": "Bot", "login": "Copilot" } },
                 { "requestedReviewer": { "__typename": "Team" } },
                 { "requestedReviewer": { "__typename": "EnterpriseTeam" } },
@@ -550,6 +552,7 @@ mod tests {
             activity.requests,
             vec![
                 Requested::Person("ada".to_string()),
+                Requested::Me,
                 Requested::Bot("Copilot".to_string()),
                 Requested::Team("Team".to_string()),
                 Requested::Team("EnterpriseTeam".to_string()),

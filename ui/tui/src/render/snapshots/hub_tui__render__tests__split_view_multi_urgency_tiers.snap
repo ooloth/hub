@@ -9,11 +9,11 @@ expression: screen_text(&buf)
 │PR · review requested · Fix #1 · alice · no reviews                                                         repo · now│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
-│(no description)                                                       │ checks      (none)                           │
-│                                                                       │ status      0 reviews                        │
-│                                                                       │ comments    0 comments                       │
+│(no description)                                                       │ author      @alice                           │
 │                                                                       │ diff        +0 −0 in 0 files                 │
-│                                                                       │ author      @alice                           │
+│                                                                       │ status      0 reviews                        │
+│                                                                       │ checks      (none)                           │
+│                                                                       │ comments    0 comments                       │
 │                                                                       │ updated     now ago                          │
 │                                                                       │ repo        owner/repo                       │
 │                                                                       │ branch      feat/fix                         │

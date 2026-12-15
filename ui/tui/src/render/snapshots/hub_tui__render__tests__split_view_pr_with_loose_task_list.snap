@@ -6,11 +6,11 @@ expression: screen_text(&buf)
 │PR · review requested · Fix #1 · alice · no reviews                                                         repo · now│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
-│# How to validate                                                      │ checks      (none)                           │
-│                                                                       │ status      0 reviews                        │
-│- [ ] Check out the branch                                             │ comments    0 comments                       │
-│- [ ] Run this and expect same-code on every line:                     │ diff        +0 −0 in 0 files                 │
-│                                                                       │ author      @alice                           │
+│# How to validate                                                      │ author      @alice                           │
+│                                                                       │ diff        +0 −0 in 0 files                 │
+│- [ ] Check out the branch                                             │ status      0 reviews                        │
+│- [ ] Run this and expect same-code on every line:                     │ checks      (none)                           │
+│                                                                       │ comments    0 comments                       │
 │```sh                                                                  │ updated     now ago                          │
 │./compare.sh                                                           │ repo        owner/repo                       │
 │```                                                                    │ branch      feat/fix                         │

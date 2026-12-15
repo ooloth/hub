@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 24;
+pub const SCHEMA_VERSION: i32 = 25;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -641,6 +641,7 @@ mod tests {
             activity: PrActivity {
                 requests: vec![
                     Requested::Person("bob".to_string()),
+                    Requested::Me,
                     Requested::Bot("a-bot".to_string()),
                     Requested::Team("a-team".to_string()),
                 ],

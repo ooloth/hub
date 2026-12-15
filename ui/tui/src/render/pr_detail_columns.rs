@@ -11,8 +11,8 @@ use super::{dim, stance_color, YELLOW};
 
 /// Metadata lines for the right column of the two-column PR detail pane.
 ///
-/// Returned in display order: checks, status, a reviewers row per kind of reviewer (if any), comments,
-/// blocker (if any), diff, author, updated, repo, branch — then a separator
+/// Returned in one order for every pull request: author, diff, status, blocker (if any), checks, a
+/// reviewers row per kind of reviewer (if any), comments, updated, repo, branch — then a separator
 /// and the per-file list. Files that don't fit within `available_height` are
 /// clipped with a "+N more…" hint.
 pub(super) fn pr_right_column_lines(
@@ -23,19 +23,18 @@ pub(super) fn pr_right_column_lines(
 ) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
 
-    lines.push(field_row_spans("checks", check_status_spans(pr.ci_status)));
+    lines.push(field_row_plain("author", &format!("@{}", pr.author)));
+
+    let additions: u32 = pr.changed_files.iter().map(|f| f.additions).sum();
+    let deletions: u32 = pr.changed_files.iter().map(|f| f.deletions).sum();
+    let mut diff = diff_spans(additions, deletions);
+    diff.push(Span::raw(format!(" in {} files", pr.total_changed_files)));
+    lines.push(field_row_spans("diff", diff));
+
     lines.push(field_row_spans(
         "status",
         review_status_spans(pr.review_status(), !pr.activity.reviewers().is_empty()),
     ));
-
-    lines.extend(reviewer_lines(pr, width));
-
-    let comment_label = match pr.comment_count {
-        1 => "1 comment".to_string(),
-        n => format!("{n} comments"),
-    };
-    lines.push(field_row_plain("comments", &comment_label));
 
     if let Some(blocker) = pr.merge_readiness.blocker() {
         lines.push(field_row_spans(
@@ -47,13 +46,16 @@ pub(super) fn pr_right_column_lines(
         ));
     }
 
-    let additions: u32 = pr.changed_files.iter().map(|f| f.additions).sum();
-    let deletions: u32 = pr.changed_files.iter().map(|f| f.deletions).sum();
-    let mut diff = diff_spans(additions, deletions);
-    diff.push(Span::raw(format!(" in {} files", pr.total_changed_files)));
-    lines.push(field_row_spans("diff", diff));
+    lines.push(field_row_spans("checks", check_status_spans(pr.ci_status)));
 
-    lines.push(field_row_plain("author", &format!("@{}", pr.author)));
+    lines.extend(reviewer_lines(pr, width));
+
+    let comment_label = match pr.comment_count {
+        1 => "1 comment".to_string(),
+        n => format!("{n} comments"),
+    };
+    lines.push(field_row_plain("comments", &comment_label));
+
     lines.push(field_row_plain(
         "updated",
         &format!("{} ago", format_age_short(pr.age)),
@@ -163,7 +165,7 @@ fn participant_name(participant: &Participant) -> String {
 }
 
 /// Who a review is still requested from: the teams counted together first, then each person or
-/// bot by login. hub's token cannot read a team's name, and a reviewer it cannot see at all is
+/// bot by login, with me as `you`. hub's token cannot read a team's name, and a reviewer it cannot see at all is
 /// almost always a team, so both count as one team each.
 fn requested_names(requests: &[Requested]) -> Vec<String> {
     let teams = requests
@@ -177,6 +179,7 @@ fn requested_names(requests: &[Requested]) -> Vec<String> {
     };
     let logins = requests.iter().filter_map(|request| match request {
         Requested::Person(login) | Requested::Bot(login) => Some(login.clone()),
+        Requested::Me => Some("you".to_string()),
         Requested::Team(_) => None,
     });
     team_label.into_iter().chain(logins).collect()
@@ -535,6 +538,7 @@ mod tests {
     #[case::two_unseen_and_a_person(vec![unseen(), person("AFTownsend"), unseen()], "2 teams, AFTownsend")]
     #[case::a_team_and_an_unseen_reviewer(vec![Requested::Team("Team".to_string()), unseen()], "2 teams")]
     #[case::people_only(vec![person("ada"), Requested::Bot("Copilot".to_string())], "ada, Copilot")]
+    #[case::me(vec![unseen(), person("RPSeq"), Requested::Me], "a team, RPSeq, you")]
     fn requested_teams_are_counted_together_ahead_of_people(
         #[case] requests: Vec<Requested>,
         #[case] expected: &str,
@@ -553,6 +557,39 @@ mod tests {
                 format!("reviewers   ● {expected}"),
                 Some(crate::render::YELLOW)
             )]
+        );
+    }
+
+    #[rstest]
+    #[case::a_peers_pr(PrKind::ToReview)]
+    #[case::my_pr(PrKind::Mine)]
+    fn the_fields_follow_one_order_for_every_pr(#[case] kind: PrKind) {
+        let pr = PullRequest {
+            kind,
+            ..pr_with_all_fields()
+        };
+        let labels: Vec<String> = pr_right_column_lines(&pr, W, H, dim())
+            .iter()
+            .map(line_text)
+            .take_while(|text| !text.is_empty())
+            .filter_map(|text| text.split_whitespace().next().map(str::to_string))
+            .filter(|word| word.chars().all(|c| c.is_ascii_lowercase()))
+            .collect();
+
+        assert_eq!(
+            labels,
+            vec![
+                "author",
+                "diff",
+                "status",
+                "blocker",
+                "checks",
+                "reviewers",
+                "comments",
+                "updated",
+                "repo",
+                "branch",
+            ]
         );
     }
 

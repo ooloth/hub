@@ -40,6 +40,7 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
               {
                 "Person": "bob"
               },
+              "Me",
               {
                 "Bot": "a-bot"
               },
@@ -183,5 +184,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 24
+  "schema_version": 25
 }

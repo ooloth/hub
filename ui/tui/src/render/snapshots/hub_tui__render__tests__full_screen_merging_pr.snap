@@ -3,11 +3,11 @@ source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
-│## Summary                                                             │ checks      (none)                           │
-│                                                                       │ status      0 reviews                        │
-│Adds a detail screen for PRs.                                          │ comments    2 comments                       │
+│## Summary                                                             │ author      @ooloth                          │
 │                                                                       │ diff        +0 −0 in 0 files                 │
-│## Why                                                                 │ author      @ooloth                          │
+│Adds a detail screen for PRs.                                          │ status      0 reviews                        │
+│                                                                       │ checks      (none)                           │
+│## Why                                                                 │ comments    2 comments                       │
 │                                                                       │ updated     1d ago                           │
 │Readability from terminal without leaving the TUI.                     │ repo        ooloth/hub                       │
 │                                                                       │ branch      feat/pr-detail                   │

@@ -31,6 +31,8 @@ impl Participant {
 /// Someone a review is still requested from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Requested {
+    /// Me.
+    Me,
     /// A person, by login.
     Person(String),
     /// A bot, such as Copilot, by login.
@@ -45,7 +47,7 @@ impl Requested {
     fn is_for(&self, login: &str) -> bool {
         match self {
             Self::Person(requested) | Self::Bot(requested) => requested == login,
-            Self::Team(_) => false,
+            Self::Me | Self::Team(_) => false,
         }
     }
 }
