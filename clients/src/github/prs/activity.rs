@@ -8,14 +8,16 @@ use domain::pr_activity::{
 use serde::Deserialize;
 
 /// The fields every read of a pull request's fields asks for so that whose move it is, and who
-/// reviewed it, can be read. `recentReviews` also gives the comment reviews the reviewer counts
-/// show, so trimming it empties them even though no turn rule reads them.
+/// reviewed it, can be read. `latestReviews` gives each reviewer's newest review that is not
+/// pending (GitHub's schema description, read 2026-12-15), which names everyone who left only
+/// comment reviews however many reviews the pull request has; no turn rule reads it.
 ///
 /// GitHub prices a query by its `first` and `last` arguments before it runs. A read of 10 pull
-/// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the hourly rate limit and asks for 10,320 of the 500,000
-/// nodes a query may ask for. Reading each thread's first comment as well, to see who opened it,
-/// raises the cost to 11 points (both read with `rateLimit(dryRun: true)` on 2026-11-30), so it is
-/// not read.
+/// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the
+/// hourly rate limit and asks for 11,320 of the 500,000 nodes a query may ask for, read with
+/// `rateLimit(dryRun: true)` on 2026-12-15. Reading each thread's first comment as well, to see
+/// who opened it, raised the same read without `latestReviews` from 6 to 11 points (read
+/// 2026-11-30), so it is not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
             latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
             reviewRequests(first: 20) { totalCount nodes { requestedReviewer { __typename
@@ -24,6 +26,7 @@ pub(super) const ACTIVITY_FIELDS: &str = "
                 comments(last: 10) { nodes { author { __typename login } createdAt body } }
             } }
             recentReviews: reviews(last: 100) { nodes { state author { __typename login } submittedAt body } }
+            latestReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
             recentComments: comments(last: 100) { nodes { author { login } createdAt } }";
 
 /// The activity fields of one pull request in a read of its fields. Every read asks for all of
@@ -38,6 +41,8 @@ pub(super) struct ActivityNodes {
     pub(super) review_threads: Connection<ThreadNode>,
     #[serde(rename = "recentReviews")]
     recent_reviews: Connection<ReviewNode>,
+    #[serde(rename = "latestReviews")]
+    latest_reviews: Connection<LatestReviewNode>,
     #[serde(rename = "recentComments")]
     recent_comments: Connection<TopLevelCommentNode>,
 }
@@ -131,6 +136,16 @@ struct ReviewNode {
     body: String,
 }
 
+/// A reviewer's newest review, whatever its state.
+#[derive(Deserialize)]
+struct LatestReviewNode {
+    state: String,
+    author: Option<Actor>,
+    /// `None` for a `PENDING` review, which has not been submitted.
+    #[serde(rename = "submittedAt")]
+    submitted_at: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct TopLevelCommentNode {
     author: Option<CommentAuthor>,
@@ -154,13 +169,13 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
         .recent_reviews
         .nodes
         .iter()
-        .filter(|review| review.author.as_ref().is_some_and(|a| a.login == me))
+        .filter(|review| review.author.as_ref().is_some_and(|a| is_me(&a.login, me)))
         .filter_map(|review| time(review.submitted_at.as_deref()?));
     let my_comments = nodes
         .recent_comments
         .nodes
         .iter()
-        .filter(|comment| comment.author.as_ref().is_some_and(|a| a.login == me))
+        .filter(|comment| comment.author.as_ref().is_some_and(|a| is_me(&a.login, me)))
         .filter_map(|comment| time(&comment.created_at));
     PrActivity {
         requests: nodes
@@ -183,7 +198,7 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
                 .iter()
                 .filter_map(|verdict| latest_verdict(verdict, me)),
         ),
-        commenters: commenters(&nodes.recent_reviews.nodes, me, author),
+        commenters: commenters(&nodes.latest_reviews.nodes, me, author),
         bodies: nodes
             .recent_reviews
             .nodes
@@ -194,30 +209,41 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
     }
 }
 
-/// Everyone but `author` who submitted a comment review among `reviews`, each once, oldest first.
+/// Everyone but `author` whose newest review in `latest` is a submitted comment review, oldest
+/// first. Someone whose newest review is a verdict is read from their verdict instead.
 ///
-/// GitHub records each reply in a review thread as a comment review, so the author's replies in
-/// their own threads would otherwise make them a reviewer of their own pull request. `reviews` is
-/// the newest 100, so someone whose only comment review is older than that is not read.
-fn commenters(reviews: &[ReviewNode], me: &str, author: &str) -> Vec<Participant> {
-    let mut commenters: Vec<Participant> = Vec::new();
-    let submitted_comments = reviews
+/// GitHub records each single comment, a reply in a thread included, as a comment review, so the
+/// author's replies in their own threads would otherwise make them a reviewer of their own pull
+/// request. `latest` holds one review per reviewer, so the check for a repeat only matters if
+/// GitHub ever lists someone twice.
+fn commenters(latest: &[LatestReviewNode], me: &str, author: &str) -> Vec<Participant> {
+    let mut submitted: Vec<(DateTime<Utc>, Participant)> = latest
         .iter()
-        .filter(|review| review.state == "COMMENTED" && review.submitted_at.is_some());
-    for review in submitted_comments {
-        let Some(actor) = review.author.as_ref() else {
-            continue;
-        };
-        let commenter = participant(actor, me);
-        if actor.login != author && !commenters.contains(&commenter) {
+        .filter(|review| review.state == "COMMENTED")
+        .filter_map(|review| {
+            let actor = review.author.as_ref()?;
+            let at = time(review.submitted_at.as_deref()?)?;
+            (!actor.login.eq_ignore_ascii_case(author)).then(|| (at, participant(actor, me)))
+        })
+        .collect();
+    submitted.sort_by_key(|(at, _)| *at);
+    let mut commenters: Vec<Participant> = Vec::new();
+    for (_, commenter) in submitted {
+        if !commenters.contains(&commenter) {
             commenters.push(commenter);
         }
     }
     commenters
 }
 
+/// Whether `login` is `me`. GitHub logins ignore case, so `Ooloth` in `hub.toml` is the account
+/// GitHub spells `ooloth`.
+const fn is_me(login: &str, me: &str) -> bool {
+    login.eq_ignore_ascii_case(me)
+}
+
 fn participant(actor: &Actor, me: &str) -> Participant {
-    if actor.login == me {
+    if is_me(&actor.login, me) {
         Participant::Me
     } else if actor.typename == "Bot" {
         Participant::Bot(actor.login.clone())
@@ -233,7 +259,7 @@ fn requested(reviewer: Option<&RequestedReviewer>, me: &str) -> Requested {
         return Requested::Team("an unseen reviewer".to_string());
     };
     match (reviewer.typename.as_str(), &reviewer.login) {
-        ("User", Some(login)) if login == me => Requested::Me,
+        ("User", Some(login)) if is_me(login, me) => Requested::Me,
         ("User" | "Mannequin", Some(login)) => Requested::Person(login.clone()),
         ("Bot", Some(login)) => Requested::Bot(login.clone()),
         (typename, _) => Requested::Team(typename.to_string()),
@@ -320,6 +346,7 @@ mod tests {
             "reviewRequests": { "totalCount": 0, "nodes": [] },
             "reviewThreads": { "nodes": [] },
             "recentReviews": { "nodes": [] },
+            "latestReviews": { "nodes": [] },
             "recentComments": { "nodes": [] }
         });
         let serde_json::Value::Object(fields) = json else {
@@ -337,9 +364,11 @@ mod tests {
         activity(&nodes(json), "ooloth", "ooloth")
     }
 
-    /// The review fields GitHub sent for cli/cli#15159 on 2026-12-11, opened by `babakks`.
-    /// `BagToad` approved, then replied in a thread, which GitHub records as a comment review.
-    /// Copilot left a comment review, and `babakks` replied in two threads.
+    /// The review fields GitHub sent for cli/cli#15159, opened by `babakks`, read on 2026-12-11
+    /// and `latestReviews` on 2026-12-15. `BagToad` approved, then left a single inline comment,
+    /// which GitHub records as a comment review. Copilot left a comment review, and `babakks`
+    /// replied twice in `BagToad`'s thread. `latestReviews` gives each reviewer's newest review and
+    /// leaves `babakks` out.
     fn cli_15159() -> serde_json::Value {
         serde_json::json!({
             "latestOpinionatedReviews": { "nodes": [
@@ -352,12 +381,16 @@ mod tests {
                 { "state": "COMMENTED", "author": { "__typename": "User", "login": "BagToad" }, "submittedAt": "2026-11-25T17:28:19Z", "body": "" },
                 { "state": "COMMENTED", "author": { "__typename": "User", "login": "babakks" }, "submittedAt": "2026-11-25T17:33:05Z", "body": "" },
                 { "state": "COMMENTED", "author": { "__typename": "User", "login": "babakks" }, "submittedAt": "2026-11-25T17:35:25Z", "body": "" }
+            ] },
+            "latestReviews": { "nodes": [
+                { "author": { "__typename": "User", "login": "BagToad" }, "state": "COMMENTED", "submittedAt": "2026-11-25T17:28:19Z" },
+                { "author": { "__typename": "Bot", "login": "copilot-pull-request-reviewer" }, "state": "COMMENTED", "submittedAt": "2026-11-25T16:42:02Z" }
             ] }
         })
     }
 
     #[test]
-    fn everyone_but_the_author_who_left_a_comment_review_is_a_commenter() {
+    fn everyone_but_the_author_whose_newest_review_is_a_comment_review_is_a_commenter() {
         let activity = activity(&nodes(cli_15159()), "ooloth", "babakks");
 
         assert_eq!(
@@ -378,7 +411,39 @@ mod tests {
     fn only_a_submitted_comment_review_makes_someone_a_commenter(
         #[case] review: serde_json::Value,
     ) {
-        let activity = read(serde_json::json!({ "recentReviews": { "nodes": [review] } }));
+        let activity = read(serde_json::json!({ "latestReviews": { "nodes": [review] } }));
+
+        assert_eq!(activity.commenters, Vec::<Participant>::new());
+    }
+
+    /// Every reply in a thread is a review, so on a long pull request someone's only comment
+    /// review can be older than the newest 100. Each reviewer's newest review still names them.
+    #[test]
+    fn a_commenter_older_than_the_newest_reviews_is_still_read() {
+        let activity = read(serde_json::json!({
+            "recentReviews": { "nodes": [] },
+            "latestReviews": { "nodes": [
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ada" }, "submittedAt": "2026-05-16T01:00:00Z" }
+            ] }
+        }));
+
+        assert_eq!(
+            activity.commenters,
+            vec![Participant::Person("ada".to_string())]
+        );
+    }
+
+    /// GitHub has not been seen to list the author in `latestReviews`, and does not document
+    /// that it never will, so the author is left out here too.
+    #[test]
+    fn the_author_is_never_a_commenter_on_their_own_pull_request() {
+        let activity = activity(
+            &nodes(serde_json::json!({ "latestReviews": { "nodes": [
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "Alice" }, "submittedAt": "2026-05-16T01:00:00Z" }
+            ] } })),
+            "ooloth",
+            "alice",
+        );
 
         assert_eq!(activity.commenters, Vec::<Participant>::new());
     }
@@ -386,9 +451,8 @@ mod tests {
     #[test]
     fn my_comment_review_on_someone_elses_pull_request_makes_me_a_commenter() {
         let activity = activity(
-            &nodes(serde_json::json!({ "recentReviews": { "nodes": [
-                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" }, "submittedAt": "2026-11-20T19:37:47Z", "body": "" },
-                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" }, "submittedAt": "2026-11-21T21:06:41Z", "body": "" }
+            &nodes(serde_json::json!({ "latestReviews": { "nodes": [
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" }, "submittedAt": "2026-11-21T21:06:41Z" }
             ] } })),
             "ooloth",
             "alice",
@@ -418,6 +482,12 @@ mod tests {
                   "submittedAt": "2026-05-16T20:33:50Z", "body": "## Pull request overview" },
                 { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" },
                   "submittedAt": "2026-05-16T22:34:13Z", "body": "" }
+            ] },
+            "latestReviews": { "nodes": [
+                { "state": "COMMENTED", "author": { "__typename": "Bot", "login": "copilot-pull-request-reviewer" },
+                  "submittedAt": "2026-05-16T20:33:50Z" },
+                { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" },
+                  "submittedAt": "2026-05-16T22:34:13Z" }
             ] }
         })
     }
@@ -559,6 +629,32 @@ mod tests {
                 Requested::Team("an unseen reviewer".to_string()),
             ]
         );
+    }
+
+    /// GitHub logins ignore case, so `Ooloth` in `hub.toml` is the account GitHub spells `ooloth`.
+    #[test]
+    fn my_login_in_another_case_is_still_me() {
+        let activity = activity(
+            &nodes(serde_json::json!({
+                "reviewRequests": { "totalCount": 1, "nodes": [
+                    { "requestedReviewer": { "__typename": "User", "login": "OOLOTH" } }
+                ] },
+                "recentReviews": { "nodes": [
+                    { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" },
+                      "submittedAt": "2026-05-16T01:00:00Z", "body": "" }
+                ] },
+                "latestReviews": { "nodes": [
+                    { "state": "COMMENTED", "author": { "__typename": "User", "login": "ooloth" },
+                      "submittedAt": "2026-05-16T01:00:00Z" }
+                ] }
+            })),
+            "Ooloth",
+            "alice",
+        );
+
+        assert_eq!(activity.requests, vec![Requested::Me]);
+        assert_eq!(activity.commenters, vec![Participant::Me]);
+        assert_eq!(activity.my_latest, Some(at("2026-05-16T01:00:00Z")));
     }
 
     #[test]

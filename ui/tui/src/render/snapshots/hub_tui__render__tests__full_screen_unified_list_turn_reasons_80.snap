@@ -4,7 +4,7 @@ expression: screen_text(&buf)
 ---
 ╭ All ──────────────────────────────────────────────────────────────────── 1/7 ╮
 │PR · review requested · Notify when a pull request is my turn, with…  hub · 3h│
-│PR · no reviewer · The status bar shows when signals were last upda…  hub · 3h│
+│PR · no review requested · The status bar shows when signals were l…  hub · 3h│
 │PR · ready to merge · Investigation worktrees are removed however t…  hub · 3h│
 │PR · feedback · A reply in a review thread I took part in makes it …  hub · 3h│
 │PR · draft · My pull request is my turn when someone leaves feedbac…  hub · 3h│

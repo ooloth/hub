@@ -38,7 +38,7 @@ answered last waits on a person's reply, and anything waiting on me overrides th
 newest comment is someone else's, changes requested by a reviewer not asked again, or a person's
 review body newer than anything of mine. Each turn has the most useful next move as its reason, in
 this order: `feedback`, `checks failing`, `draft`, `ready to merge` or `conflicts` once it is
-approved, and `no reviewer` when nobody else is asked and nothing waits on anyone. Failing checks
+approved, and `no review requested` when nobody else is asked and nothing waits on anyone. Failing checks
 and an approval come before a pending request too, and an approved pull request blocked by anything
 but a running check is read as not approved.
 

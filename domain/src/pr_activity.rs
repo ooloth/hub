@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Someone who took part in a pull request.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Participant {
     /// Me, or an agent acting under my account, which hub cannot tell apart.
     Me,
@@ -148,8 +148,9 @@ pub struct PrActivity {
     pub open_threads: Vec<OpenThread>,
     /// Each reviewer's latest approval or request for changes.
     pub verdicts: Vec<LatestVerdict>,
-    /// Everyone but the author who submitted a comment review, each once, whether or not they
-    /// also approved or asked for changes.
+    /// Everyone but the author whose newest review is a comment review, each once. Someone who
+    /// approved or asked for changes before that is also among `verdicts`; [`PrActivity::reviewers`]
+    /// gives each person one stance.
     pub commenters: Vec<Participant>,
     /// Reviews people left with a body.
     pub bodies: Vec<ReviewBody>,

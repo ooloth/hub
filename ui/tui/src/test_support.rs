@@ -1,5 +1,5 @@
 //! Fixtures shared by the TUI's tests.
-use domain::pr_activity::{LatestVerdict, Opinion, Participant, PrActivity};
+use domain::pr_activity::{LatestVerdict, Opinion, Participant, PrActivity, Requested};
 
 /// My pull request #7 on `ooloth/hub`, from `feat/thing` into `main`, opened just now, with no
 /// body, reviews, CI result or activity. Tests that need other values set them with struct update.
@@ -26,6 +26,22 @@ pub(crate) fn pull_request() -> domain::PullRequest {
         pr_comments: vec![],
         merge_readiness: domain::MergeReadiness::NotYetKnown,
         activity: PrActivity::default(),
+    }
+}
+
+/// Two approvals, a request for changes, three who only commented, and two still asked.
+pub(crate) fn every_kind_of_reviewer() -> PrActivity {
+    PrActivity {
+        commenters: vec![
+            Participant::Bot("copilot-pull-request-reviewer".to_string()),
+            Participant::Me,
+            Participant::Person("grace".to_string()),
+        ],
+        requests: vec![
+            Requested::Person("tidy-dev".to_string()),
+            Requested::Team("Team".to_string()),
+        ],
+        ..verdicts(2, 1)
     }
 }
 

@@ -158,7 +158,7 @@ pub(crate) mod tests {
             Just(TurnReason::ChecksFailing),
             Just(TurnReason::Conflicts),
             Just(TurnReason::ReadyToMerge),
-            Just(TurnReason::NoReviewer),
+            Just(TurnReason::NoReviewRequested),
             Just(TurnReason::Draft),
         ]
     }

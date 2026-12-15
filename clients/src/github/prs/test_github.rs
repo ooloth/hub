@@ -33,6 +33,7 @@ pub(super) fn node_json(author: &str, repo: &str, assignees: &[&str], draft: boo
         "reviewRequests": { "totalCount": 0, "nodes": [] },
         "reviewThreads": { "nodes": [] },
         "recentReviews": { "nodes": [] },
+        "latestReviews": { "nodes": [] },
         "recentComments": { "nodes": [] }
     })
 }

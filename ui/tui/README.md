@@ -114,6 +114,16 @@ Visual constants live in `render/theme.rs` (`urgency_color` and `urgency_style` 
 | `urgency_color(u)` | red / yellow / cyan / blue   | urgency hue for text and bullets |
 | `urgency_style(u)` | `fg(urgency_color(u))`       | urgency-coloured text spans     |
 
+**A pull request's reviews.** A PR row that is not a draft counts its reviewers by where each
+stands, such as `✓ 1  ✗ 1  ○ 2`: `✓` approved, `✗` asked for changes, `○` left only comment
+reviews. Each reviewer counts once, at their latest approval or request for changes, or at
+commented when they have neither (`PrActivity::reviewers`). The row leads with GitHub's decision,
+`approved` or `changes requested`, when no counted verdict accounts for it, and says `no reviews`
+when nobody has reviewed it. The `/` filter matches `approved`, `changes requested` and `commented`
+for the counts a row shows. The detail pane's `reviewers` rows name who stands where, me as `you`,
+then, after a `●`, everyone still asked, with requested teams counted together. Each kind of
+reviewer takes at most two lines.
+
 **Adding a new view:**
 
 1. Add a variant to `Screen` in `state/types.rs`; include a `selected: usize` field if

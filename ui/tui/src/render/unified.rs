@@ -10,7 +10,7 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph},
 };
 
-#[allow(clippy::indexing_slicing)] // bright_end/dim_inline_end are bounded by display_len == display_chars.len()
+#[allow(clippy::indexing_slicing)] // primary_end/secondary_end are bounded by display_len == display_chars.len()
 pub(crate) fn build_unified_list_item(
     text_style: Style,
     bullet_color: Color,
@@ -42,17 +42,15 @@ pub(crate) fn build_unified_list_item(
         .saturating_sub(chrome_total)
         .saturating_sub(category_prefix_width);
 
-    let primary: Vec<crate::display::InlineSegment> =
-        parts.primary.iter().cloned().map(Into::into).collect();
     let flat = parts.flat();
     let display_text = crate::display::truncate_to_width(&flat, content_budget);
     let display_chars: Vec<char> = display_text.chars().collect();
     let display_len = display_chars.len();
 
-    let primary_len = inline_segment_chars(&primary);
-    let inline_len = inline_segment_chars(&parts.dim_inline);
-    let bright_end = display_len.min(primary_len);
-    let dim_inline_end = display_len.min(primary_len + inline_len);
+    let primary_len = inline_segment_chars(&parts.primary);
+    let inline_len = inline_segment_chars(&parts.secondary);
+    let primary_end = display_len.min(primary_len);
+    let secondary_end = display_len.min(primary_len + inline_len);
 
     let padding = content_budget.saturating_sub(display_len);
 
@@ -75,15 +73,15 @@ pub(crate) fn build_unified_list_item(
     spans.push(separator);
     push_inline_segments(
         &mut spans,
-        &primary,
-        &display_chars[..bright_end],
+        &parts.primary,
+        &display_chars[..primary_end],
         Style::default(),
         bullet_color,
     );
     push_inline_segments(
         &mut spans,
-        &parts.dim_inline,
-        &display_chars[bright_end..dim_inline_end],
+        &parts.secondary,
+        &display_chars[primary_end..secondary_end],
         dim(),
         bullet_color,
     );
@@ -508,7 +506,7 @@ mod tests {
     #[test]
     fn a_row_cut_short_inside_its_counts_keeps_the_colours_it_shows() {
         use ratatui::style::Color;
-        // 60 columns end the row between the second count and the third.
+        // 60 columns end the row inside the second count.
         assert_eq!(
             review_symbol_colors(60),
             vec![

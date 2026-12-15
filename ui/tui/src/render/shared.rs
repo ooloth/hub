@@ -47,13 +47,14 @@ pub(crate) fn hint_spans(
 pub(crate) fn inline_segment_chars(segments: &[InlineSegment]) -> usize {
     segments
         .iter()
-        .map(|segment| segment.text().chars().count())
+        .flat_map(|segment| &segment.pieces)
+        .map(|piece| piece.text.chars().count())
         .sum::<usize>()
         + segments.len().saturating_sub(1) * 3
 }
 
-/// Draws as much of `segments` as `chars` holds, joined by ` · `: a piece with a reviewer's stance
-/// in that stance's colour, and everything else in `style`.
+/// Draws as much of `segments` as `chars` holds, joined by ` · `: a whole ` · ` in `bullet_color`,
+/// a piece with a reviewer's stance in that stance's colour, and everything else in `style`.
 #[allow(clippy::indexing_slicing)] // bounds maintained: pos < chars.len() at each use site
 pub(crate) fn push_inline_segments(
     spans: &mut Vec<Span<'static>>,

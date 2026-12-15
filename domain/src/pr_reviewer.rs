@@ -2,7 +2,11 @@
 //!
 //! GitHub offers a reviewer three choices: approve, request changes, or comment. A reviewer's
 //! latest approval or request for changes is where they stand, since GitHub keeps counting an
-//! approval after a later comment review. Someone who has only ever commented stands at commented.
+//! approval after a later comment review: on cli/cli#15159, `BagToad` approved and then left a
+//! comment review, and its `reviewDecision` stayed `APPROVED` and `latestOpinionatedReviews` kept
+//! the approval (read 2026-12-15). Someone who has only ever commented stands at commented.
+use std::collections::HashSet;
+
 use crate::pr_activity::{Opinion, Participant, PrActivity};
 
 /// Where a reviewer stands on a pull request.
@@ -14,6 +18,11 @@ pub enum Stance {
     ChangesRequested,
     /// They left comment reviews and no verdict.
     Commented,
+}
+
+impl Stance {
+    /// Every stance, in the order they are shown.
+    pub const ALL: [Self; 3] = [Self::Approved, Self::ChangesRequested, Self::Commented];
 }
 
 /// Someone who reviewed a pull request.
@@ -34,25 +43,24 @@ impl PrActivity {
     /// cause.
     #[must_use]
     pub fn reviewers(&self) -> Vec<Reviewer> {
-        let judged = self.verdicts.iter().map(|verdict| Reviewer {
+        let judged: HashSet<&Participant> = self.verdicts.iter().map(|v| &v.by).collect();
+        let verdicts = self.verdicts.iter().map(|verdict| Reviewer {
             by: verdict.by.clone(),
             stance: stance_of(verdict.opinion),
         });
         let only_commented = self
             .commenters
             .iter()
-            .filter(|commenter| !self.verdicts.iter().any(|v| &v.by == *commenter))
+            .filter(|commenter| !judged.contains(commenter))
             .map(|commenter| Reviewer {
                 by: commenter.clone(),
                 stance: Stance::Commented,
             });
-        let reviewers: Vec<Reviewer> = judged.chain(only_commented).collect();
-        for (i, reviewer) in reviewers.iter().enumerate() {
+        let reviewers: Vec<Reviewer> = verdicts.chain(only_commented).collect();
+        let mut listed = HashSet::new();
+        for reviewer in &reviewers {
             assert!(
-                !reviewers
-                    .iter()
-                    .take(i)
-                    .any(|earlier| earlier.by == reviewer.by),
+                listed.insert(&reviewer.by),
                 "{:?} is listed as a reviewer twice",
                 reviewer.by
             );

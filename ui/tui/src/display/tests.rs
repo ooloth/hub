@@ -292,13 +292,13 @@ fn group_key_gcp_returns_key() {
     domain::MergeReadiness::Blocked(domain::MergeBlocker::Conflict),
     Some("conflicts")
 )]
-#[case::mine_with_no_reviewer(
+#[case::mine_with_no_review_requested(
     domain::PrKind::Mine,
     false,
     0,
     0,
     domain::MergeReadiness::Ready,
-    Some("no reviewer")
+    Some("no review requested")
 )]
 #[case::mine_with_changes_requested(
     domain::PrKind::Mine,
@@ -417,12 +417,12 @@ fn no_signals_make_no_rows() {
     assert!(build_unified(vec![], &Filter::default()).is_empty());
 }
 
-// issue() fields: primary="Fix bug", dim_inline=" (#7)", source="owner/repo",
+// issue() fields: primary="Fix bug", inline=" (#7)", source="owner/repo",
 // category="Issue", age=Duration::zero()->"now"
 #[rstest]
 #[case("Fix bug")] // primary
 #[case("fix bug")] // primary, case-insensitive
-#[case("#7")] // dim_inline
+#[case("#7")] // inline
 #[case("owner/repo")] // source
 #[case("Issue")] // category
 #[case("now")] // age
@@ -634,7 +634,7 @@ fn every_stance() -> domain::pr_activity::PrActivity {
     }
 }
 
-/// My comment reviews, as on someone else's pull request I reviewed and did not approve.
+/// My comment reviews, and no verdict from me.
 fn my_comments() -> domain::pr_activity::PrActivity {
     domain::pr_activity::PrActivity {
         commenters: vec![domain::pr_activity::Participant::Me],
@@ -652,7 +652,7 @@ fn review_text(
         review_decision: decision,
         ..reviewed(domain::PrKind::Mine, 0, 0)
     }));
-    line.dim_inline[2].text()
+    line.secondary[2].text()
 }
 
 #[rstest]
@@ -670,12 +670,57 @@ fn review_text(
     Some(domain::ReviewDecision::ChangesRequested),
     "changes requested"
 )]
+// GitHub's decision stays in the row whenever no counted verdict accounts for it, such as a
+// verdict from a deleted account beside someone's comment reviews.
+#[case::changes_decided_with_only_comment_reviews_counted(
+    my_comments(),
+    Some(domain::ReviewDecision::ChangesRequested),
+    "changes requested  ○ 1"
+)]
+#[case::approval_decided_with_only_comment_reviews_counted(
+    my_comments(),
+    Some(domain::ReviewDecision::Approved),
+    "approved  ○ 1"
+)]
+#[case::a_counted_approval_while_more_reviews_are_required(
+    crate::test_support::verdicts(1, 0),
+    Some(domain::ReviewDecision::ReviewRequired),
+    "✓ 1"
+)]
+#[case::changes_decided_beside_only_counted_approvals(
+    crate::test_support::verdicts(1, 0),
+    Some(domain::ReviewDecision::ChangesRequested),
+    "changes requested  ✓ 1"
+)]
+#[case::a_decision_its_counted_verdicts_account_for(
+    crate::test_support::verdicts(1, 1),
+    Some(domain::ReviewDecision::ChangesRequested),
+    "✓ 1  ✗ 1"
+)]
 fn a_pr_row_counts_its_reviewers_by_where_they_stand(
     #[case] activity: domain::pr_activity::PrActivity,
     #[case] decision: Option<domain::ReviewDecision>,
     #[case] expected: &str,
 ) {
     assert_eq!(review_text(activity, decision), expected);
+}
+
+/// The row shows counts as symbols, so the words for each stance shown are what `/` matches.
+#[rstest]
+#[case::approvals("approved")]
+#[case::requests_for_changes("changes requested")]
+#[case::comment_reviews("commented")]
+fn the_filter_finds_a_pr_by_the_stances_its_row_counts(#[case] query: &str) {
+    let line = item_line(&StatusItem::Pr(domain::PullRequest {
+        activity: every_stance(),
+        ..reviewed(domain::PrKind::Mine, 0, 0)
+    }));
+
+    assert!(
+        line.all_text().contains(query),
+        "{query:?} not in {:?}",
+        line.all_text()
+    );
 }
 
 #[test]
@@ -686,7 +731,7 @@ fn each_count_carries_the_stance_it_counts() {
         ..reviewed(domain::PrKind::Mine, 0, 0)
     }));
 
-    let pieces: Vec<(String, Option<Stance>)> = line.dim_inline[2]
+    let pieces: Vec<(String, Option<Stance>)> = line.secondary[2]
         .pieces
         .iter()
         .map(|piece| (piece.text.clone(), piece.stance))
@@ -710,5 +755,5 @@ fn a_draft_row_says_draft_whoever_reviewed_it() {
         ..my_draft()
     }));
 
-    assert_eq!(line.dim_inline[2].text(), "draft");
+    assert_eq!(line.secondary[2].text(), "draft");
 }

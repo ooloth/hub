@@ -20,7 +20,7 @@ pub enum ReasonKind {
     /// It is mine, approved, and nothing stops the merge.
     ReadyToMerge,
     /// It is mine, and nobody else is asked to review it.
-    NoReviewer,
+    NoReviewRequested,
     /// It is mine, and still a draft.
     Draft,
 }
@@ -35,7 +35,7 @@ impl ReasonKind {
             TurnReason::ChecksFailing => Self::ChecksFailing,
             TurnReason::Conflicts => Self::Conflicts,
             TurnReason::ReadyToMerge => Self::ReadyToMerge,
-            TurnReason::NoReviewer => Self::NoReviewer,
+            TurnReason::NoReviewRequested => Self::NoReviewRequested,
             TurnReason::Draft => Self::Draft,
         }
     }
@@ -55,8 +55,8 @@ impl ReasonKind {
             (Self::Conflicts, false) => "have merge conflicts",
             (Self::ReadyToMerge, true) => "is ready to merge",
             (Self::ReadyToMerge, false) => "are ready to merge",
-            (Self::NoReviewer, true) => "hasn't requested reviews",
-            (Self::NoReviewer, false) => "haven't requested reviews",
+            (Self::NoReviewRequested, true) => "hasn't requested reviews",
+            (Self::NoReviewRequested, false) => "haven't requested reviews",
             (Self::Draft, true) => "is still a draft",
             (Self::Draft, false) => "are still drafts",
         };
@@ -76,7 +76,7 @@ mod tests {
     #[case(TurnReason::ChecksFailing, ReasonKind::ChecksFailing)]
     #[case(TurnReason::Conflicts, ReasonKind::Conflicts)]
     #[case(TurnReason::ReadyToMerge, ReasonKind::ReadyToMerge)]
-    #[case(TurnReason::NoReviewer, ReasonKind::NoReviewer)]
+    #[case(TurnReason::NoReviewRequested, ReasonKind::NoReviewRequested)]
     #[case(TurnReason::Draft, ReasonKind::Draft)]
     fn each_reason_has_the_kind_of_the_same_name(
         #[case] reason: TurnReason,

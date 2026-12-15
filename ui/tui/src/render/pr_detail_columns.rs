@@ -1,19 +1,19 @@
-use domain::pr_activity::{Participant, Requested};
 use domain::{CiStatus, PullRequest, ReviewStatus};
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
 };
 
-use crate::display::{format_age_short, merge_blocker_word, stance_symbol, STANCES};
+use crate::display::{format_age_short, merge_blocker_word};
 
-use super::{dim, stance_color, YELLOW};
+use super::dim;
+use super::pr_reviewers::reviewer_lines;
 
 /// Metadata lines for the right column of the two-column PR detail pane.
 ///
-/// Returned in one order for every pull request: author, diff, status, blocker (if any), checks, a
-/// reviewers row per kind of reviewer (if any), comments, updated, repo, branch — then a separator
-/// and the per-file list. Files that don't fit within `available_height` are
+/// Returned in one order for every pull request: author, status, blocker (if any), checks, a
+/// reviewers row per kind of reviewer (if any), comments, diff, updated, repo, branch, then a
+/// separator and the per-file list. Files that don't fit within `available_height` are
 /// clipped with a "+N more…" hint.
 pub(super) fn pr_right_column_lines(
     pr: &PullRequest,
@@ -25,15 +25,9 @@ pub(super) fn pr_right_column_lines(
 
     lines.push(field_row_plain("author", &format!("@{}", pr.author)));
 
-    let additions: u32 = pr.changed_files.iter().map(|f| f.additions).sum();
-    let deletions: u32 = pr.changed_files.iter().map(|f| f.deletions).sum();
-    let mut diff = diff_spans(additions, deletions);
-    diff.push(Span::raw(format!(" in {} files", pr.total_changed_files)));
-    lines.push(field_row_spans("diff", diff));
-
     lines.push(field_row_spans(
         "status",
-        review_status_spans(pr.review_status(), !pr.activity.reviewers().is_empty()),
+        review_status_spans(pr.review_status()),
     ));
 
     if let Some(blocker) = pr.merge_readiness.blocker() {
@@ -55,6 +49,12 @@ pub(super) fn pr_right_column_lines(
         n => format!("{n} comments"),
     };
     lines.push(field_row_plain("comments", &comment_label));
+
+    let additions: u32 = pr.changed_files.iter().map(|f| f.additions).sum();
+    let deletions: u32 = pr.changed_files.iter().map(|f| f.deletions).sum();
+    let mut diff = diff_spans(additions, deletions);
+    diff.push(Span::raw(format!(" in {} files", pr.total_changed_files)));
+    lines.push(field_row_spans("diff", diff));
 
     lines.push(field_row_plain(
         "updated",
@@ -89,10 +89,10 @@ pub(super) fn pr_right_column_lines(
 }
 
 /// How wide a field's label is, the longest label (`reviewers`) included.
-const KEY_WIDTH: usize = 9;
+pub(super) const KEY_WIDTH: usize = 9;
 
 /// The gap between a field's label and its value.
-const KEY_GAP: &str = "   ";
+pub(super) const KEY_GAP: &str = "   ";
 
 fn field_row_plain(key: &str, value: &str) -> Line<'static> {
     Line::from(vec![
@@ -108,116 +108,6 @@ fn field_row_spans(key: &str, value_spans: Vec<Span<'static>>) -> Line<'static> 
     ];
     spans.extend(value_spans);
     Line::from(spans)
-}
-
-/// One row for each kind of reviewer, under the label `reviewers`: everyone who approved, asked
-/// for changes or only commented, then everyone still asked. Each row starts with its kind's
-/// symbol, is drawn in its kind's colour, and wraps its names rather than cutting them short.
-fn reviewer_lines(pr: &PullRequest, width: usize) -> Vec<Line<'static>> {
-    let reviewers = pr.activity.reviewers();
-    let reviewed = STANCES.iter().map(|&stance| {
-        let names: Vec<String> = reviewers
-            .iter()
-            .filter(|reviewer| reviewer.stance == stance)
-            .map(|reviewer| participant_name(&reviewer.by))
-            .collect();
-        (stance_symbol(stance), stance_color(stance), names)
-    });
-    let waiting = (
-        WAITING_SYMBOL,
-        YELLOW,
-        requested_names(&pr.activity.requests),
-    );
-    let names_width = width.saturating_sub(KEY_WIDTH + KEY_GAP.len() + 2).max(1);
-    let mut lines = Vec::new();
-    for (symbol, color, names) in reviewed.chain([waiting]) {
-        if names.is_empty() {
-            continue;
-        }
-        let style = Style::default().fg(color);
-        for (i, text) in wrap_names(&names, names_width).into_iter().enumerate() {
-            let lead = match (lines.is_empty(), i) {
-                (true, 0) => format!("{:<KEY_WIDTH$}", "reviewers"),
-                _ => " ".repeat(KEY_WIDTH),
-            };
-            let marker = match i {
-                0 => format!("{symbol} "),
-                _ => "  ".to_string(),
-            };
-            lines.push(Line::from(vec![
-                Span::styled(lead, dim()),
-                Span::raw(KEY_GAP),
-                Span::styled(format!("{marker}{text}"), style),
-            ]));
-        }
-    }
-    lines
-}
-
-/// The symbol for someone a review is still requested from.
-const WAITING_SYMBOL: &str = "●";
-
-fn participant_name(participant: &Participant) -> String {
-    match participant {
-        Participant::Me => "you".to_string(),
-        Participant::Person(login) | Participant::Bot(login) => login.clone(),
-    }
-}
-
-/// Who a review is still requested from: the teams counted together first, then each person or
-/// bot by login, with me as `you`. hub's token cannot read a team's name, and a reviewer it cannot see at all is
-/// almost always a team, so both count as one team each.
-fn requested_names(requests: &[Requested]) -> Vec<String> {
-    let teams = requests
-        .iter()
-        .filter(|request| matches!(request, Requested::Team(_)))
-        .count();
-    let team_label = match teams {
-        0 => None,
-        1 => Some("a team".to_string()),
-        n => Some(format!("{n} teams")),
-    };
-    let logins = requests.iter().filter_map(|request| match request {
-        Requested::Person(login) | Requested::Bot(login) => Some(login.clone()),
-        Requested::Me => Some("you".to_string()),
-        Requested::Team(_) => None,
-    });
-    team_label.into_iter().chain(logins).collect()
-}
-
-/// `names` joined by `, ` into lines at most `width` characters wide, breaking between names, and
-/// inside a name only when it is wider than a whole line.
-fn wrap_names(names: &[String], width: usize) -> Vec<String> {
-    let last = names.len().saturating_sub(1);
-    let mut lines: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for (i, name) in names.iter().enumerate() {
-        let token = if i == last {
-            name.clone()
-        } else {
-            format!("{name},")
-        };
-        let token_len = token.chars().count();
-        let current_len = current.chars().count();
-        if current.is_empty() {
-            current = token;
-        } else if current_len + 1 + token_len <= width {
-            current = format!("{current} {token}");
-        } else {
-            lines.push(std::mem::take(&mut current));
-            current = token;
-        }
-        while current.chars().count() > width {
-            let head: String = current.chars().take(width).collect();
-            let tail: String = current.chars().skip(width).collect();
-            lines.push(head);
-            current = tail;
-        }
-    }
-    if !current.is_empty() {
-        lines.push(current);
-    }
-    lines
 }
 
 fn diff_spans(additions: u32, deletions: u32) -> Vec<Span<'static>> {
@@ -243,9 +133,9 @@ fn check_status_spans(ci: Option<CiStatus>) -> Vec<Span<'static>> {
     }
 }
 
-/// The `status` row: GitHub's verdict on the pull request, or, when nobody has given one, whether
-/// anyone has `reviewed` it at all.
-fn review_status_spans(status: ReviewStatus, reviewed: bool) -> Vec<Span<'static>> {
+/// The `status` row: where the reviews leave the pull request, as `PullRequest::review_status`
+/// resolves it.
+fn review_status_spans(status: ReviewStatus) -> Vec<Span<'static>> {
     match status {
         ReviewStatus::Approved => {
             vec![Span::styled("Approved", Style::default().fg(Color::Green))]
@@ -256,7 +146,7 @@ fn review_status_spans(status: ReviewStatus, reviewed: bool) -> Vec<Span<'static
                 Style::default().fg(Color::Red),
             )]
         }
-        ReviewStatus::NoReviews if reviewed => vec![Span::styled("Not approved", dim())],
+        ReviewStatus::Commented => vec![Span::styled("Not approved", dim())],
         ReviewStatus::NoReviews => vec![Span::styled("0 reviews", dim())],
     }
 }
@@ -383,41 +273,9 @@ mod tests {
             ],
             total_changed_files: 2,
             merge_readiness: MergeReadiness::Blocked(MergeBlocker::Conflict),
-            activity: every_kind_of_reviewer(),
+            activity: crate::test_support::every_kind_of_reviewer(),
             ..crate::test_support::pull_request()
         }
-    }
-
-    /// Two approvals, a request for changes, three who only commented, and two still asked.
-    fn every_kind_of_reviewer() -> PrActivity {
-        PrActivity {
-            commenters: vec![
-                Participant::Bot("copilot-pull-request-reviewer".to_string()),
-                Participant::Me,
-                Participant::Person("grace".to_string()),
-            ],
-            requests: vec![
-                Requested::Person("tidy-dev".to_string()),
-                Requested::Team("Team".to_string()),
-            ],
-            ..crate::test_support::verdicts(2, 1)
-        }
-    }
-
-    /// The reviewer rows of the right column for `pr`, `width` wide, each as its text and colour.
-    fn reviewer_rows(pr: &PullRequest, width: usize) -> Vec<(String, Option<Color>)> {
-        pr_right_column_lines(pr, width, H, dim())
-            .iter()
-            .skip_while(|line| !line_text(line).starts_with("reviewers"))
-            .take_while(|line| {
-                let text = line_text(line);
-                text.starts_with("reviewers") || text.starts_with(' ')
-            })
-            .map(|line| {
-                let color = line.spans.iter().rev().find_map(|span| span.style.fg);
-                (line_text(line).trim_end().to_string(), color)
-            })
-            .collect()
     }
 
     const W: usize = 40;
@@ -437,60 +295,6 @@ mod tests {
         insta::assert_snapshot!(column_text(&pr_with_all_fields(), H));
     }
 
-    #[test]
-    fn the_reviewer_rows_are_left_out_when_nobody_reviewed_or_is_asked() {
-        let pr = PullRequest {
-            activity: PrActivity::default(),
-            review_decision: None,
-            ..pr_with_all_fields()
-        };
-
-        assert_eq!(reviewer_rows(&pr, W), vec![]);
-    }
-
-    #[test]
-    fn each_kind_of_reviewer_gets_a_row_of_names_in_its_colour() {
-        assert_eq!(
-            reviewer_rows(&pr_with_all_fields(), 80),
-            vec![
-                (
-                    "reviewers   ✓ Approved-0, Approved-1".to_string(),
-                    Some(Color::Green)
-                ),
-                (
-                    "            ✗ ChangesRequested-0".to_string(),
-                    Some(Color::Red)
-                ),
-                (
-                    "            ○ copilot-pull-request-reviewer, you, grace".to_string(),
-                    Some(crate::render::LAVENDER)
-                ),
-                (
-                    "            ● a team, tidy-dev".to_string(),
-                    Some(crate::render::YELLOW)
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn names_that_do_not_fit_wrap_under_the_first_name_instead_of_being_cut_short() {
-        // 40 columns leave 26 for names after the label and the symbol.
-        assert_eq!(
-            reviewer_rows(&pr_with_all_fields(), W)
-                .into_iter()
-                .map(|(text, _)| text)
-                .collect::<Vec<_>>(),
-            vec![
-                "reviewers   ✓ Approved-0, Approved-1",
-                "            ✗ ChangesRequested-0",
-                "            ○ copilot-pull-request-revie",
-                "              wer, you, grace",
-                "            ● a team, tidy-dev",
-            ]
-        );
-    }
-
     /// The text of the right column's `status` row for `pr`.
     fn status_row(pr: &PullRequest) -> String {
         pr_right_column_lines(pr, W, H, dim())
@@ -501,63 +305,35 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nobody_reviewed(PrActivity::default(), "status      0 reviews")]
+    #[case::nobody_reviewed(PrActivity::default(), None, "status      0 reviews")]
     #[case::only_comment_reviews(
         PrActivity { commenters: vec![Participant::Me], ..PrActivity::default() },
+        None,
         "status      Not approved"
     )]
     #[case::only_asked(
         PrActivity { requests: vec![Requested::Person("ada".to_string())], ..PrActivity::default() },
+        None,
         "status      0 reviews"
     )]
-    fn the_status_row_says_not_approved_once_someone_reviewed_without_a_verdict(
+    #[case::approved(crate::test_support::verdicts(2, 0), None, "status      Approved")]
+    #[case::changes_decided_beside_comment_reviews(
+        PrActivity { commenters: vec![Participant::Me], ..PrActivity::default() },
+        Some(domain::ReviewDecision::ChangesRequested),
+        "status      Changes requested"
+    )]
+    fn the_status_row_says_where_the_reviews_leave_it(
         #[case] activity: PrActivity,
+        #[case] decision: Option<domain::ReviewDecision>,
         #[case] expected: &str,
     ) {
         let pr = PullRequest {
             activity,
-            review_decision: None,
+            review_decision: decision,
             ..pr_with_all_fields()
         };
 
         assert_eq!(status_row(&pr), expected);
-    }
-
-    fn unseen() -> Requested {
-        Requested::Team("an unseen reviewer".to_string())
-    }
-
-    fn person(login: &str) -> Requested {
-        Requested::Person(login.to_string())
-    }
-
-    /// hub's token cannot read a team's name, and a reviewer it cannot see at all is almost always
-    /// a team, so each counts as one team, ahead of the people asked.
-    #[rstest]
-    #[case::one_team(vec![Requested::Team("Team".to_string())], "a team")]
-    #[case::two_unseen_and_a_person(vec![unseen(), person("AFTownsend"), unseen()], "2 teams, AFTownsend")]
-    #[case::a_team_and_an_unseen_reviewer(vec![Requested::Team("Team".to_string()), unseen()], "2 teams")]
-    #[case::people_only(vec![person("ada"), Requested::Bot("Copilot".to_string())], "ada, Copilot")]
-    #[case::me(vec![unseen(), person("RPSeq"), Requested::Me], "a team, RPSeq, you")]
-    fn requested_teams_are_counted_together_ahead_of_people(
-        #[case] requests: Vec<Requested>,
-        #[case] expected: &str,
-    ) {
-        let pr = PullRequest {
-            activity: PrActivity {
-                requests,
-                ..PrActivity::default()
-            },
-            ..pr_with_all_fields()
-        };
-
-        assert_eq!(
-            reviewer_rows(&pr, 80),
-            vec![(
-                format!("reviewers   ● {expected}"),
-                Some(crate::render::YELLOW)
-            )]
-        );
     }
 
     #[rstest]
@@ -580,12 +356,12 @@ mod tests {
             labels,
             vec![
                 "author",
-                "diff",
                 "status",
                 "blocker",
                 "checks",
                 "reviewers",
                 "comments",
+                "diff",
                 "updated",
                 "repo",
                 "branch",

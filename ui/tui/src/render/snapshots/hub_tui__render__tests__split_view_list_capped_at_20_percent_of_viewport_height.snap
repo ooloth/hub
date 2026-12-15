@@ -13,10 +13,10 @@ expression: screen_text(&buf)
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
 │(no description)                                                       │ author      @alice                           │
-│                                                                       │ diff        +0 −0 in 0 files                 │
 │                                                                       │ status      0 reviews                        │
 │                                                                       │ checks      (none)                           │
 │                                                                       │ comments    0 comments                       │
+│                                                                       │ diff        +0 −0 in 0 files                 │
 │                                                                       │ updated     now ago                          │
 │                                                                       │ repo        owner/repo                       │
 │                                                                       │ branch      feat/fix                         │

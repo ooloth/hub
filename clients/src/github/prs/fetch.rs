@@ -340,13 +340,19 @@ fn nodes_to_prs(
 ) -> Result<Vec<PullRequest>> {
     let mut shown = Vec::new();
     for node in nodes {
-        if search.only_assigned_to_me && !node.assignees.nodes.iter().all(|a| a.login == me) {
+        if search.only_assigned_to_me
+            && !node
+                .assignees
+                .nodes
+                .iter()
+                .all(|a| a.login.eq_ignore_ascii_case(me))
+        {
             continue;
         }
         let rules = rules_for(repos, &node.repository.name_with_owner)?;
         let requests_cut_short = node.activity.requests_cut_short();
         let pr = node_to_pr(node, search, me)?;
-        if rules.shows(&pr.author, involvement(&pr, me, requests_cut_short)) {
+        if rules.shows(&pr.author, involvement(&pr, requests_cut_short)) {
             shown.push(pr);
         }
     }
@@ -368,23 +374,24 @@ fn rules_for(repos: &[GithubPrsRepo], name_with_owner: &str) -> Result<RepoAutho
         })
 }
 
-/// How `pr` involves `me`. A review request it holds beyond the ones read could be to me by name,
+/// How `pr` involves me. A review request it holds beyond the ones read could be to me by name,
 /// so when the requests read were `cut_short` it counts as asking me by name: showing an excluded
 /// author's pull request is the safer mistake than hiding a request to me.
-fn involvement(pr: &PullRequest, me: &str, cut_short: bool) -> Involvement {
+fn involvement(pr: &PullRequest, cut_short: bool) -> Involvement {
     match pr.kind {
         PrKind::Mine => Involvement::Wrote,
-        PrKind::ToReview if cut_short || requests_me_by_name(pr, me) => Involvement::AskedByName,
+        PrKind::ToReview if cut_short || requests_me_by_name(pr) => Involvement::AskedByName,
         PrKind::ToReview => Involvement::AskedThroughTeam,
         PrKind::External => Involvement::Uninvolved,
     }
 }
 
-/// Whether `pr` asks `me` for a review by name, rather than only through a team.
-fn requests_me_by_name(pr: &PullRequest, me: &str) -> bool {
-    pr.activity.requests.iter().any(
-        |request| matches!(request, Requested::Person(login) if login.eq_ignore_ascii_case(me)),
-    )
+/// Whether `pr` asks me for a review by name, rather than only through a team.
+fn requests_me_by_name(pr: &PullRequest) -> bool {
+    pr.activity
+        .requests
+        .iter()
+        .any(|request| matches!(request, Requested::Me))
 }
 
 fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
@@ -573,6 +580,7 @@ mod tests {
         serve, FieldsAnswer, Timing,
     };
     use super::*;
+    use domain::pr_activity::Participant;
     use rstest::rstest;
 
     // ── parse_ci_state ────────────────────────────────────────────────────────
@@ -643,6 +651,7 @@ mod tests {
     #[rstest]
     #[case::unassigned(&[], 1)]
     #[case::assigned_to_me(&["alice"], 1)]
+    #[case::assigned_to_me_in_another_case(&["Alice"], 1)]
     #[case::assigned_to_someone_else(&["bob"], 0)]
     fn my_pull_requests_assigned_to_someone_else_are_left_out(
         #[case] assignees: &[&str],
@@ -708,17 +717,44 @@ mod tests {
         assert_eq!(authors, vec!["alice"]);
     }
 
-    #[test]
-    fn an_excluded_author_who_asks_me_by_name_is_still_shown() {
+    #[rstest::rstest]
+    #[case::spelled_as_in_hub_toml("me")]
+    #[case::spelled_in_another_case("ME")]
+    fn an_excluded_author_who_asks_me_by_name_is_shown_however_my_login_is_spelled(
+        #[case] requested_login: &str,
+    ) {
         let repos = [pr_repo("owner/a", &["carol"])];
         let result = nodes_to_prs(
-            vec![requesting("carol", "Me")],
+            vec![requesting("carol", requested_login)],
             &search(PrKind::ToReview, false),
             "me",
             &repos,
         )
         .unwrap();
         assert_eq!(result.len(), 1);
+    }
+
+    /// GitHub records the author's replies in their own threads as comment reviews.
+    #[test]
+    fn the_author_of_a_pull_request_is_not_one_of_its_commenters() {
+        let mut json = node_json("carol", "owner/a", &[], false);
+        json["latestReviews"] = serde_json::json!({ "nodes": [
+            { "state": "COMMENTED", "author": { "__typename": "User", "login": "carol" }, "submittedAt": "2026-05-16T01:00:00Z" },
+            { "state": "COMMENTED", "author": { "__typename": "User", "login": "bob" }, "submittedAt": "2026-05-16T02:00:00Z" }
+        ] });
+
+        let result = nodes_to_prs(
+            vec![serde_json::from_value(json).unwrap()],
+            &search(PrKind::ToReview, false),
+            "me",
+            &[pr_repo("owner/a", &[])],
+        )
+        .unwrap();
+
+        assert_eq!(
+            result[0].activity.commenters,
+            vec![Participant::Person("bob".to_string())]
+        );
     }
 
     #[test]

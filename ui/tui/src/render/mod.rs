@@ -1,4 +1,5 @@
 mod pr_detail_columns;
+mod pr_reviewers;
 mod theme;
 
 pub(crate) mod detail;

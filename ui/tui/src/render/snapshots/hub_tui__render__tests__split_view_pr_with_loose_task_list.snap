@@ -7,10 +7,10 @@ expression: screen_text(&buf)
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
 │# How to validate                                                      │ author      @alice                           │
+│                                                                       │ status      0 reviews                        │
+│- [ ] Check out the branch                                             │ checks      (none)                           │
+│- [ ] Run this and expect same-code on every line:                     │ comments    0 comments                       │
 │                                                                       │ diff        +0 −0 in 0 files                 │
-│- [ ] Check out the branch                                             │ status      0 reviews                        │
-│- [ ] Run this and expect same-code on every line:                     │ checks      (none)                           │
-│                                                                       │ comments    0 comments                       │
 │```sh                                                                  │ updated     now ago                          │
 │./compare.sh                                                           │ repo        owner/repo                       │
 │```                                                                    │ branch      feat/fix                         │

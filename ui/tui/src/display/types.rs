@@ -114,15 +114,16 @@ pub(crate) enum RowSeparator {
     TreeChild(bool), // true = last child (renders └), false = non-last (renders │)
 }
 
-/// One of a row's secondary parts, such as `#42` or the review counts, which `·` separates from
-/// the next. It is drawn dim, except a piece that carries a reviewer's stance.
+/// One part of a row, such as its title, `#42` or the review counts, which ` · ` separates from the
+/// next part in the same list. It is drawn in the style its row gives it, except a piece that
+/// carries a reviewer's stance, which is drawn in that stance's colour.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct InlineSegment {
     pub(crate) pieces: Vec<InlinePiece>,
 }
 
 /// A run of text in an [`InlineSegment`], drawn in the colour of a reviewer's stance when it has
-/// one, and dim otherwise.
+/// one, and in its segment's style otherwise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct InlinePiece {
     pub(crate) text: String,
@@ -150,8 +151,8 @@ impl From<String> for InlineSegment {
 #[derive(Clone, Debug)]
 pub(crate) struct LineParts {
     pub(crate) separator: RowSeparator,
-    pub(crate) primary: Vec<String>,
-    pub(crate) dim_inline: Vec<InlineSegment>,
+    pub(crate) primary: Vec<InlineSegment>,
+    pub(crate) secondary: Vec<InlineSegment>,
     pub(crate) source: Option<String>,
     /// Text the `/` filter matches but the row does not show, such as the
     /// owner a repo row leaves out. Never rendered.
@@ -163,16 +164,16 @@ pub(crate) struct LineParts {
 
 impl LineParts {
     pub(crate) fn flat(&self) -> String {
-        let inline: Vec<String> = self.dim_inline.iter().map(InlineSegment::text).collect();
-        self.primary.join(" · ") + &inline.join(" · ")
+        joined(&self.primary) + &joined(&self.secondary)
     }
 
     pub(crate) fn all_text(&self) -> String {
-        let inline: Vec<String> = self.dim_inline.iter().map(InlineSegment::text).collect();
+        let primary: Vec<String> = self.primary.iter().map(InlineSegment::text).collect();
+        let secondary: Vec<String> = self.secondary.iter().map(InlineSegment::text).collect();
         let mut parts: Vec<&str> = vec![&self.category];
         parts.extend(self.subcategory.as_deref());
-        parts.extend(self.primary.iter().map(String::as_str));
-        parts.extend(inline.iter().map(String::as_str));
+        parts.extend(primary.iter().map(String::as_str));
+        parts.extend(secondary.iter().map(String::as_str));
         if let Some(s) = &self.source {
             parts.push(s);
         }
@@ -180,6 +181,15 @@ impl LineParts {
         parts.push(&self.age);
         parts.join(" ")
     }
+}
+
+/// `segments`' text joined by ` · `.
+fn joined(segments: &[InlineSegment]) -> String {
+    segments
+        .iter()
+        .map(InlineSegment::text)
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Which broad category the selected item belongs to — used by the input

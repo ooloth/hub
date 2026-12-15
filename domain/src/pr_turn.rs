@@ -29,7 +29,7 @@ pub enum TurnReason {
     /// It is mine, approved, and its branch conflicts with its base.
     Conflicts,
     /// It is mine, nobody else is asked to review it, and nothing waits on anyone else.
-    NoReviewer,
+    NoReviewRequested,
 }
 
 impl TurnReason {
@@ -43,7 +43,7 @@ impl TurnReason {
             Self::Draft => "draft",
             Self::ReadyToMerge => "ready to merge",
             Self::Conflicts => "conflicts",
-            Self::NoReviewer => "no reviewer",
+            Self::NoReviewRequested => "no review requested",
         }
     }
 }
@@ -132,7 +132,7 @@ fn my_turn(pr: &PullRequest) -> Result<TurnReason, NoTurn> {
     if pr.activity.waits_on_someone_else() {
         return Err(NoTurn::NotMyTurn);
     }
-    Ok(TurnReason::NoReviewer)
+    Ok(TurnReason::NoReviewRequested)
 }
 
 /// Whether `pr` is approved. GitHub's review decision settles it when branch protection gives
@@ -171,18 +171,22 @@ fn assert_agrees_with_facts(reading: &TurnReading, pr: &PullRequest) {
                     assert_eq!(pr.kind, PrKind::Mine, "a draft turn is my own draft");
                     assert!(pr.draft, "a draft turn is a draft");
                 }
-                TurnReason::NoReviewer => {
-                    assert_eq!(pr.kind, PrKind::Mine, "no reviewer is on my pull request");
+                TurnReason::NoReviewRequested => {
+                    assert_eq!(
+                        pr.kind,
+                        PrKind::Mine,
+                        "`no review requested` is a turn on my own pull request"
+                    );
                     assert!(
                         pr.activity.requests.is_empty(),
-                        "no reviewer while a review is requested"
+                        "`no review requested` while a review is requested"
                     );
                     assert!(
                         !pr.activity
                             .open_threads
                             .iter()
                             .any(crate::pr_activity::OpenThread::waits_on_someone_else),
-                        "no reviewer while a thread waits on someone else"
+                        "`no review requested` while a thread waits on someone else"
                     );
                 }
                 TurnReason::ChecksFailing | TurnReason::ReadyToMerge | TurnReason::Conflicts => {
@@ -574,7 +578,7 @@ mod tests {
 
         assert_eq!(
             reason(&TurnReading::of(&blocked)),
-            Some(TurnReason::NoReviewer)
+            Some(TurnReason::NoReviewRequested)
         );
         assert_eq!(TurnReading::of(&waiting), TurnReading::NotMyTurn);
     }
@@ -599,7 +603,7 @@ mod tests {
 
         assert_eq!(
             reason(&TurnReading::of(&running)),
-            Some(TurnReason::NoReviewer)
+            Some(TurnReason::NoReviewRequested)
         );
         assert_eq!(TurnReading::of(&waiting), TurnReading::NotMyTurn);
     }
@@ -637,14 +641,17 @@ mod tests {
             ])],
         );
 
-        assert_eq!(reason(&TurnReading::of(&pr)), Some(TurnReason::NoReviewer));
+        assert_eq!(
+            reason(&TurnReading::of(&pr)),
+            Some(TurnReason::NoReviewRequested)
+        );
     }
 
     #[test]
     fn my_pull_request_nobody_is_asked_to_review_is_my_turn() {
         assert_eq!(
             reason(&TurnReading::of(&mine())),
-            Some(TurnReason::NoReviewer)
+            Some(TurnReason::NoReviewRequested)
         );
     }
 
@@ -666,7 +673,7 @@ mod tests {
     #[case(TurnReason::Draft, "draft")]
     #[case(TurnReason::ReadyToMerge, "ready to merge")]
     #[case(TurnReason::Conflicts, "conflicts")]
-    #[case(TurnReason::NoReviewer, "no reviewer")]
+    #[case(TurnReason::NoReviewRequested, "no review requested")]
     fn each_reason_has_a_label(#[case] reason: TurnReason, #[case] label: &str) {
         assert_eq!(reason.label(), label);
     }
@@ -774,6 +781,22 @@ mod tests {
     }
 
     proptest! {
+        /// Who only left comment reviews feeds the reviewer counts, never whose turn it is. Each
+        /// case is my own pull request with no decision from GitHub, where the turn reads
+        /// approval from the reviews themselves and comment reviews could otherwise reach it.
+        #[test]
+        fn comment_reviewers_never_change_whose_turn_it_is(
+            pr in any_pr(),
+            commenters in prop::collection::vec(participant(), 1..4),
+        ) {
+            let pr = PullRequest { kind: PrKind::Mine, review_decision: None, ..pr };
+            let with_commenters = PullRequest {
+                activity: PrActivity { commenters, ..pr.activity.clone() },
+                ..pr.clone()
+            };
+            prop_assert_eq!(TurnReading::of(&with_commenters), TurnReading::of(&pr));
+        }
+
         /// `TurnReading::of` asserts that its answer agrees with the facts, so every generated pull
         /// request also exercises those assertions.
         #[test]

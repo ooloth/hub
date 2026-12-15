@@ -1,4 +1,4 @@
-use domain::pr_reviewer::Stance;
+use domain::pr_reviewer::{Reviewer, Stance};
 use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
@@ -135,47 +135,74 @@ pub(crate) fn log_detail_view_from_group(items: &[StatusItem]) -> Option<LogDeta
     }
 }
 
-fn review_status_label(status: domain::ReviewStatus) -> String {
-    match status {
-        domain::ReviewStatus::ChangesRequested => "changes requested".to_string(),
-        domain::ReviewStatus::Approved => "approved".to_string(),
-        domain::ReviewStatus::NoReviews => "no reviews".to_string(),
-    }
+/// Each of `texts` as a row part of its own.
+fn texts(texts: Vec<String>) -> Vec<InlineSegment> {
+    texts.into_iter().map(Into::into).collect()
 }
 
-/// How many reviewers stand where, such as `✓ 1  ○ 2`, or what GitHub's review decision says
-/// when nobody has reviewed it.
-fn review_counts(pr: &domain::PullRequest) -> InlineSegment {
-    let reviewers = pr.activity.reviewers();
-    if reviewers.is_empty() {
-        return review_status_label(pr.review_status()).into();
-    }
-    let counts = STANCES.iter().filter_map(|&stance| {
+/// How many reviewers stand where, such as `✓ 1  ○ 2`, led by GitHub's review decision whenever no
+/// counted verdict accounts for it, such as when the verdict behind it came from a deleted account,
+/// and by `no reviews` when nobody has reviewed it.
+fn review_counts(pr: &domain::PullRequest, reviewers: &[Reviewer]) -> InlineSegment {
+    let lead = match pr.review_decision {
+        Some(domain::ReviewDecision::Approved) if !holds(reviewers, Stance::Approved) => {
+            Some("approved")
+        }
+        Some(domain::ReviewDecision::ChangesRequested)
+            if !holds(reviewers, Stance::ChangesRequested) =>
+        {
+            Some("changes requested")
+        }
+        _ if reviewers.is_empty() => Some("no reviews"),
+        _ => None,
+    };
+    let decision = lead.map(|text| InlinePiece {
+        text: text.to_string(),
+        stance: None,
+    });
+    let counts = Stance::ALL.iter().filter_map(|&stance| {
         let count = reviewers.iter().filter(|r| r.stance == stance).count();
         (count > 0).then(|| InlinePiece {
             text: format!("{} {count}", stance_symbol(stance)),
             stance: Some(stance),
         })
     });
-    let mut pieces = Vec::new();
-    for count in counts {
-        if !pieces.is_empty() {
-            pieces.push(InlinePiece {
-                text: COUNT_GAP.to_string(),
-                stance: None,
-            });
-        }
-        pieces.push(count);
-    }
+    let gap = InlinePiece {
+        text: COUNT_GAP.to_string(),
+        stance: None,
+    };
+    let pieces = decision
+        .into_iter()
+        .chain(counts)
+        .enumerate()
+        .flat_map(|(i, piece)| match i {
+            0 => vec![piece],
+            _ => vec![gap.clone(), piece],
+        })
+        .collect();
     InlineSegment { pieces }
 }
 
-/// Every stance, in the order they are shown.
-pub(crate) const STANCES: [Stance; 3] = [
-    Stance::Approved,
-    Stance::ChangesRequested,
-    Stance::Commented,
-];
+fn holds(reviewers: &[Reviewer], stance: Stance) -> bool {
+    reviewers.iter().any(|reviewer| reviewer.stance == stance)
+}
+
+/// The words for each stance `reviewers` hold, which a row shows only as symbols.
+fn stance_words(reviewers: &[Reviewer]) -> Vec<String> {
+    Stance::ALL
+        .iter()
+        .filter(|&&stance| holds(reviewers, stance))
+        .map(|&stance| stance_word(stance).to_string())
+        .collect()
+}
+
+const fn stance_word(stance: Stance) -> &'static str {
+    match stance {
+        Stance::Approved => "approved",
+        Stance::ChangesRequested => "changes requested",
+        Stance::Commented => "commented",
+    }
+}
 
 /// What sits between two counts in a row, wider than the space inside a count.
 const COUNT_GAP: &str = "  ";
@@ -190,18 +217,19 @@ pub(crate) const fn stance_symbol(stance: Stance) -> &'static str {
 }
 
 fn pr_line(pr: &domain::PullRequest) -> LineParts {
+    let reviewers = pr.activity.reviewers();
     let reviews = if pr.draft {
         "draft".to_string().into()
     } else {
-        review_counts(pr)
+        review_counts(pr, &reviewers)
     };
-    let mut dim_inline = vec![
+    let mut secondary = vec![
         format!(" #{}", pr.number).into(),
         pr.author.clone().into(),
         reviews,
     ];
     if let Some(blocker) = pr.merge_readiness.blocker() {
-        dim_inline.push(merge_blocker_word(blocker).to_string().into());
+        secondary.push(merge_blocker_word(blocker).to_string().into());
     }
     let subcategory = match domain::pr_turn::TurnReading::of(pr) {
         domain::pr_turn::TurnReading::Turn(turn) => Some(turn.reason.label().to_string()),
@@ -209,10 +237,12 @@ fn pr_line(pr: &domain::PullRequest) -> LineParts {
     };
     LineParts {
         separator: RowSeparator::Bullet,
-        primary: vec![pr.title.clone()],
-        dim_inline,
+        primary: texts(vec![pr.title.clone()]),
+        secondary,
         source: Some(pr.repo.repo_name().to_string()),
-        search_only: vec![pr.repo.to_string()],
+        search_only: std::iter::once(pr.repo.to_string())
+            .chain(stance_words(&reviewers))
+            .collect(),
         category: "PR".to_string(),
         subcategory,
         age: format_age_short(pr.age),
@@ -220,15 +250,15 @@ fn pr_line(pr: &domain::PullRequest) -> LineParts {
 }
 
 fn issue_line(i: &domain::Issue) -> LineParts {
-    let dim_inline = if i.labels.is_empty() {
+    let secondary = if i.labels.is_empty() {
         vec![format!(" #{}", i.number).into()]
     } else {
         vec![format!(" #{}", i.number).into(), i.labels.join(", ").into()]
     };
     LineParts {
         separator: RowSeparator::Bullet,
-        primary: vec![i.title.clone()],
-        dim_inline,
+        primary: texts(vec![i.title.clone()]),
+        secondary,
         source: Some(i.repo.repo_name().to_string()),
         search_only: vec![i.repo.to_string()],
         category: "Issue".to_string(),
@@ -246,8 +276,8 @@ fn ci_line(c: &domain::CiFailure) -> LineParts {
     };
     LineParts {
         separator: RowSeparator::Bullet,
-        primary,
-        dim_inline: vec![],
+        primary: texts(primary),
+        secondary: vec![],
         source: Some(c.repo.repo_name().to_string()),
         search_only: vec![c.repo.to_string()],
         category: "CI".to_string(),
@@ -263,8 +293,8 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         StatusItem::Ci(c) => ci_line(c),
         StatusItem::Linear(l) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![l.title.clone()],
-            dim_inline: vec![format!(" ({})", l.identifier).into()],
+            primary: texts(vec![l.title.clone()]),
+            secondary: vec![format!(" ({})", l.identifier).into()],
             source: None,
             search_only: vec![],
             category: "Linear".to_string(),
@@ -273,8 +303,8 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         },
         StatusItem::Loki(l) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![l.title.clone(), l.message.expose().to_string()],
-            dim_inline: vec![],
+            primary: texts(vec![l.title.clone(), l.message.expose().to_string()]),
+            secondary: vec![],
             source: Some(format!("{}:{}", l.project, l.env)),
             search_only: vec![],
             category: "Loki".to_string(),
@@ -283,8 +313,8 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         },
         StatusItem::Gcp(g) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![g.title.clone(), g.message.expose().to_string()],
-            dim_inline: vec![],
+            primary: texts(vec![g.title.clone(), g.message.expose().to_string()]),
+            secondary: vec![],
             source: Some(format!("{}:{}", g.project, g.env)),
             search_only: vec![],
             category: "GCP".to_string(),
@@ -294,8 +324,11 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec!["Import blocked".to_string(), b.error.expose().to_string()],
-            dim_inline: vec![],
+            primary: texts(vec![
+                "Import blocked".to_string(),
+                b.error.expose().to_string(),
+            ]),
+            secondary: vec![],
             source: Some(b.source.clone()),
             search_only: vec![],
             category: "Media".to_string(),
@@ -305,12 +338,12 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         #[cfg(feature = "private")]
         StatusItem::MediaMissing(m) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![
+            primary: texts(vec![
                 "Not found".to_string(),
                 m.title.clone(),
                 format!("aired {}", m.air_date),
-            ],
-            dim_inline: vec![],
+            ]),
+            secondary: vec![],
             source: Some(m.source.clone()),
             search_only: vec![],
             category: "Media".to_string(),
@@ -320,8 +353,8 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         #[cfg(feature = "private")]
         StatusItem::MediaHealth(h) => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![h.message.clone()],
-            dim_inline: vec![],
+            primary: texts(vec![h.message.clone()]),
+            secondary: vec![],
             source: Some(h.source.clone()),
             search_only: vec![],
             category: "Media".to_string(),
@@ -331,8 +364,8 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
         #[cfg(feature = "private")]
         StatusItem::MediaBacklog { source, count } => LineParts {
             separator: RowSeparator::Bullet,
-            primary: vec![format!("{count} items in backlog")],
-            dim_inline: vec![],
+            primary: texts(vec![format!("{count} items in backlog")]),
+            secondary: vec![],
             source: Some(source.clone()),
             search_only: vec![],
             category: "Media".to_string(),
@@ -380,7 +413,7 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             let base = item_line(first_item);
             LineParts {
                 separator: RowSeparator::Toggle(*expanded),
-                dim_inline: vec![format!(" ({count})").into()],
+                secondary: vec![format!(" ({count})").into()],
                 ..base
             }
         }

@@ -3,7 +3,6 @@ source: ui/tui/src/render/pr_detail_columns.rs
 expression: "column_text(&pr_with_all_fields(), H)"
 ---
 author      @alice
-diff        +110 −15 in 2 files
 status      Changes requested
 blocker     conflict
 checks      ✓ passing
@@ -13,6 +12,7 @@ reviewers   ✓ Approved-0, Approved-1
               wer, you, grace
             ● a team, tidy-dev
 comments    5 comments
+diff        +110 −15 in 2 files
 updated     3d ago
 repo        ooloth/hub
 branch      feat/two-col

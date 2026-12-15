@@ -233,7 +233,7 @@ mod tests {
     fn every_reason() -> [TurnReason; 7] {
         [
             TurnReason::Draft,
-            TurnReason::NoReviewer,
+            TurnReason::NoReviewRequested,
             TurnReason::ReadyToMerge,
             TurnReason::Conflicts,
             TurnReason::ChecksFailing,

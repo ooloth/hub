@@ -61,10 +61,13 @@ pub enum ReviewDecision {
 /// so a real GitHub decision is never silently dropped.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReviewStatus {
-    /// No approvals and no changes-requested reviews.
+    /// Nobody has reviewed it, and GitHub's decision neither approves it nor asks for changes.
     NoReviews,
-    /// At least one reviewer's latest verdict approved it, or `review_decision`
-    /// says approved when no verdict was counted (the fallback case).
+    /// Someone left comment reviews, nobody gave a verdict, and GitHub's decision neither
+    /// approves it nor asks for changes.
+    Commented,
+    /// At least one reviewer's latest verdict approved it and no one's asks for changes, or
+    /// `review_decision` says approved when no verdict was counted (the fallback case).
     Approved,
     /// At least one changes-requested review exists (or is trusted from
     /// `review_decision` as a fallback). Carries no count.
@@ -86,7 +89,10 @@ impl PullRequest {
         match self.review_decision {
             Some(ReviewDecision::ChangesRequested) => ReviewStatus::ChangesRequested,
             Some(ReviewDecision::Approved) => ReviewStatus::Approved,
-            Some(ReviewDecision::ReviewRequired) | None => ReviewStatus::NoReviews,
+            Some(ReviewDecision::ReviewRequired) | None if self.activity.commenters.is_empty() => {
+                ReviewStatus::NoReviews
+            }
+            Some(ReviewDecision::ReviewRequired) | None => ReviewStatus::Commented,
         }
     }
 }
@@ -280,8 +286,8 @@ pub struct PullRequest {
     /// Whether the PR can be merged right now, as far as GitHub has worked it out.
     #[serde(default)]
     pub merge_readiness: MergeReadiness,
-    /// Who is asked to review it, who spoke last in its open threads, and each reviewer's
-    /// latest verdict, as one refresh read them. Required, so a pull request whose activity was
+    /// Who is asked to review it, who spoke last in its open threads, each reviewer's latest
+    /// verdict, and who left only comment reviews, as one refresh read them. Required, so a pull request whose activity was
     /// never read cannot be mistaken for one with none.
     pub activity: PrActivity,
 }
@@ -289,6 +295,7 @@ pub struct PullRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pr_activity::Participant;
     use rstest::rstest;
 
     #[rstest]
@@ -378,6 +385,36 @@ mod tests {
             opinion,
             at: chrono::DateTime::UNIX_EPOCH,
         })
+    }
+
+    /// Someone who only left comment reviews reviewed it without a verdict, unless GitHub's
+    /// decision says otherwise.
+    #[rstest]
+    #[case::nobody(None, vec![], ReviewStatus::NoReviews)]
+    #[case::only_comment_reviews(None, vec![Participant::Me], ReviewStatus::Commented)]
+    #[case::comment_reviews_under_review_required(
+        Some(ReviewDecision::ReviewRequired),
+        vec![Participant::Me],
+        ReviewStatus::Commented
+    )]
+    #[case::a_decision_beside_comment_reviews(
+        Some(ReviewDecision::ChangesRequested),
+        vec![Participant::Me],
+        ReviewStatus::ChangesRequested
+    )]
+    fn comment_reviews_alone_leave_it_reviewed_without_a_verdict(
+        #[case] decision: Option<ReviewDecision>,
+        #[case] commenters: Vec<Participant>,
+        #[case] expected: ReviewStatus,
+    ) {
+        let pr = PullRequest {
+            activity: PrActivity {
+                commenters,
+                ..PrActivity::default()
+            },
+            ..pr_with_review_state(decision, 0, 0)
+        };
+        assert_eq!(pr.review_status(), expected);
     }
 
     #[rstest]
