@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use domain::pr_activity::{
     LatestVerdict, OpenThread, Opinion, Participant, PrActivity, Requested, ReviewBody,
 };
+use domain::ReviewRequestId;
 use serde::Deserialize;
 
 /// The fields every read of a pull request's fields asks for so that whose move it is, and who
@@ -12,10 +13,14 @@ use serde::Deserialize;
 /// pending (GitHub's schema description, read 2026-12-15), which names everyone who left only
 /// comment reviews however many reviews the pull request has; no turn rule reads it.
 ///
+/// `reviewRequestEvents` gives the newest requests for a review, oldest first, each with its own
+/// id, so a request made again is told apart from the one before it (decision 037).
+///
 /// GitHub prices a query by its `first` and `last` arguments before it runs. A read of 10 pull
 /// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the
-/// hourly rate limit and asks for 11,320 of the 500,000 nodes a query may ask for, read with
-/// `rateLimit(dryRun: true)` on 2026-12-15. Reading each thread's first comment as well, to see
+/// hourly rate limit and asks for 11,520 of the 500,000 nodes a query may ask for, read with
+/// `rateLimit(dryRun: true)` on 2026-12-15 for 10 pull requests asking for my review. Without
+/// `reviewRequestEvents` the same read cost 6 points and 11,320 nodes. Reading each thread's first comment as well, to see
 /// who opened it, raised the same read without `latestReviews` from 6 to 11 points (read
 /// 2026-11-30), so it is not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
@@ -27,7 +32,9 @@ pub(super) const ACTIVITY_FIELDS: &str = "
             } }
             recentReviews: reviews(last: 100) { nodes { state author { __typename login } submittedAt body } }
             latestReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
-            recentComments: comments(last: 100) { nodes { author { login } createdAt } }";
+            recentComments: comments(last: 100) { nodes { author { login } createdAt } }
+            reviewRequestEvents: timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
+                ... on ReviewRequestedEvent { id requestedReviewer { __typename ... on User { login } } } } }";
 
 /// The activity fields of one pull request in a read of its fields. Every read asks for all of
 /// them, so a response without one fails to parse rather than reading as no activity.
@@ -45,6 +52,17 @@ pub(super) struct ActivityNodes {
     latest_reviews: Connection<LatestReviewNode>,
     #[serde(rename = "recentComments")]
     recent_comments: Connection<TopLevelCommentNode>,
+    #[serde(rename = "reviewRequestEvents")]
+    review_request_events: Connection<RequestEventNode>,
+}
+
+/// One request for a review, as the pull request's timeline records it, oldest first.
+#[derive(Deserialize)]
+struct RequestEventNode {
+    id: String,
+    /// `None` when the requested reviewer cannot be seen with this token.
+    #[serde(rename = "requestedReviewer")]
+    requested_reviewer: Option<RequestedReviewer>,
 }
 
 impl ActivityNodes {
@@ -178,6 +196,7 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
         .filter(|comment| comment.author.as_ref().is_some_and(|a| is_me(&a.login, me)))
         .filter_map(|comment| time(&comment.created_at));
     PrActivity {
+        my_latest_request: latest_request_naming(&nodes.review_request_events.nodes, me),
         requests: nodes
             .review_requests
             .nodes
@@ -254,6 +273,23 @@ fn participant(actor: &Actor, me: &str) -> Participant {
 
 /// Who a review is requested from. A reviewer this token cannot see, which GitHub returns as
 /// `null` for a team on a public repository, is still someone else being asked, so it counts.
+/// The id of the newest request in `events` that asked for `me` by name.
+///
+/// A request through a team names no person, so it never counts. An id GitHub returned empty is
+/// no request.
+fn latest_request_naming(events: &[RequestEventNode], me: &str) -> Option<ReviewRequestId> {
+    events
+        .iter()
+        .rev()
+        .find(|event| {
+            matches!(
+                requested(event.requested_reviewer.as_ref(), me),
+                Requested::Me
+            )
+        })
+        .and_then(|event| ReviewRequestId::parse(&event.id))
+}
+
 fn requested(reviewer: Option<&RequestedReviewer>, me: &str) -> Requested {
     let Some(reviewer) = reviewer else {
         return Requested::Team("an unseen reviewer".to_string());
@@ -347,7 +383,8 @@ mod tests {
             "reviewThreads": { "nodes": [] },
             "recentReviews": { "nodes": [] },
             "latestReviews": { "nodes": [] },
-            "recentComments": { "nodes": [] }
+            "recentComments": { "nodes": [] },
+            "reviewRequestEvents": { "nodes": [] }
         });
         let serde_json::Value::Object(fields) = json else {
             panic!("activity JSON must be an object: {json}");
@@ -696,6 +733,49 @@ mod tests {
                 opinion: Opinion::Approved,
                 at: at("2026-05-16T02:00:00Z"),
             }]
+        );
+    }
+
+    /// Review request events in the shape GitHub's `timelineItems` returned for a pull request on
+    /// 2026-12-15, oldest first, with the ids shortened and the logins replaced: I was asked, then
+    /// ada, then a team, then I was asked again.
+    fn request_events() -> serde_json::Value {
+        serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_first", "requestedReviewer": { "__typename": "User", "login": "ooloth" } },
+            { "id": "RRE_ada", "requestedReviewer": { "__typename": "User", "login": "ada" } },
+            { "id": "RRE_team", "requestedReviewer": { "__typename": "Team" } },
+            { "id": "RRE_again", "requestedReviewer": { "__typename": "User", "login": "ooloth" } }
+        ] } })
+    }
+
+    #[test]
+    fn the_newest_request_for_me_by_name_is_the_one_read() {
+        let request = read(request_events()).my_latest_request;
+        assert_eq!(
+            request.as_ref().map(ReviewRequestId::as_str),
+            Some("RRE_again")
+        );
+    }
+
+    #[test]
+    fn requests_for_other_people_and_teams_are_no_request_for_me() {
+        let activity = read(serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_ada", "requestedReviewer": { "__typename": "User", "login": "ada" } },
+            { "id": "RRE_team", "requestedReviewer": { "__typename": "Team" } },
+            { "id": "RRE_unseen", "requestedReviewer": null }
+        ] } }));
+        assert_eq!(activity.my_latest_request, None);
+    }
+
+    #[test]
+    fn my_login_is_matched_without_regard_to_case() {
+        let activity = read(serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_upper", "requestedReviewer": { "__typename": "User", "login": "OOLOTH" } }
+        ] } }));
+        let request = activity.my_latest_request;
+        assert_eq!(
+            request.as_ref().map(ReviewRequestId::as_str),
+            Some("RRE_upper")
         );
     }
 }

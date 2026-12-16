@@ -740,6 +740,7 @@ mod tests {
                     commenters: Vec::new(),
                     bodies,
                     my_latest: my_latest.map(minute),
+                    my_latest_request: None,
                 },
             )
     }

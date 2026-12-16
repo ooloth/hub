@@ -62,6 +62,8 @@ pub mod profile;
 pub mod project_short_name;
 /// Why a pull request is waiting on me, as the card counts it.
 pub mod reason_kind;
+/// The id GitHub gives one request for a review.
+pub mod review_request_id;
 /// A review skill hub can start on a pull request.
 pub mod review_skill;
 /// The label a Rex tab hub opens carries.
@@ -114,6 +116,7 @@ pub use pr_authors::*;
 pub use pr_window_activity::*;
 pub use profile::*;
 pub use project_short_name::*;
+pub use review_request_id::*;
 pub use review_skill::*;
 pub use rex_label::*;
 pub use rex_pane::*;

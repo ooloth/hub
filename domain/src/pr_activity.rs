@@ -156,6 +156,10 @@ pub struct PrActivity {
     pub bodies: Vec<ReviewBody>,
     /// When I last did anything on it: a review, a reply in a thread, or a top-level comment.
     pub my_latest: Option<DateTime<Utc>>,
+    /// The newest request for my review by name, among the last ones read, if one asked for me.
+    /// A cache written before hub read this holds none, and the next refresh fills it in.
+    #[serde(default)]
+    pub my_latest_request: Option<crate::ReviewRequestId>,
 }
 
 impl PrActivity {

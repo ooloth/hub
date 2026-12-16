@@ -674,6 +674,7 @@ mod tests {
                     at: at(6),
                 }],
                 my_latest: Some(at(7)),
+                my_latest_request: domain::ReviewRequestId::parse("RRE_a-request"),
             },
         })
     }

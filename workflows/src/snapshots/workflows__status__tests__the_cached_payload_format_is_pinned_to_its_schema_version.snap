@@ -27,6 +27,7 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
               }
             ],
             "my_latest": "2026-11-01T12:07:00Z",
+            "my_latest_request": "RRE_a-request",
             "open_threads": [
               {
                 "at": "2026-11-01T12:03:00Z",
