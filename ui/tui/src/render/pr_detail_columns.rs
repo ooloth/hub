@@ -11,12 +11,13 @@ use super::pr_reviewers::reviewer_lines;
 
 /// Metadata lines for the right column of the two-column PR detail pane.
 ///
-/// Returned in one order for every pull request: author, status, blocker (if any), checks, a
-/// reviewers row per kind of reviewer (if any), comments, diff, updated, repo, branch, then a
-/// separator and the per-file list. Files that don't fit within `available_height` are
-/// clipped with a "+N more…" hint.
+/// Returned in one order for every pull request: author, status, review (for a request in a
+/// repository with automatic reviews), blocker (if any), checks, a reviewers row per kind of
+/// reviewer (if any), comments, diff, updated, repo, branch, then a separator and the per-file
+/// list. Files that don't fit within `available_height` are clipped with a "+N more…" hint.
 pub(super) fn pr_right_column_lines(
     pr: &PullRequest,
+    review: Option<&domain::Disposition>,
     width: usize,
     available_height: usize,
     separator_style: Style,
@@ -29,6 +30,10 @@ pub(super) fn pr_right_column_lines(
         "status",
         review_status_spans(pr.review_status()),
     ));
+
+    if let Some(review) = review {
+        lines.extend(wrapped_field_rows("review", &review.detail_text(), width));
+    }
 
     if let Some(blocker) = pr.merge_readiness.blocker() {
         lines.push(field_row_spans(
@@ -99,6 +104,26 @@ fn field_row_plain(key: &str, value: &str) -> Line<'static> {
         Span::styled(format!("{key:<KEY_WIDTH$}"), dim()),
         Span::raw(format!("{KEY_GAP}{value}")),
     ])
+}
+
+/// `key`'s value wrapped to the column, each line after the first under the value, so a long
+/// value, such as a failure reason, is read whole rather than cut at the edge.
+fn wrapped_field_rows(key: &str, value: &str, width: usize) -> Vec<Line<'static>> {
+    let value_width = width.saturating_sub(KEY_WIDTH + KEY_GAP.len()).max(1);
+    super::unified::wrap_text(value, value_width)
+        .into_iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let lead = match i {
+                0 => format!("{key:<KEY_WIDTH$}"),
+                _ => " ".repeat(KEY_WIDTH),
+            };
+            Line::from(vec![
+                Span::styled(lead, dim()),
+                Span::raw(format!("{KEY_GAP}{text}")),
+            ])
+        })
+        .collect()
 }
 
 fn field_row_spans(key: &str, value_spans: Vec<Span<'static>>) -> Line<'static> {
@@ -283,7 +308,7 @@ mod tests {
 
     /// The right column for `pr` at height `height`, one line of text per row.
     fn column_text(pr: &PullRequest, height: usize) -> String {
-        pr_right_column_lines(pr, W, height, dim())
+        pr_right_column_lines(pr, None, W, height, dim())
             .iter()
             .map(line_text)
             .collect::<Vec<_>>()
@@ -297,7 +322,7 @@ mod tests {
 
     /// The text of the right column's `status` row for `pr`.
     fn status_row(pr: &PullRequest) -> String {
-        pr_right_column_lines(pr, W, H, dim())
+        pr_right_column_lines(pr, None, W, H, dim())
             .iter()
             .map(line_text)
             .find(|text| text.starts_with("status"))
@@ -344,7 +369,7 @@ mod tests {
             kind,
             ..pr_with_all_fields()
         };
-        let labels: Vec<String> = pr_right_column_lines(&pr, W, H, dim())
+        let labels: Vec<String> = pr_right_column_lines(&pr, None, W, H, dim())
             .iter()
             .map(line_text)
             .take_while(|text| !text.is_empty())
@@ -416,7 +441,7 @@ mod tests {
 
     #[test]
     fn the_file_section_is_separated_when_space_allows() {
-        let lines = pr_right_column_lines(&pr_with_all_fields(), W, H, dim());
+        let lines = pr_right_column_lines(&pr_with_all_fields(), None, W, H, dim());
         let has_separator = lines.iter().any(|l| line_text(l).contains('─'));
         assert!(
             has_separator,
@@ -454,5 +479,91 @@ mod tests {
             all_text.contains("more…"),
             "expected overflow hint:\n{all_text}"
         );
+    }
+
+    /// The `review` row each disposition gives the detail pane, and none for a pull request in a
+    /// repository without automatic reviews.
+    #[test]
+    fn the_review_field_says_what_hub_does_about_each_request() {
+        use domain::{AgentStatus, Disposition, GitHubAssociation, ManualReason, StartedBy};
+        let dispositions = [
+            Disposition::Queued { position: 2 },
+            Disposition::Starting,
+            Disposition::Open {
+                status: AgentStatus::Reviewing,
+                by: Some(StartedBy::Auto),
+            },
+            Disposition::Open {
+                status: AgentStatus::NeedsYou,
+                by: None,
+            },
+            Disposition::Failed("no clone of ooloth/hub".to_string()),
+            Disposition::Closed {
+                by: StartedBy::Auto,
+            },
+            Disposition::Closed {
+                by: StartedBy::Manual,
+            },
+            Disposition::manual(ManualReason::Author(
+                "alice".to_string(),
+                GitHubAssociation::Reported("CONTRIBUTOR".to_string()),
+            )),
+            Disposition::manual(ManualReason::Team),
+            Disposition::manual(ManualReason::Draft),
+            Disposition::manual(ManualReason::Paused),
+        ];
+        let pr = pr_with_all_fields();
+        let review_row = |review: Option<&Disposition>| {
+            // Wide enough that no value wraps, so each disposition reads on one line.
+            pr_right_column_lines(&pr, review, 80, H, dim())
+                .iter()
+                .map(line_text)
+                .find(|line| line.starts_with("review "))
+        };
+        let shown: Vec<String> = dispositions
+            .iter()
+            .map(|review| review_row(Some(review)).unwrap_or_default())
+            .collect();
+        assert_eq!(review_row(None), None);
+        insta::assert_snapshot!(shown.join("\n"));
+    }
+
+    /// A long failure reason wraps under the field's value instead of being cut at the column's
+    /// edge (seen live, 2026-12-16).
+    #[test]
+    fn a_long_review_value_wraps_under_its_value() {
+        let reason = "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit";
+        let review = domain::Disposition::Failed(reason.to_string());
+        let lines: Vec<String> =
+            pr_right_column_lines(&pr_with_all_fields(), Some(&review), W, H, dim())
+                .iter()
+                .map(line_text)
+                .collect();
+        let start = lines
+            .iter()
+            .position(|line| line.starts_with("review "))
+            .unwrap();
+        let wrapped: Vec<&String> = lines[start..]
+            .iter()
+            .take_while(|line| {
+                line.starts_with("review ") || line.starts_with(&" ".repeat(super::KEY_WIDTH))
+            })
+            .collect();
+        assert!(wrapped.len() > 1, "{lines:?}");
+        assert!(
+            wrapped.iter().all(|line| line.chars().count() <= W),
+            "{wrapped:?}"
+        );
+        // A word longer than the column is broken inside it, so compare without whitespace.
+        let shown: String = wrapped
+            .iter()
+            .map(|line| line.trim_start_matches("review"))
+            .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
+            .collect();
+        let expected: String = format!("automatic, failed: {reason}")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        assert_eq!(shown, expected);
     }
 }

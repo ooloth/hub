@@ -27,7 +27,10 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
               }
             ],
             "my_latest": "2026-11-01T12:07:00Z",
-            "my_latest_request": "RRE_a-request",
+            "my_request": {
+              "id": "RRE_a-request",
+              "requested_at": "2026-11-01T12:08:00Z"
+            },
             "open_threads": [
               {
                 "at": "2026-11-01T12:03:00Z",
@@ -68,6 +71,11 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           },
           "age": 10800,
           "author": "alice",
+          "author_trust": {
+            "Untrusted": {
+              "Reported": "CONTRIBUTOR"
+            }
+          },
           "base_branch": "main",
           "body": "the body",
           "changed_files": [

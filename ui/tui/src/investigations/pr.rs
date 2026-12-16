@@ -24,7 +24,6 @@ pub(crate) fn ask_config(
         model: "opus".to_string(),
         allowed_tools: "Bash,Read,Edit,Write,Glob,Grep".to_string(),
         env: vec![],
-        session_id: None,
     }
 }
 
@@ -58,23 +57,22 @@ pub(crate) fn review_config(target: &PrReviewTarget, review: PrReview) -> Launch
         model: "opus".to_string(),
         allowed_tools: "Bash,Read,Edit,Write,Glob,Grep".to_string(),
         env: vec![],
-        session_id: None,
     }
 }
 
-/// The record a review started `by` a keypress or by hub leaves (decision 037), or `None` for a
+/// The row a review started `by` a keypress or by hub writes (decision 037), or `None` for a
 /// review hub does not record.
 ///
 /// Only `review-code` is recorded, because it is the review hub starts on its own
 /// (decision 036), so a review started by hand stands for the same request and keeps hub from
-/// starting a second.
+/// starting a second. `window_label` is what the terminal calls the session's window.
 pub(crate) fn review_record(
     target: &PrReviewTarget,
     review: PrReview,
     by: domain::StartedBy,
     session: domain::AgentSessionId,
     window_label: &str,
-) -> Option<domain::AgentSessionRecord> {
+) -> Option<domain::NewSession> {
     match review.skill() {
         domain::ReviewSkill::ReviewCode => {}
         domain::ReviewSkill::ReviewConverge | domain::ReviewSkill::ReviewPrCommentsConverge => {
@@ -82,7 +80,7 @@ pub(crate) fn review_record(
         }
     }
     let repo: domain::RepoSlug = target.repo.parse().ok()?;
-    Some(domain::AgentSessionRecord {
+    Some(domain::NewSession {
         key: domain::SessionKey {
             signal: domain::pr_id::PrId {
                 repo,
@@ -91,13 +89,9 @@ pub(crate) fn review_record(
             step: domain::AgentStep::Review,
             trigger: domain::SessionTrigger::for_review(target.review_request.as_ref(), session),
         },
-        origin: domain::SessionOrigin::Started {
-            by,
-            session,
-            agent: domain::AgentKind::ClaudeCode,
-            instructions: format!("skill:{}", review.skill().name()),
-            window_label: window_label.to_string(),
-        },
+        by,
+        session,
+        window_label: window_label.to_string(),
     })
 }
 
@@ -208,16 +202,9 @@ mod tests {
         assert_eq!(record.key.step, domain::AgentStep::Review);
         assert_eq!(record.key.trigger.kind(), "review_request");
         assert_eq!(record.key.trigger.id(), "RRE_abc");
-        assert_eq!(
-            record.origin,
-            domain::SessionOrigin::Started {
-                by: domain::StartedBy::Manual,
-                session: session(),
-                agent: domain::AgentKind::ClaudeCode,
-                instructions: "skill:review-code".to_string(),
-                window_label: "hub#7 (alice): review-code".to_string(),
-            }
-        );
+        assert_eq!(record.by, domain::StartedBy::Manual);
+        assert_eq!(record.session, session());
+        assert_eq!(record.window_label, "hub#7 (alice): review-code");
     }
 
     #[test]
@@ -250,6 +237,8 @@ mod tests {
         );
     }
 
+    /// The executor writes an automatic start's row through `review_record`, as `v` does, so both
+    /// rows are built one way.
     #[test]
     fn a_review_hub_starts_is_recorded_as_automatic() {
         let target = PrReviewTarget {
@@ -264,12 +253,6 @@ mod tests {
             "hub#7 (alice): review-code",
         )
         .unwrap();
-        assert!(matches!(
-            record.origin,
-            domain::SessionOrigin::Started {
-                by: domain::StartedBy::Auto,
-                ..
-            }
-        ));
+        assert_eq!(record.by, domain::StartedBy::Auto);
     }
 }

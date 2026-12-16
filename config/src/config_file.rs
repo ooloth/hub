@@ -22,7 +22,7 @@ pub struct ConfigFile {
     investigation_mcp_servers: domain::InvestigationMcpServers,
     investigation_launcher: domain::InvestigationLauncher,
     pr_authors: crate::PrAuthors,
-    auto_review: domain::AutoReview,
+    auto_review: domain::AutoReviewRules,
 }
 
 impl ConfigFile {
@@ -156,7 +156,7 @@ pub(crate) mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors: crate::PrAuthors::default(),
-            auto_review: domain::AutoReview::default(),
+            auto_review: domain::AutoReviewRules::default(),
         };
 
         // A plain value never reaches a spawn, so either responsibility will do.

@@ -401,16 +401,21 @@ pub(crate) const fn flat_row_urgency(row: &FlatRow) -> domain::Urgency {
     }
 }
 
-/// `parts` for `row`, with a pull request's agent status in place of its turn reason when an
-/// agent session is open on it.
+/// `parts` for `row`, with what hub does about a pull request's review request, or its agent's
+/// status, in place of its turn reason.
 ///
-/// Drawn over the row rather than computed into it, because whether an agent is working is not
-/// part of the pull request's state (decision 030): it comes from the terminal, not the cache.
-/// A group header keeps its own text, since it stands for several rows.
-pub(crate) fn with_agent_status(
+/// A request in a repository with automatic reviews shows its disposition: its place in the
+/// queue, its session starting or open, a failed start, or that hub leaves it for me. Any other
+/// pull request with a `review-code` session open shows what its agent is doing.
+///
+/// Drawn over the row rather than computed into it, because neither is part of the pull request's
+/// state (decision 030): they come from the terminal and the session record, not the cache. A
+/// group header keeps its own text, since it stands for several rows.
+pub(crate) fn with_review_state(
     parts: LineParts,
     row: &FlatRow,
     statuses: &std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
 ) -> LineParts {
     let pr = match row {
         FlatRow::Single(StatusItem::Pr(pr))
@@ -422,9 +427,14 @@ pub(crate) fn with_agent_status(
             return parts;
         }
     };
-    match statuses.get(&domain::pr_id::PrId::of(pr)) {
-        Some(status) => LineParts {
-            subcategory: Some(status.label().to_string()),
+    let id = domain::pr_id::PrId::of(pr);
+    let text = match dispositions.get(&id) {
+        Some(disposition) => disposition.row_text(),
+        None => statuses.get(&id).map(|status| status.label().to_string()),
+    };
+    match text {
+        Some(text) => LineParts {
+            subcategory: Some(text),
             ..parts
         },
         None => parts,

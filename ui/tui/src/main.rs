@@ -18,10 +18,10 @@ use crate::display::{build_unified, flatten, Filter};
 use crate::input::key_to_action;
 use crate::render::render;
 use crate::state::{
-    handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReview,
-    PrReviewTarget, RefreshState, Screen, UiState,
+    handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReviewTarget,
+    RefreshState, Screen, UiState,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 mod auto_review;
 mod display;
@@ -115,8 +115,9 @@ async fn main() -> Result<()> {
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
     // immediately rather than after that wait.
     let profile = config::profile::from_env()?;
+    let auto_review_switch = config::auto_review_switch::from_env(profile)?;
 
-    let config = config::Config::load().await?;
+    let config = std::sync::Arc::new(config::Config::load().await?);
     let conn = store::status_cache::connect(profile)?;
     store::status_cache::ensure_table(&conn)?;
     let agent_sessions_table = store::agent_sessions::ensure_table(&conn)?;
@@ -145,6 +146,7 @@ async fn main() -> Result<()> {
 
     let mut app = App {
         profile,
+        auto_review_switch,
         data: DataState {
             raw_items: initial_items,
             refresh_state: if start_refresh {
@@ -156,9 +158,8 @@ async fn main() -> Result<()> {
             daemon: snapshot.daemon,
             database_error: None,
             unknown_authors: initial_unknown_authors,
-            agent_statuses: HashMap::new(),
-            agent_statuses_known: false,
             agent_sessions_table,
+            ..DataState::default()
         },
         ui: UiState {
             screen: Screen::UnifiedList {
@@ -282,7 +283,7 @@ async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     conn: &rusqlite::Connection,
-    config: &config::Config,
+    config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
     rx: &mut mpsc::Receiver<Result<Refresh>>,
 ) -> Result<()> {
@@ -295,12 +296,15 @@ async fn run_loop(
     // advances without requiring a keypress, and reads the database.
     let mut display_interval = tokio::time::interval(tokio::time::Duration::from_mins(1));
     let _ = display_interval.tick().await;
-    // Asks the terminal what each pull request's agent session is doing, often enough that a row
-    // follows its session within seconds. Each ask runs off the loop, and one at a time.
-    let mut agent_interval = tokio::time::interval(AGENT_STATUS_INTERVAL);
-    agent_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let (agent_tx, mut agent_rx) = mpsc::channel(1);
-    let mut agent_ask_running = false;
+    // Asks the terminal which tabs are open beside the TUI, often enough that a row follows its
+    // session within seconds and the next automatic review starts as a tab closes. Each ask runs
+    // off the loop, and one at a time.
+    let mut poll_interval = tokio::time::interval(auto_review::POLL_INTERVAL);
+    poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let (poll_tx, mut poll_rx) = mpsc::channel(1);
+    let mut poll_running = false;
+    // Automatic launches run off the loop and report back here, so their outcome is written on it.
+    let (launch_tx, mut launch_rx) = mpsc::channel::<auto_review::LaunchReport>(8);
     'run: loop {
         let _ = terminal.draw(|f| render(f, app))?;
 
@@ -329,74 +333,34 @@ async fn run_loop(
                 effects
             }
             Some(result) = rx.recv() => handle_msg(app, Msg::FetchResult(result))?,
-            _ = agent_interval.tick(), if !agent_ask_running => {
-                agent_ask_running = true;
-                ask_agent_statuses(review_windows(app, config), agent_tx.clone());
+            _ = poll_interval.tick(), if !poll_running => {
+                poll_running = true;
+                app.data.polls_started += 1;
+                auto_review::spawn_poll(
+                    app.data.polls_started,
+                    auto_review::wanted_labels(app, config),
+                    poll_tx.clone(),
+                );
                 vec![]
             }
-            Some(statuses) = agent_rx.recv() => {
-                agent_ask_running = false;
-                handle_msg(app, Msg::AgentStatuses(statuses))?
+            Some((poll, view)) = poll_rx.recv() => {
+                poll_running = false;
+                handle_msg(app, Msg::TerminalPolled { poll, view })?
             }
+            Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished {
+                key: report.key,
+                outcome: report.outcome,
+            })?,
         };
 
         for effect in effects {
-            if handle_effect(effect, app, conn, config, tx).await? {
+            if handle_effect(effect, app, conn, config, tx, &launch_tx).await? {
                 break 'run;
             }
         }
     }
 
     Ok(())
-}
-
-/// How often the TUI asks the terminal what each agent session is doing. One ask in Rex is a lookup
-/// of the TUI's session, a tab listing and one status call per open review tab, about 30 ms each
-/// (Rex 1.0.1, 2026-12-15).
-const AGENT_STATUS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// The window each pull request on screen would have its review session in, for pull requests in
-/// a tracked project whose author is a GitHub login. Others are left out, since hub opens no
-/// window for them.
-fn review_windows(
-    app: &App,
-    config: &config::Config,
-) -> Vec<(domain::pr_id::PrId, domain::InvestigationWindow)> {
-    app.data
-        .raw_items
-        .iter()
-        .filter_map(|item| match item {
-            workflows::status::StatusItem::Pr(pr) => Some(pr),
-            _ => None,
-        })
-        .filter_map(|pr| {
-            let author = domain::GitHubLogin::parse(&pr.author).ok()?;
-            let project = config.projects.tracked(&pr.repo).ok()?;
-            let window = domain::InvestigationWindow::pr(
-                &project.window_project(),
-                pr.number,
-                &domain::Authorship::of(author, &config.github_username),
-                domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewCode),
-            );
-            Some((domain::pr_id::PrId::of(pr), window))
-        })
-        .collect()
-}
-
-/// Asks the terminal, on a blocking thread, what the sessions in `wanted` are doing, and sends
-/// the answer to the loop.
-///
-/// Not awaited: the answer, or `None` when the terminal could not be asked, arrives on `answer`,
-/// and the loop asks again only once it has. `None` clears every row's status, so a terminal that
-/// stops answering never leaves a row claiming an agent is still working.
-fn ask_agent_statuses(
-    wanted: Vec<(domain::pr_id::PrId, domain::InvestigationWindow)>,
-    answer: mpsc::Sender<Option<HashMap<domain::pr_id::PrId, domain::AgentStatus>>>,
-) {
-    drop(tokio::task::spawn_blocking(move || {
-        let statuses = terminal::agent_statuses(&wanted).ok();
-        let _ = answer.blocking_send(statuses);
-    }));
 }
 
 /// Starts a refresh of its own when the signals on screen are older than the refresh interval.
@@ -419,9 +383,11 @@ async fn handle_effect(
     effect: Effect,
     app: &mut App,
     conn: &rusqlite::Connection,
-    config: &config::Config,
+    shared_config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
+    launch_tx: &mpsc::Sender<auto_review::LaunchReport>,
 ) -> Result<bool> {
+    let config: &config::Config = shared_config;
     match effect {
         Effect::Quit => return Ok(true),
         Effect::OpenUrl(url) => {
@@ -484,7 +450,15 @@ async fn handle_effect(
         }
         Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
         Effect::ShowSession(target) => handle_show_session(app, config, &target),
-        Effect::AutoReview => handle_auto_review(app, conn, config).await,
+        Effect::AutoReview => auto_review::run(app, conn, shared_config, launch_tx),
+        Effect::RecordOutcome { key, outcome } => {
+            if let Err(err) = store::agent_sessions::record_outcome(conn, &key, &outcome) {
+                app.ui.flash = Some(format!(
+                    "couldn't record how the session on {} started: {err:#}",
+                    key.signal
+                ));
+            }
+        }
     }
     Ok(false)
 }
@@ -520,7 +494,7 @@ async fn handle_launch(
             handle_launch_pr(app, config, repo, number, ownership, &author, head_branch).await;
         }
         Launch::Review { target, review } => {
-            handle_review_pr(app, conn, config, &target, review).await;
+            auto_review::start_by_hand(app, conn, config, &target, review).await;
         }
         Launch::Gcp {
             project,
@@ -601,6 +575,24 @@ fn show_pr_diff(
     vacant.open(None, &[], &cmd)
 }
 
+/// Opens `window` for a session a key started, hub records nothing about, and brings it into
+/// view.
+async fn launch_in_view(
+    launch_config: investigations::LaunchConfig,
+    window: &domain::InvestigationWindow,
+    spec: investigations::WorktreeSpec,
+    config: &config::Config,
+) -> Result<terminal::WindowPlace> {
+    investigations::launch(
+        launch_config,
+        investigations::LaunchedBy::Keypress(None),
+        window,
+        spec,
+        config,
+    )
+    .await
+}
+
 /// Puts what became of a launch in the status bar: the error, or which tab
 /// opened or was already open when the user cannot see it (decision 035).
 fn report_launch(app: &mut App, result: Result<terminal::WindowPlace>) {
@@ -671,7 +663,7 @@ async fn handle_launch_ci(
         return;
     };
     let window = domain::InvestigationWindow::ci(&project.window_project(), &workflow);
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::ci::config(&repo, &run_url),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
@@ -695,7 +687,7 @@ async fn handle_launch_issue(
         return;
     };
     let window = domain::InvestigationWindow::issue(&project.window_project(), number, &authorship);
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::issue::config(&repo, number),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
@@ -726,7 +718,7 @@ async fn handle_launch_pr(
         &authorship,
         domain::PrWindowActivity::Investigate,
     );
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::pr::ask_config(number, &repo, ownership, author),
         &window,
         investigations::WorktreeSpec::PullRequest {
@@ -777,293 +769,6 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
     }
 }
 
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-async fn handle_review_pr(
-    app: &mut App,
-    conn: &rusqlite::Connection,
-    config: &config::Config,
-    target: &PrReviewTarget,
-    review: PrReview,
-) {
-    match start_review(app, conn, config, target, review, domain::StartedBy::Manual).await {
-        ReviewStart::Launched { place, unrecorded } => {
-            let notice = terminal::launch_notice(place);
-            match (notice, unrecorded) {
-                (Some(notice), Some(unrecorded)) => {
-                    app.ui.flash = Some(format!("{notice} · {unrecorded}"));
-                }
-                (Some(notice), None) | (None, Some(notice)) => app.ui.flash = Some(notice),
-                (None, None) => {}
-            }
-        }
-        ReviewStart::NotStarted(notice) => app.ui.flash = Some(notice),
-        ReviewStart::AlreadyClaimed | ReviewStart::Refused => {}
-    }
-}
-
-/// How a review session may open, given its claim.
-///
-/// An automatic launch holds the claim that added its row, so one cannot be written without the
-/// claim (see docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
-/// A keypress opens its window whatever the claim found, and passes a session id only when it
-/// added the row.
-enum ReviewLaunch {
-    /// Started with a keypress, with the claim when this start added the row.
-    Manual(Option<store::agent_sessions::ClaimedSession>),
-    /// Started by hub, with the claim that added its row.
-    Automatic(store::agent_sessions::ClaimedSession),
-}
-
-impl ReviewLaunch {
-    /// The claim the session starts under, if any.
-    const fn claimed(&self) -> Option<store::agent_sessions::ClaimedSession> {
-        match self {
-            Self::Manual(claimed) => *claimed,
-            Self::Automatic(claimed) => Some(*claimed),
-        }
-    }
-}
-
-/// What became of starting a review session.
-enum ReviewStart {
-    /// The launch ran: where its window is, or why it failed, and why the session is not
-    /// recorded, when it is not.
-    Launched {
-        place: Result<terminal::WindowPlace>,
-        unrecorded: Option<String>,
-    },
-    /// An automatic start whose request a recorded session already stands for. Nothing opened.
-    AlreadyClaimed,
-    /// An automatic start that could not be recorded, and so did not open, with why.
-    NotStarted(String),
-    /// The pull request cannot be reviewed here, and the status bar already says why.
-    Refused,
-}
-
-/// Starts a review session on `target`, recorded as started `by` a keypress or by hub.
-///
-/// The session is recorded before it opens, so it stands for its request and hub starts no second
-/// session on it (decision 037). The session id goes to Claude Code only when this start added
-/// the row, so every id a session starts under is one the record holds. A keypress always opens
-/// the window, recorded or not, and says when it is not. An automatic start opens only when it
-/// added the row, so a request already recorded, or a row that cannot be written, opens nothing
-/// and is never tried in a loop.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-async fn start_review(
-    app: &mut App,
-    conn: &rusqlite::Connection,
-    config: &config::Config,
-    target: &PrReviewTarget,
-    review: PrReview,
-    by: domain::StartedBy,
-) -> ReviewStart {
-    let Some(authorship) = authorship(
-        app,
-        config,
-        &target.author,
-        &format!("PR #{}", target.number),
-    ) else {
-        return ReviewStart::Refused;
-    };
-    let Some(project) = tracked_project(app, config, &signal_repo(&target.repo)) else {
-        return ReviewStart::Refused;
-    };
-    let window = domain::InvestigationWindow::pr(
-        &project.window_project(),
-        target.number,
-        &authorship,
-        domain::PrWindowActivity::Review(review.skill()),
-    );
-    let session = domain::AgentSessionId::from_uuid(uuid::Uuid::new_v4());
-    let record =
-        investigations::pr::review_record(target, review, by, session, window.label().as_str());
-    let (claimed, unrecorded) = match (&record, app.data.agent_sessions_table) {
-        (None, _) => (None, None),
-        (Some(_), store::agent_sessions::TableShape::Other) => (
-            None,
-            Some(
-                "this session is not recorded: agent_sessions has another shape than this hub writes"
-                    .to_string(),
-            ),
-        ),
-        (Some(record), store::agent_sessions::TableShape::Ready) => {
-            match store::agent_sessions::claim(conn, record, Utc::now()) {
-                Ok(store::agent_sessions::Claim::Claimed(claimed)) => (claimed, None),
-                Ok(store::agent_sessions::Claim::AlreadyClaimed) => (None, None),
-                Err(err) => (None, Some(format!("this session is not recorded: {err:#}"))),
-            }
-        }
-    };
-    let launch = match (by, claimed, &unrecorded) {
-        (domain::StartedBy::Manual, claimed, _) => ReviewLaunch::Manual(claimed),
-        (domain::StartedBy::Auto, Some(claimed), _) => ReviewLaunch::Automatic(claimed),
-        (domain::StartedBy::Auto, None, None) => return ReviewStart::AlreadyClaimed,
-        (domain::StartedBy::Auto, None, Some(reason)) => {
-            return ReviewStart::NotStarted(format!("didn't start review-code: {reason}"));
-        }
-    };
-    let config_for_launch = investigations::LaunchConfig {
-        session_id: launch.claimed(),
-        ..investigations::pr::review_config(target, review)
-    };
-    let result = investigations::launch(
-        config_for_launch,
-        &window,
-        investigations::WorktreeSpec::PullRequest {
-            project,
-            number: target.number,
-            head_branch: target.head_branch.clone(),
-        },
-        config,
-    )
-    .await;
-    ReviewStart::Launched {
-        place: result,
-        unrecorded,
-    }
-}
-
-/// Starts a review session for each new request for my review by name, in repositories that opt
-/// in, within the session limit (decision 036). Runs after each read of the database.
-///
-/// The first time automatic reviews run here, every request already waiting is skipped and
-/// recorded so, and the status bar says how many. A request already recorded starts nothing.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-async fn handle_auto_review(app: &mut App, conn: &rusqlite::Connection, config: &config::Config) {
-    let hub_auto_review = std::env::var("HUB_AUTO_REVIEW").ok();
-    if !auto_review::allowed(app.profile, hub_auto_review.as_deref())
-        || !config.auto_review.is_on_anywhere()
-        || !app.data.agent_statuses_known
-    {
-        return;
-    }
-    if app.data.agent_sessions_table == store::agent_sessions::TableShape::Other {
-        app.ui.flash = Some(
-            "automatic reviews are off: agent_sessions has another shape than this hub writes"
-                .to_string(),
-        );
-        return;
-    }
-    let prs: Vec<domain::PullRequest> = app
-        .data
-        .raw_items
-        .iter()
-        .filter_map(|item| match item {
-            workflows::status::StatusItem::Pr(pr) => Some(pr.clone()),
-            _ => None,
-        })
-        .collect();
-    let pending = domain::pending_reviews(&prs, &config.auto_review);
-    let recorded = match store::agent_sessions::recorded(conn) {
-        Ok(recorded) => recorded,
-        Err(err) => {
-            app.ui.flash = Some(format!("couldn't read the agent session record: {err:#}"));
-            return;
-        }
-    };
-    let open: HashSet<domain::pr_id::PrId> = app.data.agent_statuses.keys().cloned().collect();
-    let open_auto = domain::open_auto_sessions(&recorded, &open);
-    let pending = domain::without_open_tabs(pending, &open);
-    let max = config.auto_review.max_sessions();
-    match domain::plan(&pending, &recorded, open_auto, max) {
-        domain::AutoReviewPlan::FirstRun { skip } => skip_waiting_requests(app, conn, &skip),
-        domain::AutoReviewPlan::Start { start, held_back } => {
-            start_reviews(app, conn, config, &prs, &start, held_back, max.get()).await;
-        }
-    }
-}
-
-/// Records each request in `skip` as skipped, the first time automatic reviews run, and says in
-/// the status bar how many it skipped.
-fn skip_waiting_requests(
-    app: &mut App,
-    conn: &rusqlite::Connection,
-    skip: &[domain::PendingReview],
-) {
-    let mut written = 0;
-    for request in skip {
-        let baseline = domain::AgentSessionRecord {
-            key: request.key(),
-            origin: domain::SessionOrigin::Baseline,
-        };
-        // Only a row this run added counts: a request already started by hand is not skipped,
-        // and leaves nothing that marks the first run as done.
-        match store::agent_sessions::claim(conn, &baseline, Utc::now()) {
-            Ok(store::agent_sessions::Claim::Claimed(_)) => written += 1,
-            Ok(store::agent_sessions::Claim::AlreadyClaimed) => {}
-            Err(err) => {
-                app.ui.flash = Some(format!("couldn't skip {}: {err:#}", request.pr));
-                return;
-            }
-        }
-    }
-    if let Some(notice) = auto_review::skipped_notice(written) {
-        app.ui.flash = Some(notice);
-    }
-}
-
-/// Starts a review session for each request in `start`, and says in the status bar which started,
-/// how many `held_back` wait on the limit `max`, and any that failed.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-async fn start_reviews(
-    app: &mut App,
-    conn: &rusqlite::Connection,
-    config: &config::Config,
-    prs: &[domain::PullRequest],
-    start: &[domain::PendingReview],
-    held_back: usize,
-    max: usize,
-) {
-    let mut started = Vec::new();
-    let mut problems = Vec::new();
-    for request in start {
-        let Some(pr) = prs
-            .iter()
-            .find(|pr| domain::pr_id::PrId::of(pr) == request.pr)
-        else {
-            unreachable!("a pending request names a pull request it was read from");
-        };
-        let target = PrReviewTarget::from_pr(pr);
-        let subject = format!(
-            "{}#{}",
-            config.projects.window_project_for(&pr.repo).short_name(),
-            pr.number
-        );
-        match start_review(
-            app,
-            conn,
-            config,
-            &target,
-            PrReview::ReviewPeer,
-            domain::StartedBy::Auto,
-        )
-        .await
-        {
-            ReviewStart::Launched {
-                place: Ok(terminal::WindowPlace::InView | terminal::WindowPlace::Opened(_)),
-                ..
-            } => started.push(subject),
-            // An earlier session's window is still open for this pull request, so it was left as
-            // it is and no new session opened.
-            ReviewStart::Launched {
-                place: Ok(terminal::WindowPlace::AlreadyOpen(_)),
-                ..
-            }
-            | ReviewStart::AlreadyClaimed
-            | ReviewStart::Refused => {}
-            ReviewStart::Launched {
-                place: Err(err), ..
-            } => problems.push(format!("{subject}: {err:#}")),
-            ReviewStart::NotStarted(reason) => problems.push(format!("{subject}: {reason}")),
-        }
-    }
-    let notice = auto_review::started_notice(&started, held_back, max);
-    let notices: Vec<String> = notice.into_iter().chain(problems).collect();
-    if !notices.is_empty() {
-        app.ui.flash = Some(notices.join(" · "));
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn handle_launch_gcp(
     app: &mut App,
@@ -1081,7 +786,7 @@ async fn handle_launch_gcp(
     let Some(tracked) = tracked_project(app, config, &repo) else {
         return;
     };
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::gcp::config(
             &project,
             &env,
@@ -1123,7 +828,7 @@ async fn handle_launch_loki(
     let Some(tracked) = tracked_project(app, config, &repo) else {
         return;
     };
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::loki::config(&project, &env, &title, &message, &line, &url, &lookback),
         &domain::InvestigationWindow::alert(
             &tracked.window_project(),
@@ -1182,7 +887,7 @@ async fn handle_launch_media(
 ) {
     let result = match investigations::media::config(&title, &error, &config.extra_credentials) {
         Ok(cfg) => {
-            investigations::launch(
+            launch_in_view(
                 cfg,
                 // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name,
                 // never prompt text.

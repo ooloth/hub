@@ -273,15 +273,23 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             refresh::apply_database_read(app, read)?;
             Ok(vec![])
         }
-        Msg::AgentStatuses(Some(statuses)) => {
-            app.data.agent_statuses = statuses;
-            app.data.agent_statuses_known = true;
-            Ok(vec![])
+        Msg::TerminalPolled { poll, view } => {
+            app.data.terminal = view;
+            app.data.awaiting_listing.retain(|_, first| *first > poll);
+            Ok(vec![Effect::AutoReview])
         }
-        Msg::AgentStatuses(None) => {
-            app.data.agent_statuses.clear();
-            app.data.agent_statuses_known = false;
-            Ok(vec![])
+        Msg::LaunchFinished { key, outcome } => {
+            let _ = app.data.in_flight.remove(&key);
+            if outcome == domain::LaunchOutcome::Opened {
+                let _ = app
+                    .data
+                    .awaiting_listing
+                    .insert(key.clone(), app.data.polls_started + 1);
+            }
+            Ok(vec![
+                Effect::RecordOutcome { key, outcome },
+                Effect::AutoReview,
+            ])
         }
     }
 }
@@ -1847,33 +1855,99 @@ mod tests {
         assert_eq!(app.ui.submenu, SubmenuState::None);
     }
 
-    // --- AgentStatuses ---
+    // --- TerminalPolled and LaunchFinished ---
 
     #[test]
-    fn an_answer_from_the_terminal_says_which_review_tabs_are_open() {
+    fn a_terminal_poll_is_kept_and_automatic_reviews_decide_again() {
         let mut app = App::default();
-        let pr = domain::pr_id::PrId {
-            repo: domain::RepoSlug::new("ooloth", "hub"),
-            number: 7,
-        };
-        let statuses = std::collections::HashMap::from([(pr, domain::AgentStatus::Reviewing)]);
-        let _ = handle_msg(&mut app, Msg::AgentStatuses(Some(statuses.clone()))).unwrap();
-        assert_eq!(app.data.agent_statuses, statuses);
-        assert!(app.data.agent_statuses_known);
+        let view = domain::TerminalView::Unavailable(domain::TerminalProblem::no_terminal());
+        let effects = handle_msg(
+            &mut app,
+            Msg::TerminalPolled {
+                poll: 1,
+                view: view.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(app.data.terminal, view);
+        assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
+    }
+
+    fn launched() -> domain::SessionKey {
+        domain::SessionKey {
+            signal: domain::pr_id::PrId {
+                repo: domain::RepoSlug::new("ooloth", "hub"),
+                number: 7,
+            },
+            step: domain::AgentStep::Review,
+            trigger: domain::SessionTrigger::ReviewRequest(
+                domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+            ),
+        }
+    }
+
+    fn polled(app: &mut App, poll: u64) {
+        let view = domain::TerminalView::Known(domain::OpenTabs::default());
+        let _ = handle_msg(app, Msg::TerminalPolled { poll, view }).unwrap();
     }
 
     #[test]
-    fn a_terminal_that_could_not_be_asked_leaves_the_open_tabs_unknown() {
+    fn a_launch_that_reports_back_has_its_outcome_recorded() {
         let mut app = App::default();
-        let pr = domain::pr_id::PrId {
-            repo: domain::RepoSlug::new("ooloth", "hub"),
-            number: 7,
-        };
-        let statuses = std::collections::HashMap::from([(pr, domain::AgentStatus::Reviewing)]);
-        let _ = handle_msg(&mut app, Msg::AgentStatuses(Some(statuses))).unwrap();
-        let _ = handle_msg(&mut app, Msg::AgentStatuses(None)).unwrap();
-        assert_eq!(app.data.agent_statuses, std::collections::HashMap::new());
-        assert!(!app.data.agent_statuses_known);
+        let _ = app.data.in_flight.insert(launched());
+        let effects = handle_msg(
+            &mut app,
+            Msg::LaunchFinished {
+                key: launched(),
+                outcome: domain::LaunchOutcome::Opened,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                Effect::RecordOutcome { key: recorded, outcome: domain::LaunchOutcome::Opened },
+                Effect::AutoReview
+            ] if *recorded == launched()
+        ));
+    }
+
+    /// A window that opened is in flight until a listing started after its launch reported back,
+    /// so the row does not read closed in between (seen live in tmux, 2026-12-16). A listing
+    /// already running when the report arrived may predate the window.
+    #[test]
+    fn an_opened_launch_stays_in_flight_until_a_listing_started_after_its_report() {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        app.data.polls_started = 4;
+        let _ = handle_msg(
+            &mut app,
+            Msg::LaunchFinished {
+                key: launched(),
+                outcome: domain::LaunchOutcome::Opened,
+            },
+        )
+        .unwrap();
+        assert!(app.data.launches_in_flight().contains(&launched()));
+        polled(&mut app, 4);
+        assert!(app.data.launches_in_flight().contains(&launched()));
+        polled(&mut app, 5);
+        assert!(!app.data.launches_in_flight().contains(&launched()));
+    }
+
+    #[test]
+    fn a_failed_launch_leaves_flight_at_once() {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        let _ = handle_msg(
+            &mut app,
+            Msg::LaunchFinished {
+                key: launched(),
+                outcome: domain::LaunchOutcome::Failed("no clone".to_string()),
+            },
+        )
+        .unwrap();
+        assert!(app.data.launches_in_flight().is_empty());
     }
 
     // --- ShowSession ---

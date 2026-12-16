@@ -142,39 +142,59 @@ async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<
 /// # Errors
 /// Returns an error if a git operation fails.
 pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> Result<PathBuf> {
+    ensure_pr_worktree_within(bare, number, head_branch, GIT_FETCH_TIMEOUT).await
+}
+
+/// How long a `git fetch` for a PR worktree may take before the launch fails instead of waiting
+/// on a network that stopped answering. An automatic review waits on it off the TUI's loop, and a
+/// `v` press on it, so it is bounded either way.
+const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// [`ensure_pr_worktree`], with each `git fetch` given `limit` to finish.
+async fn ensure_pr_worktree_within(
+    bare: &Path,
+    number: u64,
+    head_branch: &str,
+    limit: std::time::Duration,
+) -> Result<PathBuf> {
     let bare_str = bare.to_string_lossy().into_owned();
     let branch = format!("pr-{number}");
     let worktree = bare.join(&branch);
 
     let worktree_exists = worktree.is_dir();
 
-    // Update all remote tracking refs. Non-fatal on re-entry so a network hiccup
-    // does not block access to an already-created worktree.
-    let fetch_all_ok = Command::new("git")
-        .args(["-C", &bare_str, "fetch", "origin"])
-        .output()
-        .await
-        .is_ok_and(|o| o.status.success());
+    // Update all remote tracking refs. Non-fatal on re-entry: a failed fetch, or one that
+    // stalls for up to `GIT_FETCH_TIMEOUT`, still leaves the existing worktree to be used.
+    let fetch_all = output_within(
+        Command::new("git").args(["-C", &bare_str, "fetch", "origin"]),
+        limit,
+    )
+    .await;
 
     if worktree_exists {
         return Ok(worktree);
     }
 
-    if !fetch_all_ok {
-        anyhow::bail!("git fetch origin failed; cannot create PR #{number} worktree");
+    match fetch_all {
+        Ok(out) if out.status.success() => {}
+        Ok(_) => anyhow::bail!("git fetch origin failed; cannot create PR #{number} worktree"),
+        Err(err) => {
+            return Err(err.context(format!("cannot create PR #{number} worktree")));
+        }
     }
 
-    let fetch = Command::new("git")
-        .args([
+    let fetch = output_within(
+        Command::new("git").args([
             "-C",
             &bare_str,
             "fetch",
             "origin",
             &format!("pull/{number}/head:{branch}"),
-        ])
-        .output()
-        .await
-        .context("git fetch PR ref failed")?;
+        ]),
+        limit,
+    )
+    .await
+    .context("git fetch PR ref failed")?;
     if !fetch.status.success() {
         let stderr = String::from_utf8_lossy(&fetch.stderr);
         anyhow::bail!("git fetch PR ref failed for #{number}: {stderr}");
@@ -199,6 +219,19 @@ pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> 
         .await;
 
     Ok(worktree)
+}
+
+/// Runs `command` to the end, or kills it and fails once `limit` has passed. The TUI's blocking
+/// twin for tmux is `output_within` in `ui/tui/src/terminal/tmux.rs`.
+async fn output_within(
+    command: &mut Command,
+    limit: std::time::Duration,
+) -> Result<std::process::Output> {
+    let running = command.kill_on_drop(true).output();
+    match tokio::time::timeout(limit, running).await {
+        Ok(out) => out.context("failed to run git"),
+        Err(_) => anyhow::bail!("git fetch timed out after {}s", limit.as_secs_f32()),
+    }
 }
 
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
@@ -442,7 +475,9 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::git::test_helpers::{git_rev_parse, push_commit, run_git, setup_origin_and_bare};
+    use crate::git::test_helpers::{
+        git_rev_parse, push_commit, run_git, run_git_in, setup_origin_and_bare,
+    };
 
     proptest::proptest! {
         /// Every launch finds a clone by this path, so for any repository it
@@ -459,6 +494,26 @@ mod tests {
             let repos = PathBuf::from("/tmp/repos");
             proptest::prop_assert_eq!(bare_clone_path(&repos, &slug), repos.join(&repo));
         }
+    }
+
+    /// A fetch whose remote never answers ends the launch with an error once its time is up,
+    /// rather than holding the launch open.
+    #[tokio::test]
+    async fn a_pr_fetch_that_outlives_its_timeout_fails_the_launch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("hung.git");
+        run_git(&["init", "--bare", "-q", bare.to_str().unwrap()]).await;
+        run_git_in(&bare, &["config", "protocol.ext.allow", "always"]).await;
+        run_git_in(&bare, &["remote", "add", "origin", "ext::sleep 30"]).await;
+
+        let started = std::time::Instant::now();
+        let result =
+            ensure_pr_worktree_within(&bare, 7, "feature", std::time::Duration::from_millis(300))
+                .await;
+
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("timed out"), "{message}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     /// A launch that could not open its window removes the worktree it made, so neither the

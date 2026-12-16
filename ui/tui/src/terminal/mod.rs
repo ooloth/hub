@@ -6,5 +6,6 @@ mod tmux;
 mod window;
 
 pub(crate) use window::{
-    agent_statuses, claim, launch_notice, show, show_notice, WindowClaim, WindowPlace,
+    claim, claim_quietly, launch_notice, show, show_notice, tabs, window_name, QuietClaim,
+    WindowClaim, WindowPlace,
 };

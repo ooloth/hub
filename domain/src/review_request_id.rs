@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 /// `RRE_lADOEPXv…`.
 ///
 /// GitHub records each request as its own event, so asking again makes a new id while a push does
-/// not (read 2026-12-15). That makes it the trigger a review session is recorded against
+/// not (a GraphQL read of `timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT])` on ooloth/hub PRs,
+/// 2026-12-15). That makes it the trigger a review session is recorded against
 /// (decision 037). hub relies on no format beyond its being non-empty, and reads it only from
 /// GitHub's answer.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]

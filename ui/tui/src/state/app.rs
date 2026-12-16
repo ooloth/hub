@@ -27,17 +27,39 @@ pub(crate) struct DataState {
     /// refresh shown. A refresh whose author check got no answer from GitHub names none here, and
     /// the check's failure shows among the failed sources instead.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
-    /// What each pull request's review session is doing, as the terminal last reported it. A pull
-    /// request with no review session open beside the TUI is absent.
+    /// What each listed pull request's `review-code` session is doing, as the terminal last
+    /// reported it. A pull request with no such tab open beside the TUI is absent.
     pub(crate) agent_statuses: std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
-    /// Whether the last ask of the terminal was answered, so `agent_statuses` says which review
-    /// tabs are open. Hub starts no session on its own until it is, since an empty answer could
-    /// hide open sessions from the limit and from the rule that a new request waits for its pull
-    /// request's open tab to close.
-    pub(crate) agent_statuses_known: bool,
+    /// What the terminal last said about the tabs open in the TUI's session.
+    pub(crate) terminal: domain::TerminalView,
+    /// What automatic reviews last decided: the mode and each request's disposition.
+    pub(crate) auto_review: domain::AutoReviewView,
+    /// The sessions this TUI is launching whose launch has not reported back.
+    pub(crate) in_flight: std::collections::HashSet<domain::SessionKey>,
+    /// Sessions whose launch reported its window open, each with the number of the first listing
+    /// of the terminal that started after the report. Until that listing answers, the tab may not
+    /// be in the view yet, so the session still counts as in flight.
+    pub(crate) awaiting_listing: std::collections::HashMap<domain::SessionKey, u64>,
+    /// How many listings of the terminal have started.
+    pub(crate) polls_started: u64,
+    /// The window label of every recorded session, as the record was last read, so the terminal
+    /// poll asks after a session whose pull request left the list.
+    pub(crate) recorded_labels: Vec<String>,
     /// Whether the record of agent sessions can be written. Another shape leaves sessions
     /// unrecorded rather than dropping the history (decision 037).
     pub(crate) agent_sessions_table: store::agent_sessions::TableShape,
+}
+
+impl DataState {
+    /// The sessions `domain::decide` treats as in flight: launches that have not reported back,
+    /// and windows reported open that no listing since has had the chance to show.
+    pub(crate) fn launches_in_flight(&self) -> std::collections::HashSet<domain::SessionKey> {
+        self.in_flight
+            .iter()
+            .chain(self.awaiting_listing.keys())
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -48,6 +70,9 @@ pub(crate) struct App {
     /// so it sits beside `ui` and `data` rather than inside either: `UiState`
     /// changes with input and `DataState` is what the cache produced.
     pub(crate) profile: domain::profile::Profile,
+    /// Whether this process starts review sessions on its own, from the profile and
+    /// `HUB_AUTO_REVIEW`. Fixed at startup, like `profile`.
+    pub(crate) auto_review_switch: domain::AutoReviewSwitch,
 }
 
 impl App {

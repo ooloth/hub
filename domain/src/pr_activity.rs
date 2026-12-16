@@ -156,10 +156,11 @@ pub struct PrActivity {
     pub bodies: Vec<ReviewBody>,
     /// When I last did anything on it: a review, a reply in a thread, or a top-level comment.
     pub my_latest: Option<DateTime<Utc>>,
-    /// The newest request for my review by name, among the last ones read, if one asked for me.
-    /// A cache written before hub read this holds none, and the next refresh fills it in.
+    /// The newest request for my review by name, among the last ones read, if one asked for me,
+    /// with when GitHub recorded it. A cache written before hub read this holds none, and the next
+    /// refresh fills it in.
     #[serde(default)]
-    pub my_latest_request: Option<crate::ReviewRequestId>,
+    pub my_request: Option<crate::ReviewRequest>,
 }
 
 impl PrActivity {
@@ -167,9 +168,9 @@ impl PrActivity {
     /// while I am still among the people asked. A request I answered, or one that was withdrawn,
     /// stays on the timeline but no longer waits.
     #[must_use]
-    pub fn pending_request_for_me(&self) -> Option<&crate::ReviewRequestId> {
+    pub fn pending_request_for_me(&self) -> Option<&crate::ReviewRequest> {
         if self.requests.contains(&Requested::Me) {
-            self.my_latest_request.as_ref()
+            self.my_request.as_ref()
         } else {
             None
         }
@@ -247,12 +248,16 @@ impl PrActivity {
 #[cfg(test)]
 mod tests {
     use super::{PrActivity, Requested};
-    use crate::ReviewRequestId;
+    use crate::{ReviewRequest, ReviewRequestId};
+    use chrono::{TimeZone, Utc};
 
     fn asked(requests: Vec<Requested>) -> PrActivity {
         PrActivity {
             requests,
-            my_latest_request: ReviewRequestId::parse("RRE_abc"),
+            my_request: Some(ReviewRequest {
+                id: ReviewRequestId::parse("RRE_abc").unwrap(),
+                requested_at: Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap(),
+            }),
             ..PrActivity::default()
         }
     }
@@ -263,7 +268,7 @@ mod tests {
         assert_eq!(
             activity
                 .pending_request_for_me()
-                .map(ReviewRequestId::as_str),
+                .map(|request| request.id.as_str()),
             Some("RRE_abc")
         );
     }

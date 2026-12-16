@@ -33,7 +33,7 @@ impl std::fmt::Display for AgentSessionId {
 /// hub's name for what an agent does, whatever instructions carry it out.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AgentStep {
-    /// Review a pull request and report what it finds, changing nothing.
+    /// Review a pull request and report what it finds.
     Review,
 }
 
@@ -137,23 +137,6 @@ impl SessionKey {
     }
 }
 
-/// The agent tool a session ran in.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AgentKind {
-    /// Claude Code.
-    ClaudeCode,
-}
-
-impl AgentKind {
-    /// The tool as the record stores it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ClaudeCode => "claude-code",
-        }
-    }
-}
-
 /// Who started a session.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StartedBy {
@@ -172,37 +155,6 @@ impl StartedBy {
             Self::Manual => "manual",
         }
     }
-}
-
-/// Where a record came from. Only a started session holds a session, a tool, instructions and a
-/// window, so a baseline row holding one, or a started row without one, cannot be built.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SessionOrigin {
-    /// A trigger that was already waiting when automatic sessions first turned on, set aside
-    /// without a session.
-    Baseline,
-    /// A session hub started.
-    Started {
-        /// Who started it.
-        by: StartedBy,
-        /// The id hub gave it.
-        session: AgentSessionId,
-        /// The tool it ran in.
-        agent: AgentKind,
-        /// What carried the step out, such as `skill:review-code`.
-        instructions: String,
-        /// The label of the window it opened in.
-        window_label: String,
-    },
-}
-
-/// One row of the record: a session hub started, or a trigger set aside without one.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AgentSessionRecord {
-    /// What the row is unique on.
-    pub key: SessionKey,
-    /// Where it came from.
-    pub origin: SessionOrigin,
 }
 
 #[cfg(test)]

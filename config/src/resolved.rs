@@ -40,7 +40,7 @@ pub struct Config {
     pub pr_authors: crate::PrAuthors,
     /// Where hub starts review sessions on its own, from each `github-prs` workflow's
     /// `auto_review` and `[prs] auto_review_max_sessions`.
-    pub auto_review: domain::AutoReview,
+    pub auto_review: domain::AutoReviewRules,
 }
 
 impl Config {
@@ -340,7 +340,7 @@ mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors,
-            auto_review: domain::AutoReview::default(),
+            auto_review: domain::AutoReviewRules::default(),
         }
     }
 

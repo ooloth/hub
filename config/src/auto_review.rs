@@ -14,7 +14,7 @@ use crate::toml;
 pub(crate) fn resolve(
     prs: &toml::PrsToml,
     projects: &crate::Projects,
-) -> Result<domain::AutoReview> {
+) -> Result<domain::AutoReviewRules> {
     let max_sessions = match prs.auto_review_max_sessions {
         Some(raw) => domain::AutoReviewMaxSessions::parse(raw)
             .map_err(|reason| anyhow!("[prs] auto_review_max_sessions {reason}"))?,
@@ -36,5 +36,5 @@ pub(crate) fn resolve(
         })
         .map(|project| project.repo.clone())
         .collect();
-    Ok(domain::AutoReview::new(repos, max_sessions))
+    Ok(domain::AutoReviewRules::new(repos, max_sessions))
 }

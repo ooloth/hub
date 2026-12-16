@@ -554,6 +554,7 @@ mod tests {
             kind: domain::PrKind::ToReview,
             draft: false,
             author: "alice".to_string(),
+            author_trust: domain::AuthorTrust::default(),
             review_decision: None,
             comment_count: 0,
             head_branch: "feat".to_string(),
@@ -610,6 +611,9 @@ mod tests {
             kind: domain::PrKind::Mine,
             draft: true,
             author: "alice".to_string(),
+            author_trust: domain::AuthorTrust::Untrusted(domain::GitHubAssociation::Reported(
+                "CONTRIBUTOR".to_string(),
+            )),
             review_decision: Some(domain::ReviewDecision::ChangesRequested),
             comment_count: 2,
             head_branch: "feat".to_string(),
@@ -674,7 +678,10 @@ mod tests {
                     at: at(6),
                 }],
                 my_latest: Some(at(7)),
-                my_latest_request: domain::ReviewRequestId::parse("RRE_a-request"),
+                my_request: Some(domain::ReviewRequest {
+                    id: domain::ReviewRequestId::parse("RRE_a-request").unwrap(),
+                    requested_at: at(8),
+                }),
             },
         })
     }

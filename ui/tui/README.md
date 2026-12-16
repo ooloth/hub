@@ -17,19 +17,21 @@ together with `store::snapshot::read`. If the cache is fresh (under 30 min old, 
 render immediately from it. Otherwise render an empty list and kick off a live fetch in the
 background.
 
-The event loop runs on tokio and multiplexes six sources with `tokio::select!`:
+The event loop runs on tokio and multiplexes these sources with `tokio::select!`:
 
 - `crossterm::event::EventStream` — keyboard events
 - `tokio::time::interval` (30 min) — a fetch of its own, when the signals on screen are older than that
 - `tokio::time::interval` (1 min) — a redraw, and a read of the database: newer cached signals
   replace the list, and the daemon's record decides the status bar's warning
 - `mpsc::Receiver<Result<Refresh>>` — results from background fetches
-- `tokio::time::interval` (3 s) — an ask, on a blocking thread and one at a time, of what each PR's
-  review session is doing, which its row shows in place of its turn reason
+- `tokio::time::interval` (3 s) — an ask, on a blocking thread and one at a time, of every tab
+  open in the TUI's session, with each review tab's status
 - `mpsc::Receiver` — the answer to that ask
+- `mpsc::Receiver` — what each automatic launch, run off the loop, reports back
 
-After each database read, the TUI starts a `review-code` session for each new request for your
-review by name in a repository whose `github-prs` workflow sets `auto_review` (decision 036).
+After each answer from the terminal, database read and launch report, the TUI runs
+`domain::decide` over the listed pull requests, the `agent_sessions` record, the terminal's tabs
+and its launches in flight, and starts what it says to (decision 036).
 
 The status bar says nothing about the daemon while it refreshes on schedule. Otherwise it ends
 with a warning naming what stopped, such as `! no refresh in 47m, notifications paused`, decided
@@ -274,14 +276,27 @@ and the activity its Rex tab's label ends in.
 
 **Sessions hub starts, and what a row shows.** In a repository whose `github-prs`
 workflow sets `auto_review = true`, the installed TUI starts a `review-code` session on
-its own for each new request for your review by name, at most
-`[prs] auto_review_max_sessions` at once (decision 036). A development TUI starts none
-unless `HUB_AUTO_REVIEW=1` is set. Every `review-code` session, started by `v` or by
-hub, is recorded in `agent_sessions` before it opens, and Claude Code starts under the
-recorded session id (decision 037). While a PR's `review-code` tab is open, its row
-shows `agent reviewing`, `agent needs you` or `agent review ready` in place of its turn
-reason, from Rex's `program_status`; tmux reports no state, so a PR window there reads
-`agent session open`. `s` brings the PR's session into view (decision 038).
+its own for each request for your review by name from an owner, member or collaborator of
+the repository, or Dependabot, oldest request first, at most
+`[prs] auto_review_max_sessions` at once (decision 036). Requests through a team and drafts
+start none. The session opens in the background, a detached tmux window or a background Rex
+tab, so what you see and where your keys go stay as they were. A development TUI starts none
+unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `review-code`
+session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
+starts under the recorded session id (decision 037). One started with `v` is recorded the
+same way when it can be; it still opens, unrecorded, when its request's row is already taken
+by a session that opened, or the table has another shape.
+
+Each such request's row says what hub does about it in place of its turn reason:
+`agent queue #N`, `agent starting`, `agent reviewing`, `agent needs you`,
+`agent review ready` or `agent session open` while its tab is open, `agent failed to start`
+(`v` retries it), or `review requested · manual` when hub leaves it for you. The detail pane's
+`review` field says why, such as `automatic, 2nd in queue` or `manual (alice: contributor)`.
+While automatic reviews cannot run, such as outside tmux and Rex, the status bar ends with
+`! auto-review paused: <reason>`. Any other PR with a `review-code` tab open shows its
+agent's status the same way, from Rex's `program_status`; tmux reports no state, so a PR
+window there reads `agent session open`. `s` brings the PR's session into view
+(decision 038).
 
 ## Cache and schema version
 

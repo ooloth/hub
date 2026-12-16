@@ -33,7 +33,6 @@ pub(crate) fn config(
         model: "opus".to_string(),
         allowed_tools: "Bash,Read".to_string(),
         env: vec![],
-        session_id: None,
     }
 }
 

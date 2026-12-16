@@ -19,12 +19,15 @@ Local SQLite access. Reads and writes domain entities to the local database.
   `only_the_store_names_the_daemon_health_table` in `scripts/` keeps the table's SQL inside this
   file. See [Decision 026](../docs/decisions/026-daemon-health-is-one-row-in-its-own-table.md).
 
-- `agent_sessions` (`agent_sessions.rs`): one row per `review-code` session the TUI started, and per
-  review request set aside without one, unique on the signal, the step and what triggered it. The
-  TUI writes it, and a row is added before its session opens, so two writers cannot start one
-  trigger twice. A table of another shape is left as it is and nothing is recorded, because the
-  rows are the history that stops a closed session from starting again: its shape changes only
-  with a migration. See [Decision 037](../docs/decisions/037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md).
+- `agent_sessions` (`agent_sessions.rs`): one row per `review-code` session the TUI started, by
+  `v` or on its own, unique on the signal, the step and what triggered it. Each row holds the
+  session id, the label of its window and its launch's outcome (`launching`, `opened`, or
+  `failed` with why), the one fact about a session nothing but the record knows. The TUI writes
+  it, and a row is written `launching` before its session opens, so two writers cannot start one
+  trigger twice. A failed row is kept, so an automatic start is never retried in a loop, and only
+  a `v` press writes over it. A table of another shape is left as it is and nothing is recorded,
+  because the rows are the history that stops a closed session from starting again: its shape
+  changes only with a migration. See [Decision 037](../docs/decisions/037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md).
 
 ## Reading
 

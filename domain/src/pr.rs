@@ -256,6 +256,10 @@ pub struct PullRequest {
     /// GitHub login of the PR author, as GraphQL spells it: an app's login has no `[bot]`, so
     /// Renovate is `renovate`.
     pub author: String,
+    /// How far hub trusts the author to start a review on its own. A cache written before hub
+    /// read it holds none, and reads as untrusted until the next refresh.
+    #[serde(default)]
+    pub author_trust: crate::AuthorTrust,
     /// Aggregate review decision, if any reviewers have responded.
     pub review_decision: Option<ReviewDecision>,
     /// Number of comments on the PR: those in review threads and top-level ones together.
@@ -355,6 +359,7 @@ mod tests {
             urgency: crate::urgency::Urgency::Medium,
             kind: PrKind::ToReview,
             author: "alice".to_string(),
+            author_trust: crate::AuthorTrust::default(),
             draft: false,
             review_decision,
             comment_count: 0,

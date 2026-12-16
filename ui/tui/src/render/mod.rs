@@ -72,7 +72,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
-                    &app.data.agent_statuses,
+                    &app.data,
                     content_area,
                 );
             }
@@ -89,7 +89,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
-                    &app.data.agent_statuses,
+                    &app.data,
                     list_area,
                 );
 
@@ -104,11 +104,12 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     selected_row,
                     detail_scroll,
                     unified::filter_chrome_style(filter, app.ui.query_input.as_deref()),
+                    &app.data.auto_review.dispositions,
                 );
             }
         },
         Screen::MergingPr { pr, .. } => {
-            pr::render_pr_detail(frame, pr, &mut 0, content_area, dim());
+            pr::render_pr_detail(frame, pr, &mut 0, content_area, dim(), None);
         }
     }
 }
@@ -1205,6 +1206,96 @@ mod tests {
         ]);
         let buf = draw(&mut app, 200, 11);
         insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// Requests in a repository with automatic reviews, one for each disposition a row shows: a
+    /// queued one gives its place, a starting, open or failed session says so, one hub leaves for
+    /// me says it is manual, and a closed session's row keeps its turn reason.
+    #[test]
+    fn full_screen_unified_list_review_dispositions() {
+        let mut app = unified_list_app(turn_rows());
+        let repo = domain::RepoSlug::new("ooloth", "hub");
+        let on = |number| domain::pr_id::PrId {
+            repo: repo.clone(),
+            number,
+        };
+        app.data.auto_review.dispositions = std::collections::HashMap::from([
+            (on(344), domain::Disposition::Queued { position: 2 }),
+            (on(370), domain::Disposition::Starting),
+            (
+                on(371),
+                domain::Disposition::Open {
+                    status: domain::AgentStatus::Reviewing,
+                    by: Some(domain::StartedBy::Auto),
+                },
+            ),
+            (on(372), domain::Disposition::Failed("no clone".to_string())),
+            (
+                on(373),
+                domain::Disposition::manual(domain::ManualReason::Draft),
+            ),
+            (
+                on(374),
+                domain::Disposition::Closed {
+                    by: domain::StartedBy::Auto,
+                },
+            ),
+        ]);
+        let buf = draw(&mut app, 200, 11);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// The detail pane's `review` field says what hub does about a request in a repository with
+    /// automatic reviews.
+    #[test]
+    fn split_view_pr_queued_for_an_automatic_review() {
+        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        app.data.auto_review.dispositions = std::collections::HashMap::from([(
+            domain::pr_id::PrId::of(&review_request()),
+            domain::Disposition::Queued { position: 2 },
+        )]);
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// A failed start's reason wraps in the detail pane's `review` field rather than being cut.
+    #[test]
+    fn split_view_pr_whose_automatic_review_failed() {
+        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        app.data.auto_review.dispositions = std::collections::HashMap::from([(
+            domain::pr_id::PrId::of(&review_request()),
+            domain::Disposition::Failed(
+                "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit"
+                    .to_string(),
+            ),
+        )]);
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// A pause shows beside the daemon's warning, and says why.
+    #[test]
+    fn status_bar_auto_review_paused_beside_the_daemon_warning() {
+        let mut app = App::default();
+        app.data.auto_review.mode = domain::AutoReviewMode::Paused(domain::PauseReason::Terminal(
+            domain::TerminalProblem::no_terminal(),
+        ));
+        let buf = draw(&mut app, 160, 5);
+        insta::assert_snapshot!(status_row(&buf));
+    }
+
+    /// Automatic reviews running add nothing to the status bar.
+    #[rstest]
+    #[case::on(domain::AutoReviewMode::On)]
+    #[case::starting_up(domain::AutoReviewMode::StartingUp)]
+    fn status_bar_says_nothing_while_automatic_reviews_run(#[case] mode: domain::AutoReviewMode) {
+        let mut running = app_with_a_current_daemon();
+        running.data.auto_review.mode = mode;
+        let mut off = app_with_a_current_daemon();
+        assert_eq!(
+            status_row(&draw(&mut running, 120, 5)),
+            status_row(&draw(&mut off, 120, 5))
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::{InvestigationPrompt, UntrustedText};
 
-use crate::terminal::{claim, WindowClaim, WindowPlace};
+use crate::terminal::{claim, claim_quietly, QuietClaim, WindowClaim, WindowPlace};
 
 use super::command::compose;
 
@@ -28,6 +28,20 @@ impl SupportingData {
     }
 }
 
+/// Who started a session, which decides where its window opens and whether it must be recorded.
+///
+/// A session hub starts on its own can only be launched holding the claim that wrote its row, so
+/// an unrecorded automatic session is not expressible (see
+/// docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
+pub(crate) enum LaunchedBy {
+    /// A key: tmux moves to the window, and to an open one it finds. It carries the claim when
+    /// this press wrote the session's row, and opens either way.
+    Keypress(Option<store::agent_sessions::ClaimedSession>),
+    /// hub, without a keypress: the window opens in the background, an open one is left as it is
+    /// and reported already open, and the claim on its row is required.
+    Unattended(store::agent_sessions::ClaimedSession),
+}
+
 pub(crate) struct LaunchConfig {
     pub(crate) system_prompt: String,
     pub(crate) prompt: InvestigationPrompt,
@@ -39,9 +53,6 @@ pub(crate) struct LaunchConfig {
     pub(crate) model: String,
     pub(crate) allowed_tools: String,
     pub(crate) env: Vec<(String, String)>,
-    /// The id the session starts under, given to Claude Code as `--session-id`, when hub records
-    /// the session (decision 037).
-    pub(crate) session_id: Option<store::agent_sessions::ClaimedSession>,
 }
 
 /// Describes the git worktree context an **investigation** agent runs in.
@@ -106,8 +117,14 @@ pub(crate) enum WorktreeSpec {
 /// default. Checked here, the status bar names it, and no window or worktree is
 /// made for it. Checking before the claim also means that while the launcher is
 /// broken, a signal whose window is already open gets the error, not that window.
+///
+/// `launched_by` says who started the session and carries the claim on its recorded row
+/// (decision 037), so the session starts under the id that row holds, given to Claude Code as
+/// `--session-id`. The claim is not a field of `LaunchConfig`, so a launch config built elsewhere,
+/// such as hub-private's, needs no field for it.
 pub(crate) async fn launch(
     config: LaunchConfig,
+    launched_by: LaunchedBy,
     window: &domain::InvestigationWindow,
     spec: WorktreeSpec,
     hub_config: &config::Config,
@@ -115,9 +132,15 @@ pub(crate) async fn launch(
     let launcher = &hub_config.investigation_launcher;
     config::investigation::ensure_launcher_runs(launcher)?;
 
-    let vacant = match claim(window, "investigation")? {
-        WindowClaim::Reused(place) => return Ok(place),
-        WindowClaim::Vacant(vacant) => vacant,
+    let (vacant, session) = match launched_by {
+        LaunchedBy::Keypress(session) => match claim(window, "investigation")? {
+            WindowClaim::Reused(place) => return Ok(place),
+            WindowClaim::Vacant(vacant) => (vacant, session),
+        },
+        LaunchedBy::Unattended(session) => match claim_quietly(window, "investigation")? {
+            QuietClaim::Occupied => return Ok(WindowPlace::AlreadyOpen(window.clone())),
+            QuietClaim::Vacant(vacant) => (vacant, Some(session)),
+        },
     };
 
     let (cwd, ephemeral) = resolve_worktree(spec).await?;
@@ -133,6 +156,7 @@ pub(crate) async fn launch(
     let cleanup = ephemeral.as_ref().map(EphemeralWorktree::removal_command);
     let command = compose(
         config,
+        session,
         &cwd,
         &hub_config.investigation_mcp_servers,
         launcher,
@@ -348,7 +372,7 @@ mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: launcher,
             pr_authors: config::PrAuthors::default(),
-            auto_review: domain::AutoReview::default(),
+            auto_review: domain::AutoReviewRules::default(),
         }
     }
 
@@ -365,11 +389,11 @@ mod tests {
             model: "sonnet".to_string(),
             allowed_tools: "Read".to_string(),
             env: vec![],
-            session_id: None,
         };
 
         let err = launch(
             config,
+            LaunchedBy::Keypress(None),
             &domain::InvestigationWindow::media("hub launcher test"),
             WorktreeSpec::Ephemeral {
                 project: unfetched_project(),

@@ -14,7 +14,6 @@ pub(crate) fn config(repo: &str, run_url: &str) -> LaunchConfig {
         model: "opus".to_string(),
         allowed_tools: "Bash".to_string(),
         env: vec![],
-        session_id: None,
     }
 }
 

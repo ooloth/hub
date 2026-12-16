@@ -251,6 +251,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     [
         Some(status),
         warning,
+        auto_review_warning(&app.data.auto_review.mode),
         unknown_authors_warning(&app.data.unknown_authors),
     ]
     .into_iter()
@@ -258,6 +259,17 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     .filter(|part| !part.is_empty())
     .collect::<Vec<String>>()
     .join(" · ")
+}
+
+/// What the status bar says while automatic reviews cannot run, with why, or nothing otherwise, so
+/// running adds no permanent text.
+fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
+    match mode {
+        domain::AutoReviewMode::Paused(reason) => Some(format!("! auto-review paused: {reason}")),
+        domain::AutoReviewMode::Off
+        | domain::AutoReviewMode::StartingUp
+        | domain::AutoReviewMode::On => None,
+    }
 }
 
 /// What the status bar says about authors `hub.toml` names that GitHub has no account for, or

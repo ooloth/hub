@@ -14,6 +14,7 @@ pub(crate) fn pull_request() -> domain::PullRequest {
         kind: domain::PrKind::Mine,
         draft: false,
         author: "ooloth".to_string(),
+        author_trust: domain::AuthorTrust::default(),
         review_decision: None,
         comment_count: 0,
         head_branch: "feat/thing".to_string(),

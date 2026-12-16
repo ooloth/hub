@@ -1,6 +1,6 @@
 use super::{dim, list_highlight, FOCUS_COLOR};
 use crate::display::{
-    flat_row_line, flat_row_urgency, with_agent_status, Filter, FlatRow, LineParts, RowSeparator,
+    flat_row_line, flat_row_urgency, with_review_state, Filter, FlatRow, LineParts, RowSeparator,
 };
 use crate::render::shared::{
     bullet_span, inline_segment_chars, push_inline_segments, urgency_color, urgency_style,
@@ -11,7 +11,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph},
 };
-use std::collections::HashMap;
 
 #[allow(clippy::indexing_slicing)] // primary_end/secondary_end are bounded by display_len == display_chars.len()
 pub(crate) fn build_unified_list_item(
@@ -226,7 +225,7 @@ pub(crate) fn render_unified(
     selected: usize,
     filter: &Filter,
     query_input: Option<&str>,
-    agent_statuses: &HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    data: &crate::state::DataState,
     area: Rect,
 ) {
     let chrome = filter_chrome_style(filter, query_input);
@@ -274,7 +273,12 @@ pub(crate) fn render_unified(
             selected_display = Some(display_items.len());
         }
 
-        let parts = with_agent_status(flat_row_line(row), row, agent_statuses);
+        let parts = with_review_state(
+            flat_row_line(row),
+            row,
+            &data.agent_statuses,
+            &data.auto_review.dispositions,
+        );
         let text_style = urgency_style(urgency);
         let bullet_color = urgency_color(urgency);
 
@@ -339,7 +343,7 @@ mod tests {
                     0,
                     filter,
                     query_input,
-                    &std::collections::HashMap::new(),
+                    &crate::state::DataState::default(),
                     frame.area(),
                 );
             })

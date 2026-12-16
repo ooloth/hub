@@ -758,7 +758,7 @@ fn a_draft_row_says_draft_whoever_reviewed_it() {
     assert_eq!(line.secondary[2].text(), "draft");
 }
 
-// ── with_agent_status ────────────────────────────────────────────────────────
+// ── with_review_state ────────────────────────────────────────────────────────
 
 fn agent_on_42(
     status: domain::AgentStatus,
@@ -776,14 +776,24 @@ fn a_pull_request_with_an_agent_shows_its_status_in_place_of_its_turn(
     #[case] expected: &str,
 ) {
     let row = FlatRow::Single(pr());
-    let parts = with_agent_status(flat_row_line(&row), &row, &agent_on_42(status));
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(status),
+        &std::collections::HashMap::new(),
+    );
     assert_eq!(parts.subcategory.as_deref(), Some(expected));
 }
 
 #[test]
 fn a_pull_request_without_an_agent_keeps_its_turn_reason() {
     let row = FlatRow::Single(pr());
-    let parts = with_agent_status(flat_row_line(&row), &row, &std::collections::HashMap::new());
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &std::collections::HashMap::new(),
+        &std::collections::HashMap::new(),
+    );
     assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
 }
 
@@ -794,10 +804,11 @@ fn another_pull_request_s_agent_leaves_this_row_alone() {
         ..review_request()
     };
     let row = FlatRow::Single(StatusItem::Pr(other));
-    let parts = with_agent_status(
+    let parts = with_review_state(
         flat_row_line(&row),
         &row,
         &agent_on_42(domain::AgentStatus::Reviewing),
+        &std::collections::HashMap::new(),
     );
     assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
 }
@@ -809,10 +820,11 @@ fn a_pull_request_in_a_group_shows_its_agent_status() {
         item: pr(),
         is_last: true,
     };
-    let parts = with_agent_status(
+    let parts = with_review_state(
         flat_row_line(&row),
         &row,
         &agent_on_42(domain::AgentStatus::NeedsYou),
+        &std::collections::HashMap::new(),
     );
     assert_eq!(parts.subcategory.as_deref(), Some("agent needs you"));
 }

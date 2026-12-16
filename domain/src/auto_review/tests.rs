@@ -1,32 +1,530 @@
+//! One named case for each rule `decide` follows: how a disposition derives from its inputs, and
+//! the mode.
+
 use std::collections::{BTreeSet, HashSet};
 
-use chrono::Duration;
-use proptest::prelude::*;
+use chrono::{TimeZone, Utc};
 use rstest::rstest;
 
-use super::{
-    open_auto_sessions, pending_reviews, plan, without_open_tabs, AutoReview,
-    AutoReviewMaxSessions, AutoReviewPlan, PendingReview, RecordedOrigin,
-};
-use crate::pr_activity::{PrActivity, Requested};
+use super::{decide, AutoReviewSnapshot, ReviewCandidate, INTERRUPTED};
 use crate::pr_id::PrId;
-use crate::{MergeReadiness, PrKind, PullRequest, RepoSlug, ReviewRequestId, Urgency};
+use crate::{
+    AgentSessionId, AgentStatus, AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMaxSessions,
+    AutoReviewMode, AutoReviewRules, AutoReviewSwitch, Disposition, GitHubAssociation,
+    LaunchOutcome, ManualReason, OpenTabs, PauseReason, PrKind, RecordState, RepoSlug,
+    ReviewRequest, ReviewRequestId, SessionKey, SessionRecord, SessionTrigger, StartedBy,
+    TerminalProblem, TerminalView, TrustedAuthor,
+};
 
 fn hub() -> RepoSlug {
     RepoSlug::new("ooloth", "hub")
 }
 
-fn pr(number: u64, kind: PrKind, requests: Vec<Requested>, request: &str) -> PullRequest {
-    PullRequest {
+fn pr(number: u64) -> PrId {
+    PrId {
+        repo: hub(),
         number,
+    }
+}
+
+fn label(number: u64) -> String {
+    format!("hub#{number} (alice): review-code")
+}
+
+fn request(number: u64, minute: u32) -> ReviewRequest {
+    ReviewRequest {
+        id: ReviewRequestId::parse(&format!("RRE_{number}")).unwrap(),
+        requested_at: Utc.with_ymd_and_hms(2026, 12, 15, 12, minute, 0).unwrap(),
+    }
+}
+
+/// A trusted member's pull request `number`, asking me by name, requested at `minute`.
+fn asked(number: u64, minute: u32) -> ReviewCandidate {
+    ReviewCandidate {
+        pr: pr(number),
+        author: "alice".to_string(),
+        kind: PrKind::ToReview,
+        draft: false,
+        trust: AuthorTrust::Trusted(TrustedAuthor::Member),
+        request: Some(request(number, minute)),
+        asked_by_name: true,
+        asked_through_team: false,
+        window_label: Some(label(number)),
+    }
+}
+
+fn key(number: u64) -> SessionKey {
+    SessionKey {
+        signal: pr(number),
+        step: AgentStep::Review,
+        trigger: SessionTrigger::ReviewRequest(request(number, 0).id),
+    }
+}
+
+fn record(number: u64, by: StartedBy, outcome: LaunchOutcome) -> SessionRecord {
+    SessionRecord {
+        key: key(number),
+        by,
+        session: AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap(),
+        window_label: label(number),
+        outcome,
+    }
+}
+
+fn config(max: u64) -> AutoReviewConfig {
+    AutoReviewConfig {
+        switch: AutoReviewSwitch::Enabled,
+        rules: AutoReviewRules::new(
+            BTreeSet::from([hub()]),
+            AutoReviewMaxSessions::parse(max).unwrap(),
+        ),
+    }
+}
+
+fn tabs(open: &[(u64, Option<AgentStatus>)]) -> TerminalView {
+    TerminalView::Known(OpenTabs::new(
+        open.iter()
+            .map(|(number, status)| (label(*number), *status))
+            .chain([("tui".to_string(), None)]),
+    ))
+}
+
+fn snapshot(
+    candidates: Vec<ReviewCandidate>,
+    records: Vec<SessionRecord>,
+    terminal: TerminalView,
+) -> AutoReviewSnapshot {
+    AutoReviewSnapshot {
+        candidates,
+        config: config(3),
+        terminal,
+        record: RecordState::Readable(records),
+        in_flight: HashSet::new(),
+    }
+}
+
+fn disposition_of(snapshot: &AutoReviewSnapshot, number: u64) -> Option<Disposition> {
+    decide(snapshot).dispositions.get(&pr(number)).cloned()
+}
+
+// ── how a disposition derives from its inputs ────────────────────────────────
+
+#[rstest]
+#[case::opened_with_no_tab_reads_closed(
+    LaunchOutcome::Opened,
+    false,
+    &[],
+    Disposition::Closed { by: StartedBy::Auto }
+)]
+#[case::launching_not_in_flight_reads_interrupted(
+    LaunchOutcome::Launching,
+    false,
+    &[],
+    Disposition::Failed(INTERRUPTED.to_string())
+)]
+#[case::launching_in_flight_reads_starting(
+    LaunchOutcome::Launching,
+    true,
+    &[],
+    Disposition::Starting
+)]
+#[case::failed_keeps_its_reason(
+    LaunchOutcome::Failed("rex window new failed".to_string()),
+    false,
+    &[],
+    Disposition::Failed("rex window new failed".to_string())
+)]
+#[case::a_tab_open_reads_open_whatever_the_outcome_says(
+    LaunchOutcome::Failed("rex window new failed".to_string()),
+    false,
+    &[(12, Some(AgentStatus::Reviewing))],
+    Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }
+)]
+#[case::a_tab_open_while_launching_reads_open(
+    LaunchOutcome::Launching,
+    true,
+    &[(12, Some(AgentStatus::ReviewReady))],
+    Disposition::Open { status: AgentStatus::ReviewReady, by: Some(StartedBy::Auto) }
+)]
+#[case::a_tab_with_no_status_reads_as_a_session_open(
+    LaunchOutcome::Opened,
+    false,
+    &[(12, None)],
+    Disposition::Open { status: AgentStatus::Open, by: Some(StartedBy::Auto) }
+)]
+fn a_recorded_requests_disposition_derives_from_its_outcome_its_tab_and_its_launch(
+    #[case] outcome: LaunchOutcome,
+    #[case] in_flight: bool,
+    #[case] open: &[(u64, Option<AgentStatus>)],
+    #[case] expected: Disposition,
+) {
+    let mut snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record(12, StartedBy::Auto, outcome)],
+        tabs(open),
+    );
+    if in_flight {
+        let _ = snapshot.in_flight.insert(key(12));
+    }
+    assert_eq!(disposition_of(&snapshot, 12), Some(expected));
+}
+
+/// A launch that reported its window open before the terminal's next listing saw the tab reads as
+/// starting, not closed, and keeps its place under the limit, until a listing taken after the
+/// report says whether the tab is there.
+#[test]
+fn an_opened_launch_the_terminal_has_not_listed_yet_reads_starting_and_holds_its_place() {
+    let mut snapshot = snapshot(
+        vec![asked(12, 0), asked(20, 5)],
+        vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)],
+        tabs(&[]),
+    );
+    snapshot.config = config(1);
+    let _ = snapshot.in_flight.insert(key(12));
+    let view = decide(&snapshot);
+    assert_eq!(view.dispositions.get(&pr(12)), Some(&Disposition::Starting));
+    assert_eq!(view.starts, vec![]);
+}
+
+#[test]
+fn a_request_started_with_v_reads_as_started_by_hand() {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record(12, StartedBy::Manual, LaunchOutcome::Opened)],
+        tabs(&[]),
+    );
+    assert_eq!(
+        disposition_of(&snapshot, 12),
+        Some(Disposition::Closed {
+            by: StartedBy::Manual
+        })
+    );
+}
+
+/// An earlier request's session is still open on the pull request, so the new request waits for
+/// it to close rather than opening a second session on top of it.
+#[test]
+fn a_new_request_waits_while_an_earlier_session_is_open_on_its_pull_request() {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![],
+        tabs(&[(12, Some(AgentStatus::NeedsYou))]),
+    );
+    let view = decide(&snapshot);
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(
+        view.dispositions.get(&pr(12)),
+        Some(&Disposition::Open {
+            status: AgentStatus::NeedsYou,
+            by: None
+        })
+    );
+}
+
+/// A request hub will never start on its own says why, even with a `review-code` tab open on its
+/// pull request, and the row still shows what that tab's agent is doing.
+#[rstest]
+#[case::a_draft(ReviewCandidate { draft: true, ..asked(12, 0) }, ManualReason::Draft)]
+#[case::a_team_request(
+    ReviewCandidate { request: None, asked_by_name: false, asked_through_team: true, ..asked(12, 0) },
+    ManualReason::Team
+)]
+#[case::a_contributor(
+    ReviewCandidate {
+        trust: AuthorTrust::Untrusted(GitHubAssociation::Reported("CONTRIBUTOR".to_string())),
+        ..asked(12, 0)
+    },
+    ManualReason::Author("alice".to_string(), GitHubAssociation::Reported("CONTRIBUTOR".to_string()))
+)]
+fn an_ineligible_request_with_a_tab_open_says_why_it_is_manual(
+    #[case] candidate: ReviewCandidate,
+    #[case] reason: ManualReason,
+) {
+    let view = decide(&snapshot(
+        vec![candidate],
+        vec![],
+        tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    ));
+    assert_eq!(
+        view.dispositions.get(&pr(12)),
+        Some(&Disposition::Manual {
+            reason,
+            session: Some(AgentStatus::Reviewing)
+        })
+    );
+}
+
+#[test]
+fn while_paused_an_opened_launch_awaiting_a_listing_reads_starting() {
+    let mut snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)],
+        TerminalView::Unavailable(TerminalProblem::no_terminal()),
+    );
+    let _ = snapshot.in_flight.insert(key(12));
+    assert_eq!(disposition_of(&snapshot, 12), Some(Disposition::Starting));
+}
+
+/// A record made under another window name, such as in tmux before the TUI moved to Rex, does not
+/// make a tab open under the pull request's name its session.
+#[test]
+fn a_tab_under_another_name_than_the_record_holds_is_not_the_records_session() {
+    let mut recorded = record(12, StartedBy::Auto, LaunchOutcome::Opened);
+    recorded.window_label = "hub:pr:12".to_string();
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![recorded],
+        tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    );
+    assert_eq!(
+        disposition_of(&snapshot, 12),
+        Some(Disposition::Open {
+            status: AgentStatus::Reviewing,
+            by: None
+        })
+    );
+}
+
+#[rstest]
+#[case::a_team_request(
+    ReviewCandidate { request: None, asked_by_name: false, asked_through_team: true, ..asked(12, 0) },
+    ManualReason::Team
+)]
+#[case::asked_by_name_with_no_request_read(
+    ReviewCandidate { request: None, asked_through_team: true, ..asked(12, 0) },
+    ManualReason::NoRequestRead
+)]
+#[case::neither_asked_nor_read(
+    ReviewCandidate { request: None, asked_by_name: false, ..asked(12, 0) },
+    ManualReason::NoRequestRead
+)]
+#[case::a_draft(ReviewCandidate { draft: true, ..asked(12, 0) }, ManualReason::Draft)]
+#[case::a_contributor(
+    ReviewCandidate {
+        trust: AuthorTrust::Untrusted(GitHubAssociation::Reported("CONTRIBUTOR".to_string())),
+        ..asked(12, 0)
+    },
+    ManualReason::Author("alice".to_string(), GitHubAssociation::Reported("CONTRIBUTOR".to_string()))
+)]
+#[case::no_window_name(ReviewCandidate { window_label: None, ..asked(12, 0) }, ManualReason::NoWindow)]
+fn a_request_hub_leaves_for_me_says_why(
+    #[case] candidate: ReviewCandidate,
+    #[case] reason: ManualReason,
+) {
+    let view = decide(&snapshot(vec![candidate], vec![], tabs(&[])));
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(
+        view.dispositions.get(&pr(12)),
+        Some(&Disposition::manual(reason))
+    );
+}
+
+#[test]
+fn the_oldest_requests_start_first_and_the_rest_queue_in_order() {
+    let mut snapshot = snapshot(
+        vec![asked(30, 9), asked(10, 1), asked(20, 5), asked(40, 7)],
+        vec![],
+        tabs(&[]),
+    );
+    snapshot.config = config(2);
+    let view = decide(&snapshot);
+    let started: Vec<u64> = view.starts.iter().map(|start| start.pr.number).collect();
+    assert_eq!(started, vec![10, 20]);
+    assert_eq!(view.dispositions.get(&pr(10)), Some(&Disposition::Starting));
+    assert_eq!(
+        view.dispositions.get(&pr(40)),
+        Some(&Disposition::Queued { position: 1 })
+    );
+    assert_eq!(
+        view.dispositions.get(&pr(30)),
+        Some(&Disposition::Queued { position: 2 })
+    );
+}
+
+/// A session whose pull request left the list still counts, because the record and the terminal
+/// say it is open, not the list.
+#[test]
+fn a_session_whose_pull_request_left_the_list_still_counts_toward_the_limit() {
+    let mut snapshot = snapshot(
+        vec![asked(20, 5)],
+        vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)],
+        tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    );
+    snapshot.config = config(1);
+    let view = decide(&snapshot);
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(view.mode, AutoReviewMode::On);
+    assert_eq!(
+        view.dispositions.get(&pr(20)),
+        Some(&Disposition::Queued { position: 1 })
+    );
+}
+
+#[test]
+fn a_session_started_with_v_does_not_count_toward_the_limit() {
+    let mut snapshot = snapshot(
+        vec![asked(20, 5)],
+        vec![record(12, StartedBy::Manual, LaunchOutcome::Opened)],
+        tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    );
+    snapshot.config = config(1);
+    let started: Vec<u64> = decide(&snapshot)
+        .starts
+        .iter()
+        .map(|start| start.pr.number)
+        .collect();
+    assert_eq!(started, vec![20]);
+}
+
+#[test]
+fn a_launch_in_flight_holds_its_place_under_the_limit() {
+    let mut snapshot = snapshot(
+        vec![asked(20, 5)],
+        vec![record(12, StartedBy::Auto, LaunchOutcome::Launching)],
+        tabs(&[]),
+    );
+    snapshot.config = config(1);
+    let _ = snapshot.in_flight.insert(key(12));
+    assert_eq!(decide(&snapshot).starts, vec![]);
+}
+
+#[test]
+fn a_pull_request_in_a_repository_without_automatic_reviews_has_no_disposition() {
+    let elsewhere = ReviewCandidate {
+        pr: PrId {
+            repo: RepoSlug::new("ooloth", "dotfiles"),
+            number: 12,
+        },
+        ..asked(12, 0)
+    };
+    let view = decide(&snapshot(vec![elsewhere], vec![], tabs(&[])));
+    assert_eq!(view.starts, vec![]);
+    assert!(view.dispositions.is_empty(), "{:?}", view.dispositions);
+}
+
+#[test]
+fn a_pull_request_of_mine_has_no_disposition() {
+    let mine = ReviewCandidate {
+        kind: PrKind::Mine,
+        ..asked(12, 0)
+    };
+    let view = decide(&snapshot(vec![mine], vec![], tabs(&[])));
+    assert!(view.dispositions.is_empty(), "{:?}", view.dispositions);
+}
+
+// ── the mode ─────────────────────────────────────────────────────────────────
+
+#[rstest]
+#[case::the_dev_profile_is_off(
+    AutoReviewSwitch::DevProfile,
+    tabs(&[]),
+    RecordState::Readable(vec![]),
+    AutoReviewMode::Off
+)]
+#[case::an_unknown_terminal_is_starting_up(
+    AutoReviewSwitch::Enabled,
+    TerminalView::Unknown,
+    RecordState::Readable(vec![]),
+    AutoReviewMode::StartingUp
+)]
+#[case::an_unavailable_terminal_pauses_with_its_reason(
+    AutoReviewSwitch::Enabled,
+    TerminalView::Unavailable(TerminalProblem::no_terminal()),
+    RecordState::Readable(vec![]),
+    AutoReviewMode::Paused(PauseReason::Terminal(TerminalProblem::no_terminal()))
+)]
+#[case::an_unreadable_record_pauses_with_its_reason(
+    AutoReviewSwitch::Enabled,
+    tabs(&[]),
+    RecordState::Unreadable("agent_sessions has another shape".to_string()),
+    AutoReviewMode::Paused(PauseReason::Record("agent_sessions has another shape".to_string()))
+)]
+#[case::otherwise_on(
+    AutoReviewSwitch::Enabled,
+    tabs(&[]),
+    RecordState::Readable(vec![]),
+    AutoReviewMode::On
+)]
+fn the_mode_follows_the_switch_the_terminal_and_the_record(
+    #[case] switch: AutoReviewSwitch,
+    #[case] terminal: TerminalView,
+    #[case] record: RecordState,
+    #[case] expected: AutoReviewMode,
+) {
+    let snapshot = AutoReviewSnapshot {
+        candidates: vec![asked(12, 0)],
+        config: AutoReviewConfig {
+            switch,
+            ..config(3)
+        },
+        terminal,
+        record,
+        in_flight: HashSet::new(),
+    };
+    let view = decide(&snapshot);
+    assert_eq!(view.mode, expected);
+    if !matches!(view.mode, AutoReviewMode::On) {
+        assert_eq!(view.starts, vec![]);
+    }
+}
+
+#[test]
+fn no_repository_with_automatic_reviews_is_off() {
+    let snapshot = AutoReviewSnapshot {
+        candidates: vec![asked(12, 0)],
+        config: AutoReviewConfig {
+            switch: AutoReviewSwitch::Enabled,
+            rules: AutoReviewRules::default(),
+        },
+        terminal: tabs(&[]),
+        ..AutoReviewSnapshot::default()
+    };
+    assert_eq!(decide(&snapshot).mode, AutoReviewMode::Off);
+}
+
+#[test]
+fn while_paused_a_waiting_request_says_so() {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![],
+        TerminalView::Unavailable(TerminalProblem::no_terminal()),
+    );
+    assert_eq!(
+        disposition_of(&snapshot, 12),
+        Some(Disposition::manual(ManualReason::Paused))
+    );
+}
+
+#[test]
+fn while_paused_a_failed_start_keeps_its_reason() {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record(
+            12,
+            StartedBy::Auto,
+            LaunchOutcome::Failed("no clone".to_string()),
+        )],
+        TerminalView::Unavailable(TerminalProblem::no_terminal()),
+    );
+    assert_eq!(
+        disposition_of(&snapshot, 12),
+        Some(Disposition::Failed("no clone".to_string()))
+    );
+}
+
+#[test]
+fn a_candidate_carries_its_pull_requests_pending_request_and_author_trust() {
+    let pull_request = crate::PullRequest {
+        number: 12,
         title: "a change".to_string(),
         repo: hub(),
-        url: format!("https://github.com/ooloth/hub/pull/{number}"),
-        age: Duration::zero(),
-        urgency: Urgency::High,
-        kind,
+        url: "https://github.com/ooloth/hub/pull/12".to_string(),
+        age: chrono::Duration::zero(),
+        urgency: crate::Urgency::High,
+        kind: PrKind::ToReview,
         draft: false,
         author: "alice".to_string(),
+        author_trust: AuthorTrust::Trusted(TrustedAuthor::Owner),
         review_decision: None,
         comment_count: 0,
         head_branch: "change".to_string(),
@@ -37,209 +535,15 @@ fn pr(number: u64, kind: PrKind, requests: Vec<Requested>, request: &str) -> Pul
         total_changed_files: 0,
         review_threads: vec![],
         pr_comments: vec![],
-        merge_readiness: MergeReadiness::Ready,
-        activity: PrActivity {
-            requests,
-            my_latest_request: ReviewRequestId::parse(request),
-            ..PrActivity::default()
+        merge_readiness: crate::MergeReadiness::Ready,
+        activity: crate::pr_activity::PrActivity {
+            requests: vec![crate::pr_activity::Requested::Me],
+            my_request: Some(request(12, 0)),
+            ..crate::pr_activity::PrActivity::default()
         },
-    }
-}
-
-fn asked_by_name(number: u64) -> PullRequest {
-    pr(
-        number,
-        PrKind::ToReview,
-        vec![Requested::Me],
-        &format!("RRE_{number}"),
-    )
-}
-
-fn auto_in_hub() -> AutoReview {
-    AutoReview::new(BTreeSet::from([hub()]), AutoReviewMaxSessions::default())
-}
-
-fn pending(number: u64) -> PendingReview {
-    PendingReview {
-        pr: PrId {
-            repo: hub(),
-            number,
-        },
-        request: ReviewRequestId::parse(&format!("RRE_{number}")).unwrap(),
-    }
-}
-
-fn three() -> AutoReviewMaxSessions {
-    AutoReviewMaxSessions::default()
-}
-
-// ── pending_reviews ──────────────────────────────────────────────────────────
-
-#[test]
-fn a_request_for_me_by_name_in_an_opted_in_repo_is_pending() {
-    assert_eq!(
-        pending_reviews(&[asked_by_name(12)], &auto_in_hub()),
-        vec![pending(12)]
-    );
-}
-
-#[rstest]
-#[case::through_a_team(pr(12, PrKind::ToReview, vec![Requested::Team("Team".to_string())], "RRE_12"))]
-#[case::a_draft(PullRequest { draft: true, ..asked_by_name(12) })]
-#[case::mine(pr(12, PrKind::Mine, vec![Requested::Me], "RRE_12"))]
-#[case::no_request_id_read(pr(12, PrKind::ToReview, vec![Requested::Me], ""))]
-fn a_request_hub_does_not_start_a_session_for_is_not_pending(#[case] pull_request: PullRequest) {
-    assert_eq!(
-        pending_reviews(&[pull_request], &auto_in_hub()),
-        Vec::<PendingReview>::new()
-    );
-}
-
-#[test]
-fn a_request_in_a_repo_without_automatic_reviews_is_not_pending() {
-    assert_eq!(
-        pending_reviews(&[asked_by_name(12)], &AutoReview::default()),
-        Vec::<PendingReview>::new()
-    );
-}
-
-// ── plan ─────────────────────────────────────────────────────────────────────
-
-#[test]
-fn the_first_run_skips_every_request_already_waiting() {
-    assert_eq!(
-        plan(&[pending(12), pending(13)], &[], 0, three()),
-        AutoReviewPlan::FirstRun {
-            skip: vec![pending(12), pending(13)]
-        }
-    );
-}
-
-#[test]
-fn a_session_started_by_hand_does_not_count_as_a_first_run() {
-    let recorded = [(pending(12).key(), RecordedOrigin::Manual)];
-    assert_eq!(
-        plan(&[pending(13)], &recorded, 0, three()),
-        AutoReviewPlan::FirstRun {
-            skip: vec![pending(13)]
-        }
-    );
-}
-
-#[test]
-fn after_the_first_run_a_new_request_starts_a_session() {
-    let recorded = [(pending(12).key(), RecordedOrigin::Baseline)];
-    assert_eq!(
-        plan(&[pending(12), pending(13)], &recorded, 0, three()),
-        AutoReviewPlan::Start {
-            start: vec![pending(13)],
-            held_back: 0
-        }
-    );
-}
-
-#[test]
-fn a_request_made_again_starts_a_new_session() {
-    let recorded = [(pending(12).key(), RecordedOrigin::Auto)];
-    let again = PendingReview {
-        request: ReviewRequestId::parse("RRE_12_again").unwrap(),
-        ..pending(12)
     };
-    assert_eq!(
-        plan(std::slice::from_ref(&again), &recorded, 0, three()),
-        AutoReviewPlan::Start {
-            start: vec![again],
-            held_back: 0
-        }
-    );
-}
-
-#[test]
-fn requests_beyond_the_limit_are_held_back() {
-    let recorded = [(pending(1).key(), RecordedOrigin::Auto)];
-    assert_eq!(
-        plan(
-            &[pending(12), pending(13), pending(14)],
-            &recorded,
-            2,
-            three()
-        ),
-        AutoReviewPlan::Start {
-            start: vec![pending(12)],
-            held_back: 2
-        }
-    );
-}
-
-fn requests() -> impl Strategy<Value = Vec<PendingReview>> {
-    prop::collection::vec(1..30_u64, 0..12).prop_map(|numbers| {
-        let unique: BTreeSet<u64> = numbers.into_iter().collect();
-        unique.into_iter().map(pending).collect()
-    })
-}
-
-proptest! {
-    #[test]
-    fn a_plan_never_passes_the_limit_or_starts_a_recorded_request(
-        pending_now in requests(),
-        recorded_numbers in prop::collection::btree_set(1..30_u64, 1..12),
-        open_auto in 0..6_usize,
-        max in 1..5_u64,
-    ) {
-        let max = AutoReviewMaxSessions::parse(max).unwrap();
-        let recorded: Vec<_> = recorded_numbers
-            .iter()
-            .map(|&number| (pending(number).key(), RecordedOrigin::Auto))
-            .collect();
-        match plan(&pending_now, &recorded, open_auto, max) {
-            AutoReviewPlan::FirstRun { .. } => prop_assert!(false, "auto rows exist, so this is no first run"),
-            AutoReviewPlan::Start { start, held_back } => {
-                prop_assert!(start.len() <= max.get().saturating_sub(open_auto));
-                prop_assert!(start.iter().all(|request| !recorded_numbers.contains(&request.pr.number)));
-                let unrecorded = pending_now
-                    .iter()
-                    .filter(|request| !recorded_numbers.contains(&request.pr.number))
-                    .count();
-                prop_assert_eq!(start.len() + held_back, unrecorded);
-            }
-        }
-    }
-}
-
-// ── open_auto_sessions ───────────────────────────────────────────────────────
-
-#[test]
-fn only_open_tabs_of_sessions_hub_started_count_toward_the_limit() {
-    let recorded = [
-        (pending(12).key(), RecordedOrigin::Auto),
-        (pending(13).key(), RecordedOrigin::Manual),
-        (pending(14).key(), RecordedOrigin::Auto),
-    ];
-    let open = HashSet::from([pending(12).pr, pending(13).pr]);
-    assert_eq!(open_auto_sessions(&recorded, &open), 1);
-}
-
-// ── AutoReviewMaxSessions ────────────────────────────────────────────────────
-
-#[rstest]
-#[case(0)]
-#[case(256)]
-fn a_limit_outside_1_to_255_is_refused(#[case] raw: u64) {
-    assert!(AutoReviewMaxSessions::parse(raw).is_err());
-}
-
-#[test]
-fn the_limit_defaults_to_3() {
-    assert_eq!(AutoReviewMaxSessions::default().get(), 3);
-}
-
-// ── without_open_tabs ────────────────────────────────────────────────────────
-
-#[test]
-fn a_request_on_a_pull_request_with_its_review_tab_open_waits_for_it_to_close() {
-    let open = HashSet::from([pending(12).pr]);
-    assert_eq!(
-        without_open_tabs(vec![pending(12), pending(13)], &open),
-        vec![pending(13)]
-    );
+    let candidate = ReviewCandidate::of(&pull_request, Some(label(12)));
+    assert_eq!(candidate.request, Some(request(12, 0)));
+    assert_eq!(candidate.trust, AuthorTrust::Trusted(TrustedAuthor::Owner));
+    assert_eq!(candidate.window_label, Some(label(12)));
 }

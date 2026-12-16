@@ -29,7 +29,7 @@ fn fields_query() -> String {
     format!(
         "query($ids: [ID!]!) {{ nodes(ids: $ids) {{ ... on PullRequest {{
             number title url body
-            author {{ login }}
+            author {{ __typename login }} authorAssociation
             createdAt isDraft reviewDecision mergeStateStatus
             headRefName baseRefName
             repository {{ nameWithOwner }}
@@ -52,7 +52,10 @@ struct PrNode {
     url: String,
     body: Option<String>,
     /// `None` when the author's account was deleted.
-    author: Option<PrAuthor>,
+    author: Option<PrNodeAuthor>,
+    /// What the author is to the repository, such as `MEMBER`.
+    #[serde(rename = "authorAssociation")]
+    author_association: String,
     #[serde(rename = "createdAt")]
     created_at: String,
     #[serde(rename = "isDraft")]
@@ -80,6 +83,15 @@ struct PrNode {
 
 #[derive(Deserialize)]
 struct PrAuthor {
+    login: String,
+}
+
+/// A pull request's author, with the kind of account, which tells Dependabot's app from a user
+/// who took the same login.
+#[derive(Deserialize)]
+struct PrNodeAuthor {
+    #[serde(rename = "__typename")]
+    typename: String,
     login: String,
 }
 
@@ -406,6 +418,12 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
             )
         })?;
 
+    let author_trust = domain::AuthorTrust::parse(
+        &node.author_association,
+        node.author
+            .as_ref()
+            .map(|a| (a.typename.as_str(), a.login.as_str())),
+    );
     let author = login_or_ghost(node.author.map(|a| a.login));
     let activity = activity(&node.activity, me, &author);
     let threads = node.activity.review_threads.nodes;
@@ -471,6 +489,7 @@ fn node_to_pr(node: PrNode, search: &Search, me: &str) -> Result<PullRequest> {
         kind: search.kind,
         draft: node.is_draft,
         author,
+        author_trust,
         review_decision: parse_review_decision(node.review_decision.as_deref()),
         comment_count,
         head_branch: node.head_ref_name,
@@ -596,6 +615,57 @@ mod tests {
     #[case("UNKNOWN", None)]
     fn parse_ci_state_cases(#[case] input: &str, #[case] expected: Option<CiStatus>) {
         assert_eq!(parse_ci_state(input), expected);
+    }
+
+    // ── author trust ──────────────────────────────────────────────────────────
+
+    /// A pull request's node with its author and association as GitHub answered them on
+    /// 2026-12-16: ooloth/hub#452 by Dependabot and ooloth/hub#435 by its owner. The `MEMBER` and
+    /// `CONTRIBUTOR` user cases put GitHub's other values in the same captured shape.
+    #[rstest]
+    #[case::dependabot(
+        r#"{"__typename":"Bot","login":"dependabot"}"#,
+        "CONTRIBUTOR",
+        domain::AuthorTrust::Trusted(domain::TrustedAuthor::Dependabot)
+    )]
+    #[case::the_owner(
+        r#"{"__typename":"User","login":"ooloth"}"#,
+        "OWNER",
+        domain::AuthorTrust::Trusted(domain::TrustedAuthor::Owner)
+    )]
+    #[case::a_member(
+        r#"{"__typename":"User","login":"alice"}"#,
+        "MEMBER",
+        domain::AuthorTrust::Trusted(domain::TrustedAuthor::Member)
+    )]
+    #[case::a_contributor(r#"{"__typename":"User","login":"carol"}"#, "CONTRIBUTOR", domain::AuthorTrust::Untrusted(domain::GitHubAssociation::Reported("CONTRIBUTOR".to_string())))]
+    #[case::an_unknown_value(r#"{"__typename":"User","login":"dave"}"#, "SOMETHING_NEW", domain::AuthorTrust::Untrusted(domain::GitHubAssociation::Reported("SOMETHING_NEW".to_string())))]
+    fn author_trust_is_read_from_the_authors_account_and_association(
+        #[case] author: &str,
+        #[case] association: &str,
+        #[case] expected: domain::AuthorTrust,
+    ) {
+        let mut json = node_json("x", "owner/a", &[], false);
+        json["author"] = serde_json::from_str(author).unwrap();
+        json["authorAssociation"] = serde_json::json!(association);
+        let node: PrNode = serde_json::from_value(json).unwrap();
+        let search = Search {
+            query: "",
+            urgency: Urgency::High,
+            kind: PrKind::ToReview,
+            only_assigned_to_me: false,
+        };
+        assert_eq!(
+            node_to_pr(node, &search, "ooloth").unwrap().author_trust,
+            expected
+        );
+    }
+
+    #[test]
+    fn a_pull_request_without_its_authors_association_fails_the_read() {
+        let mut json = node_json("alice", "owner/a", &[], false);
+        let _ = json.as_object_mut().unwrap().remove("authorAssociation");
+        assert!(serde_json::from_value::<PrNode>(json).is_err());
     }
 
     // ── nodes_to_prs (assignee and author filtering) ─────────────────────────

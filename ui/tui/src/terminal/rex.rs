@@ -7,7 +7,7 @@
 
 use super::window::OpenWindow;
 use anyhow::{bail, Context, Result};
-use domain::{RexPane, RexSessionId};
+use domain::{AgentStatus, RexPane, RexSessionId};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
@@ -31,16 +31,18 @@ pub(super) struct SessionWindows {
     pub(super) windows: Vec<OpenWindow>,
 }
 
-/// A Rex app client's id, such as `client:01a24c89-…`, as `rex client ls` prints it.
+/// A Rex app client's id, such as `client:01a24c89-…`, as `rex client ls --json` prints it.
 ///
-/// Opaque: hub relies on no format, so it is checked only by reading it from Rex's answer.
+/// Opaque: hub relies on no format, so it is checked only by reading it from Rex's answer, which
+/// refuses one starting with `-` that `rex` would read as an option.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RexClientId(String);
 
 /// Brings the tab `window_id` of `session` into view in the Rex app that shows that session.
 ///
-/// Only the app can change the tab it shows, through its `session.select` action, and it takes
-/// actions only with Remote Control on (decision 038). With it off, the error carries the app's
+/// The app changes the tab it shows through actions such as `session.select`, which hub uses,
+/// and `client.tab.goto`, `client.tab.next` and `client.tab.previous`. It takes actions only with
+/// Remote Control on (decision 038). With it off, the error carries the app's
 /// own message saying to turn it on. `rex window focus` is not used: it changes the tab Rex
 /// records as active without the app showing it, which sends key-bound actions to a pane nobody
 /// can see.
@@ -56,7 +58,8 @@ pub(super) fn show_window(session: &RexSessionId, window_id: &str) -> Result<()>
 
 /// The connected Rex app that shows `session`, from `rex client ls --json`.
 ///
-/// Returns an error when the output is not a listing of clients.
+/// Returns an error when the output is not a listing of clients, or the app's id starts with `-`,
+/// which `rex` would read as an option.
 fn parse_app_client(listing: &str, session: &RexSessionId) -> Result<Option<RexClientId>> {
     let parsed: serde_json::Value =
         serde_json::from_str(listing).context("rex client ls printed something other than JSON")?;
@@ -79,27 +82,25 @@ fn parse_app_client(listing: &str, session: &RexSessionId) -> Result<Option<RexC
         };
         is_app && field("connection_state") == Some("connected") && shows
     };
-    Ok(clients
+    match clients
         .iter()
         .find(shows_session)
         .and_then(|client| client.get("client_id").and_then(serde_json::Value::as_str))
-        .map(|id| RexClientId(id.to_string())))
+    {
+        Some(id) if id.starts_with('-') => {
+            bail!("rex client ls printed a client id starting with '-': {id}")
+        }
+        Some(id) => Ok(Some(RexClientId(id.to_string()))),
+        None => Ok(None),
+    }
 }
 
 /// The arguments to `rex` that ask the app `client` to show tab `window_id` of `session`.
-///
-/// # Panics
-/// Panics if the client's id starts with `-`, which `rex` would read as an option.
 fn show_window_args(
     client: &RexClientId,
     session: &RexSessionId,
     window_id: &str,
 ) -> Vec<OsString> {
-    assert!(
-        !client.0.starts_with('-'),
-        "client id must not start with '-', got {}",
-        client.0
-    );
     vec![
         "-C".into(),
         client.0.clone().into(),
@@ -110,34 +111,40 @@ fn show_window_args(
     ]
 }
 
-/// What Rex reports each tab labelled in `labels` is running, by label, for the tabs open in
-/// the session that holds `pane`.
+/// Every labelled tab open in the session that holds `pane`, with what its agent is doing for each
+/// tab labelled in `wanted`.
 ///
 /// A tab's state comes from the `program_status` of the pane it has focused, which Claude Code
-/// reports to Rex: `working`, `done` at the end of a turn, or `blocked` on a question or a
-/// permission. A tab that reports no state maps to `None`. Labels with no open tab are left out.
-pub(super) fn tab_states(
+/// reports to Rex. Rex's schema lists five states, `idle`, `working`, `done`, `blocked` and
+/// `error`; only `working` and `done` map to labels of their own, and the rest, or none, read as
+/// waiting on me ([`AgentStatus::of_rex_state`]). A tab whose status call fails has no status,
+/// rather than failing the whole listing, and a tab not in `wanted` is not asked.
+pub(super) fn tabs(
     pane: &RexPane,
-    labels: &[String],
-) -> Result<std::collections::HashMap<String, Option<String>>> {
+    wanted: &[String],
+) -> Result<Vec<(String, Option<AgentStatus>)>> {
     let session = pane_session(pane)?;
     let listing = run(&window_listing_args(&session)).context("rex window ls failed")?;
-    let mut states = std::collections::HashMap::new();
-    for (label, block) in parse_tab_blocks(&listing)? {
-        if !labels.contains(&label) {
-            continue;
-        }
-        let answer = run(&program_status_args(&session, &block))
-            .context("rex block call program_status failed")?;
-        let _ = states.insert(label, parse_program_state(&answer)?);
-    }
-    Ok(states)
+    Ok(parse_tab_blocks(&listing)?
+        .into_iter()
+        .map(|(label, block)| {
+            let status = match (wanted.contains(&label), block) {
+                (true, Some(block)) => run(&program_status_args(&session, &block))
+                    .and_then(|answer| parse_program_state(&answer))
+                    .ok()
+                    .map(|state| AgentStatus::of_rex_state(state.as_deref())),
+                (false, _) | (true, None) => None,
+            };
+            (label, status)
+        })
+        .collect())
 }
 
-/// Each labelled tab in a `rex window ls --json` listing, with the pane it has focused.
+/// Each labelled tab in a `rex window ls --json` listing, with the pane it has focused, when the
+/// listing names one.
 ///
 /// Returns an error when the output is not a listing of windows.
-fn parse_tab_blocks(listing: &str) -> Result<Vec<(String, String)>> {
+fn parse_tab_blocks(listing: &str) -> Result<Vec<(String, Option<String>)>> {
     let parsed: serde_json::Value =
         serde_json::from_str(listing).context("rex window ls printed something other than JSON")?;
     let Some(windows) = parsed.get("windows").and_then(serde_json::Value::as_array) else {
@@ -149,8 +156,9 @@ fn parse_tab_blocks(listing: &str) -> Result<Vec<(String, String)>> {
             let label = window.get("label").and_then(serde_json::Value::as_str)?;
             let block = window
                 .get("focused_block_id")
-                .and_then(serde_json::Value::as_str)?;
-            Some((label.to_string(), block.to_string()))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            Some((label.to_string(), block))
         })
         .collect())
 }
@@ -755,6 +763,29 @@ mod tests {
         assert_eq!(parse_app_client(&listing, &session).unwrap(), None);
     }
 
+    /// `rex` would read an id starting with `-` as an option, so the listing is refused rather
+    /// than the id being passed on.
+    #[test]
+    fn a_client_id_starting_with_a_dash_is_refused() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        let listing = CLIENT_LISTING.replacen(
+            "client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10",
+            "--config=evil",
+            1,
+        );
+        let message = format!("{:#}", parse_app_client(&listing, &session).unwrap_err());
+        assert!(message.contains("starting with '-'"), "{message}");
+    }
+
+    #[test]
+    fn a_tab_without_a_focused_pane_is_still_listed() {
+        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:1","label":"hub#12: review-code"}]}"#;
+        assert_eq!(
+            parse_tab_blocks(listing).unwrap(),
+            vec![("hub#12: review-code".to_string(), None)]
+        );
+    }
+
     #[test]
     fn a_client_listing_that_is_not_json_is_an_error() {
         let session = RexSessionId::parse(SESSION).unwrap();
@@ -813,10 +844,10 @@ mod tests {
         assert_eq!(
             parse_tab_blocks(listing).unwrap(),
             vec![
-                ("tui".to_string(), "block:a".to_string()),
+                ("tui".to_string(), Some("block:a".to_string())),
                 (
                     "hub#12 (alice): review-code".to_string(),
-                    "block:c".to_string()
+                    Some("block:c".to_string())
                 ),
             ]
         );
