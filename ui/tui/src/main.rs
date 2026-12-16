@@ -118,6 +118,7 @@ async fn main() -> Result<()> {
     let config = config::Config::load().await?;
     let conn = store::status_cache::connect(profile)?;
     store::status_cache::ensure_table(&conn)?;
+    let agent_sessions_table = store::agent_sessions::ensure_table(&conn)?;
 
     let snapshot = store::snapshot::read(&conn).context("failed to read the hub database")?;
     let (initial_items, initial_unknown_authors, initial_updated, start_refresh) =
@@ -155,6 +156,7 @@ async fn main() -> Result<()> {
             database_error: None,
             unknown_authors: initial_unknown_authors,
             agent_statuses: HashMap::new(),
+            agent_sessions_table,
         },
         ui: UiState {
             screen: Screen::UnifiedList {
@@ -472,14 +474,20 @@ async fn handle_effect(
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
                 .context("failed to upsert status cache")?;
         }
-        Effect::Launch(launch) => handle_launch(launch, app, config).await,
+        Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
         Effect::ShowSession(target) => handle_show_session(app, config, &target),
     }
     Ok(false)
 }
 
 /// Opens the window a launch asks for and starts its agent session there.
-async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
+async fn handle_launch(
+    launch: Launch,
+    app: &mut App,
+    conn: &rusqlite::Connection,
+    config: &config::Config,
+) {
     match launch {
         Launch::Ci {
             repo,
@@ -503,7 +511,7 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
             handle_launch_pr(app, config, repo, number, ownership, &author, head_branch).await;
         }
         Launch::Review { target, review } => {
-            handle_review_pr(app, config, &target, review).await;
+            handle_review_pr(app, conn, config, &target, review).await;
         }
         Launch::Gcp {
             project,
@@ -759,8 +767,10 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
     }
 }
 
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
 async fn handle_review_pr(
     app: &mut App,
+    conn: &rusqlite::Connection,
     config: &config::Config,
     target: &PrReviewTarget,
     review: PrReview,
@@ -782,8 +792,39 @@ async fn handle_review_pr(
         &authorship,
         domain::PrWindowActivity::Review(review.skill()),
     );
+    // A review started by hand is recorded before it opens, so it stands for its request and hub
+    // starts no second session on it (decision 037). It opens whether or not the row was added,
+    // because a keypress always asks for the window; a row that cannot be written leaves the
+    // session unrecorded and says so.
+    let session = domain::AgentSessionId::from_uuid(uuid::Uuid::new_v4());
+    let record =
+        investigations::pr::manual_review_record(target, review, session, window.label().as_str());
+    // The session id goes to Claude Code only when this launch added the row, so every id a
+    // session starts under is one the record holds. A row already there means an earlier session
+    // stands for this request, and this one opens unrecorded.
+    let (recorded, unrecorded) = match (&record, app.data.agent_sessions_table) {
+        (None, _) => (false, None),
+        (Some(_), store::agent_sessions::TableShape::Other) => (
+            false,
+            Some(
+                "this session is not recorded: agent_sessions has another shape than this hub writes"
+                    .to_string(),
+            ),
+        ),
+        (Some(record), store::agent_sessions::TableShape::Ready) => {
+            match store::agent_sessions::claim(conn, record, Utc::now()) {
+                Ok(store::agent_sessions::Claim::Claimed) => (true, None),
+                Ok(store::agent_sessions::Claim::AlreadyClaimed) => (false, None),
+                Err(err) => (false, Some(format!("this session is not recorded: {err:#}"))),
+            }
+        }
+    };
+    let config_for_launch = investigations::LaunchConfig {
+        session_id: recorded.then_some(session),
+        ..investigations::pr::review_config(target, review)
+    };
     let result = investigations::launch(
-        investigations::pr::review_config(target, review),
+        config_for_launch,
         &window,
         investigations::WorktreeSpec::PullRequest {
             project,
@@ -794,6 +835,12 @@ async fn handle_review_pr(
     )
     .await;
     report_launch(app, result);
+    if let Some(unrecorded) = unrecorded {
+        app.ui.flash = Some(match app.ui.flash.take() {
+            Some(notice) => format!("{notice} · {unrecorded}"),
+            None => unrecorded,
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

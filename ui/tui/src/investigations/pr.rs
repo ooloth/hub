@@ -18,6 +18,7 @@ pub(crate) fn ask_config(number: u64, repo: &str, ownership: PrOwnership) -> Lau
         model: "opus".to_string(),
         allowed_tools: "Bash,Read,Edit,Write,Glob,Grep".to_string(),
         env: vec![],
+        session_id: None,
     }
 }
 
@@ -44,7 +45,46 @@ pub(crate) fn review_config(target: &PrReviewTarget, review: PrReview) -> Launch
         model: "opus".to_string(),
         allowed_tools: "Bash,Read,Edit,Write,Glob,Grep".to_string(),
         env: vec![],
+        session_id: None,
     }
+}
+
+/// The record a review started with a keypress leaves (decision 037), or `None` for a review hub
+/// does not record.
+///
+/// Only `review-code` is recorded, because it is the review hub starts on its own
+/// (decision 036), so a review started by hand stands for the same request and keeps hub from
+/// starting a second.
+pub(crate) fn manual_review_record(
+    target: &PrReviewTarget,
+    review: PrReview,
+    session: domain::AgentSessionId,
+    window_label: &str,
+) -> Option<domain::AgentSessionRecord> {
+    match review.skill() {
+        domain::ReviewSkill::ReviewCode => {}
+        domain::ReviewSkill::ReviewConverge | domain::ReviewSkill::ReviewPrCommentsConverge => {
+            return None;
+        }
+    }
+    let repo: domain::RepoSlug = target.repo.parse().ok()?;
+    Some(domain::AgentSessionRecord {
+        key: domain::SessionKey {
+            signal: domain::pr_id::PrId {
+                repo,
+                number: target.number,
+            },
+            step: domain::AgentStep::Review,
+            trigger: domain::SessionTrigger::for_review(target.review_request.as_ref(), session),
+        },
+        origin: domain::SessionOrigin::Started {
+            by: domain::StartedBy::Manual,
+            session,
+            agent: domain::AgentKind::ClaudeCode,
+            instructions: format!("skill:{}", review.skill().name()),
+            window_label: window_label.to_string(),
+        },
+    })
 }
 
 fn review_prompt(number: u64, repo: &str, review: PrReview) -> String {
@@ -75,6 +115,7 @@ mod tests {
             head_branch: "feature".to_string(),
             ownership,
             author: "alice".to_string(),
+            review_request: None,
         }
     }
 
@@ -170,5 +211,61 @@ mod tests {
         let prompt = review_prompt(42, "ooloth/hub", review);
         assert!(prompt.contains("#42"), "{prompt}");
         assert!(prompt.contains("ooloth/hub"), "{prompt}");
+    }
+
+    fn session() -> domain::AgentSessionId {
+        domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap()
+    }
+
+    #[test]
+    fn a_review_started_by_hand_on_a_pending_request_is_recorded_against_that_request() {
+        let target = PrReviewTarget {
+            review_request: domain::ReviewRequestId::parse("RRE_abc"),
+            ..target(PrOwnership::Peer)
+        };
+        let record = super::manual_review_record(
+            &target,
+            PrReview::ReviewPeer,
+            session(),
+            "hub#7 (alice): review-code",
+        )
+        .unwrap();
+        assert_eq!(record.key.signal_text(), "pr:ooloth/hub#7");
+        assert_eq!(record.key.step, domain::AgentStep::Review);
+        assert_eq!(record.key.trigger.kind(), "review_request");
+        assert_eq!(record.key.trigger.id(), "RRE_abc");
+        assert_eq!(
+            record.origin,
+            domain::SessionOrigin::Started {
+                by: domain::StartedBy::Manual,
+                session: session(),
+                agent: domain::AgentKind::ClaudeCode,
+                instructions: "skill:review-code".to_string(),
+                window_label: "hub#7 (alice): review-code".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_review_of_my_own_pull_request_is_recorded_against_its_keypress() {
+        let record = super::manual_review_record(
+            &target(PrOwnership::Mine),
+            PrReview::ReviewMine,
+            session(),
+            "hub#7: review-code",
+        )
+        .unwrap();
+        assert_eq!(record.key.trigger.kind(), "keypress");
+        assert_eq!(record.key.trigger.id(), session().to_string());
+    }
+
+    #[rstest::rstest]
+    #[case(PrReview::FixMine)]
+    #[case(PrReview::AnswerReviewers)]
+    fn a_review_hub_never_starts_on_its_own_is_not_recorded(#[case] review: PrReview) {
+        assert_eq!(
+            super::manual_review_record(&target(PrOwnership::Mine), review, session(), "hub#7: x"),
+            None
+        );
     }
 }

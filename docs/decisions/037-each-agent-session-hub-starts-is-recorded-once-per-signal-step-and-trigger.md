@@ -75,4 +75,4 @@ A second agent tool carries a step, or a kind of signal arrives whose trigger ha
 
 - [x] 019: note that a record of started sessions sits beside window names, which still find open
   sessions.
-- [ ] store/README.md: the table, who writes it, and that its shape changes by migration.
+- [x] store/README.md: the table, who writes it, and that its shape changes by migration.

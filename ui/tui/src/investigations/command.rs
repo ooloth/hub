@@ -99,6 +99,14 @@ pub(crate) fn compose(
         );
     }
 
+    let session_arg = match config.session_id {
+        Some(session) => {
+            env.push(("HUB_SESSION_ID".to_string(), session.to_string()));
+            " --session-id \"$HUB_SESSION_ID\"".to_string()
+        }
+        None => String::new(),
+    };
+
     let task_arg = if prompt.is_empty() {
         String::new()
     } else {
@@ -109,7 +117,7 @@ pub(crate) fn compose(
         None => String::new(),
     };
     let shell = format!(
-        "\"$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config{mcp_config_arg} --model {} --allowedTools '{}' --append-system-prompt \"$HUB_SYSTEM_PROMPT\"{task_arg}{cleanup_suffix}",
+        "\"$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config{mcp_config_arg}{session_arg} --model {} --allowedTools '{}' --append-system-prompt \"$HUB_SYSTEM_PROMPT\"{task_arg}{cleanup_suffix}",
         config.model, config.allowed_tools,
     );
 
@@ -161,6 +169,7 @@ mod tests {
             model: "opus".to_string(),
             allowed_tools: "Bash,Read".to_string(),
             env: vec![],
+            session_id: None,
         }
     }
 
@@ -168,6 +177,7 @@ mod tests {
     fn with_env(key: &str, value: &str) -> LaunchConfig {
         LaunchConfig {
             env: vec![(key.to_string(), value.to_string())],
+            session_id: None,
             ..plain(InvestigationPrompt::new().instruction("Investigate"))
         }
     }
@@ -329,6 +339,65 @@ mod tests {
         );
         assert!(received.contains(&"--append-system-prompt"), "{received:?}");
         assert_eq!(received.last(), Some(&"Investigate"), "{received:?}");
+    }
+
+    #[test]
+    fn a_recorded_session_starts_under_the_id_hub_recorded() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("hub-session-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("argv");
+        let recorder = dir.join("launcher.sh");
+        std::fs::write(
+            &recorder,
+            format!("#!/bin/sh\nprintf '%s\\0' \"$@\" > '{}'\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launcher = InvestigationLauncher::executable(recorder.to_str().unwrap()).unwrap();
+        let session =
+            domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap();
+        let command = compose(
+            LaunchConfig {
+                session_id: Some(session),
+                ..plain(InvestigationPrompt::new().instruction("Review"))
+            },
+            Path::new("/tmp"),
+            &InvestigationMcpServers::default(),
+            &launcher,
+            None,
+            None,
+        );
+        let status = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&command.shell)
+            .envs(command.env.iter().map(|(k, v)| (k, v)))
+            .status()
+            .unwrap();
+        let argv = std::fs::read_to_string(&log).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(status.success());
+        let received: Vec<&str> = argv.trim_end_matches('\0').split('\0').collect();
+        let at = received
+            .iter()
+            .position(|arg| *arg == "--session-id")
+            .unwrap_or_else(|| panic!("no --session-id in {received:?}"));
+        assert_eq!(
+            received.get(at + 1),
+            Some(&"6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70")
+        );
+    }
+
+    #[test]
+    fn a_session_hub_does_not_record_gets_no_session_id() {
+        let command = compose_bare(plain(InvestigationPrompt::new()));
+        assert!(
+            !command.shell.contains("--session-id"),
+            "shell passed a session id nobody recorded: {}",
+            command.shell
+        );
     }
 
     #[test]
@@ -738,6 +807,7 @@ mod tests {
             head_branch: "feature".to_string(),
             ownership: PrOwnership::Mine,
             author: "ooloth".to_string(),
+            review_request: None,
         }
     }
 

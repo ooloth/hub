@@ -379,6 +379,7 @@ mod tests {
                     head_branch: "feature".to_string(),
                     ownership,
                     author: "alice".to_string(),
+                    review_request: None,
                 }),
                 ..app.ui
             },

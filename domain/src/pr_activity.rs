@@ -163,6 +163,18 @@ pub struct PrActivity {
 }
 
 impl PrActivity {
+    /// The request for my review by name that is still waiting, when one is: the newest one read,
+    /// while I am still among the people asked. A request I answered, or one that was withdrawn,
+    /// stays on the timeline but no longer waits.
+    #[must_use]
+    pub fn pending_request_for_me(&self) -> Option<&crate::ReviewRequestId> {
+        if self.requests.contains(&Requested::Me) {
+            self.my_latest_request.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// The newest feedback waiting on me, if any is: a thread whose newest comment is someone
     /// else's, changes requested by a reviewer who has not been asked again, or a person's review
     /// body newer than anything of mine.
@@ -229,5 +241,36 @@ impl PrActivity {
                 at: body.at,
             });
         threads.chain(changes).chain(bodies).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PrActivity, Requested};
+    use crate::ReviewRequestId;
+
+    fn asked(requests: Vec<Requested>) -> PrActivity {
+        PrActivity {
+            requests,
+            my_latest_request: ReviewRequestId::parse("RRE_abc"),
+            ..PrActivity::default()
+        }
+    }
+
+    #[test]
+    fn a_request_for_me_that_still_waits_is_pending() {
+        let activity = asked(vec![Requested::Person("ada".to_string()), Requested::Me]);
+        assert_eq!(
+            activity
+                .pending_request_for_me()
+                .map(ReviewRequestId::as_str),
+            Some("RRE_abc")
+        );
+    }
+
+    #[test]
+    fn a_request_i_am_no_longer_asked_on_is_not_pending() {
+        let activity = asked(vec![Requested::Team("Team".to_string())]);
+        assert_eq!(activity.pending_request_for_me(), None);
     }
 }

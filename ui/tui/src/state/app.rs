@@ -30,6 +30,9 @@ pub(crate) struct DataState {
     /// What each pull request's agent session is doing, as the terminal last reported it. A pull
     /// request with no session open beside the TUI is absent.
     pub(crate) agent_statuses: std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    /// Whether the record of agent sessions can be written. Another shape leaves sessions
+    /// unrecorded rather than dropping the history (decision 037).
+    pub(crate) agent_sessions_table: store::agent_sessions::TableShape,
 }
 
 #[derive(Debug, Default)]

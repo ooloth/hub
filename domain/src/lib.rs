@@ -1,5 +1,7 @@
 //! Domain types and pure logic for hub.
 
+/// What hub records about each agent session it starts.
+pub mod agent_session;
 /// What a pull request's agent session is doing, as its row shows it.
 pub mod agent_status;
 /// Whether a pull request or issue is mine or someone else's.
@@ -99,6 +101,7 @@ mod window_segment;
 // `#[serde(with = ...)]` attributes. This repo's own types use `crate::serde_helpers::duration_secs`.
 pub use serde_helpers::duration_secs;
 
+pub use agent_session::*;
 pub use agent_status::*;
 pub use authorship::*;
 pub use ci::*;

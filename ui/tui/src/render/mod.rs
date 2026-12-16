@@ -598,6 +598,7 @@ mod tests {
                     head_branch: "feature".to_string(),
                     ownership: PrOwnership::Mine,
                     author: "alice".to_string(),
+                    review_request: None,
                 }),
                 ..unified_list_app(vec![DisplayItem::Single(pr())]).ui
             },
@@ -1558,6 +1559,7 @@ mod tests {
                     head_branch: "feature".to_string(),
                     ownership,
                     author: "alice".to_string(),
+                    review_request: None,
                 }),
                 ..split.ui
             },

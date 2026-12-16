@@ -48,6 +48,9 @@
   two-face = { version = "0.5", default-features = false, features = [
     "syntect-fancy",
   ] }
+  # Random ids for the agent sessions the TUI starts (decision 037). `domain` already depends on
+  # uuid; only the TUI, which may read randomness, makes them.
+  uuid = { version = "1", features = ["v4"] }
   workflows = { path = "../../workflows" }
 
 [dev-dependencies]

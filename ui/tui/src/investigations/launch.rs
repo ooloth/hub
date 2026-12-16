@@ -39,6 +39,9 @@ pub(crate) struct LaunchConfig {
     pub(crate) model: String,
     pub(crate) allowed_tools: String,
     pub(crate) env: Vec<(String, String)>,
+    /// The id the session starts under, given to Claude Code as `--session-id`, when hub records
+    /// the session (decision 037).
+    pub(crate) session_id: Option<domain::AgentSessionId>,
 }
 
 /// Describes the git worktree context an **investigation** agent runs in.
@@ -361,6 +364,7 @@ mod tests {
             model: "sonnet".to_string(),
             allowed_tools: "Read".to_string(),
             env: vec![],
+            session_id: None,
         };
 
         let err = launch(

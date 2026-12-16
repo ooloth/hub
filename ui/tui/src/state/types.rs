@@ -149,6 +149,9 @@ pub(crate) struct PrReviewTarget {
     pub(crate) ownership: PrOwnership,
     /// The login of whoever opened the PR, which its Rex tab's label names.
     pub(crate) author: String,
+    /// The request for my review by name still waiting on the PR, if one is, which a review
+    /// session started on it stands for (decision 037).
+    pub(crate) review_request: Option<domain::ReviewRequestId>,
 }
 
 impl PrReviewTarget {
@@ -159,6 +162,7 @@ impl PrReviewTarget {
             head_branch: pr.head_branch.clone(),
             ownership: PrOwnership::from_kind(pr.kind),
             author: pr.author.clone(),
+            review_request: pr.activity.pending_request_for_me().cloned(),
         }
     }
 }
