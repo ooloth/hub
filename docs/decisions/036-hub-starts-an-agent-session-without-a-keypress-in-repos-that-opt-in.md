@@ -32,16 +32,31 @@ limits:
 - A repository opts in, per workflow, in `hub.toml`: `auto_review = true` on its `github-prs`
   workflow. A repository that sets nothing gets no automatic sessions.
 - Only a request for my review by name starts one. A request that reaches me only through a team
-  does not.
+  does not, and neither does a draft. Only pull requests hub lists count, so an author the
+  repository's `github-prs` rules exclude starts none.
+- Only a pull request opened by an owner, member or collaborator of the repository (GitHub's
+  `authorAssociation`), or by Dependabot, starts one. GitHub reports Dependabot as a `CONTRIBUTOR`
+  (read on hub#452, 2026-12-16), so it is recognised by its account, a `Bot` with the login
+  `dependabot`. An association hub does not know reads as untrusted.
 - Each trigger starts at most one session, recorded as
-  [037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) says,
-  and triggers already waiting when this first turns on start none.
-- At most `[prs] auto_review_max_sessions` automatic sessions are open at once, 3 by default. A
-  request beyond that waits until one closes, and the status bar names the setting.
+  [037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) says.
+  Turning this on works through the requests already waiting, oldest request first, within the
+  limit.
+- At most `[prs] auto_review_max_sessions` automatic sessions are open or starting at once, 3 by
+  default, counted from the record and the terminal's tabs, so a session whose pull request left
+  the list still counts. A request beyond that waits until one closes, and its row shows its place
+  in the queue.
 - Only the `default` profile starts sessions on its own, so a development TUI beside the installed
   one does not start a second session for the same request. `HUB_AUTO_REVIEW=1` lets a development
-  TUI start them for testing.
-- The session opens where `v` opens it, beside the TUI, and posts nothing without my answer.
+  TUI start them for testing; any other value stops hub at startup.
+- The session opens in the background beside the TUI, a detached tmux window or a background Rex
+  tab, so it never changes what I see or where my keys go, and it posts nothing without my answer.
+- Every request in an opted-in repository shows on its row and in the detail pane whether hub will
+  start it, and if not, why: through a team, a draft, its author and their association, automatic
+  reviews paused, or no request by name read yet. A request hub will never start says why even when
+  a `review-code` tab is open on its pull request, and its row shows that tab's status. While
+  automatic reviews cannot run, such as outside tmux and Rex or with a record of another shape, the
+  status bar says why.
 
 This supersedes 009's and 020's rule that a keypress starts every investigation, for these sessions
 only. The daemon still makes no Claude calls, and the rest of both records stands.
@@ -59,6 +74,10 @@ only. The daemon still makes no Claude calls, and the rest of both records stand
 - **Not yet: keep the keypress.** Its strongest case: no usage is spent on a review I would skip.
   Rejected because the review's latency, not the keypress, is the cost, and the per-repo switch and
   the session limit bound the usage. Reverses on the same sign as the option above.
+- **Skipping the requests already waiting when this first turns on.** Its strongest case: turning
+  it on starts nothing old. Rejected because it could skip a request with nothing on screen saying
+  why, and the order, the limit and the trust rule already bound what turning it on starts.
+  Reverses if turning it on routinely starts reviews I don't want.
 
 ## Risk
 

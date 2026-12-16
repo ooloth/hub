@@ -14,16 +14,17 @@ The row is what stops a request from starting a second session, after its tab cl
 - Launching an automatic session when the insert returned `AlreadyClaimed` or failed.
 - Recording a session id other than the one passed to the agent tool as `--session-id`.
 - A second launch path for automatic sessions that does not go through the claim.
+- Writing over an existing row from an automatic start. Only a `v` press replaces a failed or interrupted row.
 
 A session started with a keypress is outside this invariant: it opens whether or not its row was added, and passes a session id only when it was.
 
 ## How it is enforced
 
-`store::agent_sessions::claim` is the only code that can make a `ClaimedSession`, because its field is private, and it makes one only when its insert added a started row, holding that row's session id. Two types then do the enforcing, so the compiler refuses a breach:
+`store::agent_sessions::claim` is the only code that can make a `ClaimedSession`, because its field is private. It makes one only when its write added the row, or for a `v` press replaced a failed or interrupted one, holding that row's session id. Then the types enforce the rest, so the compiler refuses a breach:
 
-- `LaunchConfig.session_id` is an `Option<ClaimedSession>`, so `--session-id` can only come from a claim, and only as the id that claim recorded.
-- `start_review` (`ui/tui/src/main.rs`) launches through `ReviewLaunch`, whose `Automatic` variant holds a `ClaimedSession`, so an automatic launch cannot be written without the claim.
+- `investigations::launch` takes a `LaunchedBy` (`ui/tui/src/investigations/launch.rs`). `LaunchedBy::Unattended(ClaimedSession)` is the only way to open a window in the background without selecting an open one, and it cannot be built without a claim. `LaunchedBy::Keypress(Option<ClaimedSession>)` is for a key, and moves tmux to the window. `--session-id` comes only from the claim either carries, as the id that claim recorded.
+- The automatic path is `start_one` in `ui/tui/src/auto_review/executor.rs`. It builds its row through `investigations::pr::review_record`, as `v` does, claims it with `Replace::Nothing`, so a recorded request is never written over, and reaches the launch only from `Claim::Claimed`. It asserts that the label the row records is the name of the window that opens, and that the row's key is the request `domain::decide` chose.
 
-`a_started_sessions_claim_holds_the_session_id_its_row_records` (`store/src/agent_sessions.rs`) checks that the claim carries the id its row stores, and `a_recorded_session_starts_under_the_id_hub_recorded` (`ui/tui/src/investigations/command.rs`) that a launch passes that id to the agent tool. `just test` runs both.
+`a_started_sessions_claim_holds_the_session_id_its_row_records` (`store/src/agent_sessions.rs`) checks that the claim carries the id its row stores, `a_recorded_session_starts_under_the_id_hub_recorded` (`ui/tui/src/investigations/command.rs`) that a launch passes that id to the agent tool, and `only_a_claim_allowed_to_replace_a_failed_start_does` that a claim with `Replace::Nothing` never writes over a row. `just test` runs them.
 
-What this does not cover: a new launch path that calls `investigations::launch` directly with no session id, bypassing `start_review`, would open an unrecorded automatic session and compile. Nothing marks a launch as automatic except going through `start_review`, so such a path is caught only by review.
+What this does not cover: a new automatic path that launches with `LaunchedBy::Keypress(None)` would open an unrecorded session, though one that moves tmux to its window, so it would be visible and not quiet. Nothing marks a launch as automatic except going through `start_one`, so such a path is caught only by review.

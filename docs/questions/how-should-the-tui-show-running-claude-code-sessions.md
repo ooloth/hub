@@ -8,8 +8,9 @@ resolves_into: decision
 
 ## Why it matters
 
-Several Claude Code sessions run at once across tmux sessions, some started by `i` and some started
-by hand. Losing track of which ones are busy, which are waiting for me, and which have finished
+Several Claude Code sessions run at once across tmux sessions and Rex tabs: some started by `i` or
+`v`, some hub starts on its own for a request for my review (decision 036), and some started by
+hand. Losing track of which ones are busy, which are waiting for me, and which have finished
 leaves work stalled without anyone noticing. Hub sits on its own screen and already answers "what
 needs my attention", so it is the place I would look. Showing sessions the wrong way repeats what
 [Decision 019](../decisions/019-drop-task-model-filesystem-sessions.md) removed: rows "that compete
@@ -106,7 +107,10 @@ into a decision record._
 - *Sourced* (the dotfiles `use-rex` notes): `program_status` also reports `blocked`, with a `kind`
   of `question` or `permission`. That separates waiting for permission from idle through a Rex
   call, not through `~/.claude/sessions/*.json`.
-- *Sourced* ([#468](https://github.com/ooloth/hub/issues/468)): sessions hub starts show their
-  state on their signal's row (`agent reviewing`, `agent needs you`, `agent review ready`) rather
-  than as rows of their own, and one key brings a session's window to the front, which is the
-  attach action options A and B need.
+- *Built* (`domain::Disposition` and `domain::AgentStatus`,
+  `ui/tui/src/display/format.rs::with_review_state`): sessions hub starts show their state on their
+  signal's row (`agent queue #N`, `agent starting`, `agent reviewing`, `agent needs you`, `agent
+  review ready`, `agent session open`, `agent failed to start`) rather than as rows of their own,
+  and `s` brings a session's window to the front (decision 038), which is the attach action options
+  A and B need. A session whose pull request has left the list is still tracked and counted, but
+  has no row, so `s` cannot reach it.

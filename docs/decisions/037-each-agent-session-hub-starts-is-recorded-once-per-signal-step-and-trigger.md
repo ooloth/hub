@@ -28,25 +28,33 @@ _Status: accepted; built for review-code sessions only (`investigations::pr::rev
 ## Decision
 
 The profile's database holds an `agent_sessions` table, written by the TUI. Each row is one session
-hub started, or one trigger set aside without a session:
+hub started:
 
 | Column | Holds |
 |---|---|
 | `signal` | the signal the session is about, such as a pull request |
 | `step` | hub's name for what the agent does, such as `review` |
 | `trigger_kind`, `trigger_id` | what started it, such as `review_request` and GitHub's event id |
-| `instructions` | what carried the step out, such as `skill:review-code` |
-| `agent` | the tool the session ran in, such as `claude-code` |
-| `origin` | `auto`, `manual` or `baseline` |
+| `origin` | `auto` or `manual` |
 | `session_id` | the session id hub gave the tool when it started it |
-| `window_label` | the label of the window the session opened in |
+| `window_label` | what the terminal calls the session's window: its tmux name in tmux, its label in Rex |
 | `started_at` | when it started |
+| `outcome` | `launching`, `opened` or `failed` |
+| `failure` | why the launch failed, set exactly when `outcome` is `failed` |
 
-A row is unique on `signal`, `step`, `trigger_kind` and `trigger_id`. `instructions` and `agent` are
-not part of that key. hub inserts the row before it launches and launches only if the insert added
-it, so two TUIs, or a refresh and a keypress, cannot start one trigger twice. A session started by
-hand is recorded the same way. A `baseline` row holds no session: it marks a trigger that was
-already waiting when automatic sessions first turned on.
+A row is unique on `signal`, `step`, `trigger_kind` and `trigger_id`. The instructions a step runs
+and the agent tool are not recorded, so changing either never makes an old trigger new. hub writes
+the row with outcome `launching` before it launches. A session hub starts on its own launches only
+if that write added the row, so two TUIs, or a refresh and a keypress, cannot start one trigger
+twice, and it never writes over a row that is there. A session started with `v` is recorded the
+same way when it can be: its write replaces a row whose launch failed or was interrupted, which is
+how `v` retries, and when the row is already taken by a session that opened, or the table has
+another shape, the `v` session still opens, unrecorded and without a session id. The launch outcome
+is the one fact about a session nothing else knows; whether its tab is open is read from the
+terminal each time, by its `window_label`, so a session stays tracked after its pull request leaves
+the list. A `launching` row whose launch this TUI no longer has in flight reads as interrupted, and
+an `opened` launch counts as starting until a listing of the terminal taken after it reported back
+shows whether its tab is there.
 
 When the table's shape differs from the one this build writes, hub stops starting sessions on its
 own and says so, rather than dropping the table. A change to the shape comes with a migration.
@@ -63,11 +71,16 @@ own and says so, rather than dropping the table. A change to the shape comes wit
 - **A file per session.** Its strongest case: creating a file can be atomic too. Rejected because it
   is a second store beside the database, which the TUI could not query for history. Reverses if the
   sessions move to a process that has no database.
+- **A persisted per-session state column updated on every transition.** Its strongest case: the
+  row alone says what the session is doing. Rejected because whether a tab is open is the
+  terminal's fact, and a stored copy is left wrong by a crash or a closed tab. Reverses if the
+  terminal stops reporting tabs.
 
 ## Risk
 
-A launch that fails after its row is inserted is not tried again, so its trigger waits for `v`. The
-status bar says the launch failed.
+A launch that fails after its row is written is not tried again on its own, so its trigger waits for
+`v`, which writes over a failed or interrupted row. The row keeps the error, and the pull request's
+row and detail pane show it.
 
 ## Revisit when
 
