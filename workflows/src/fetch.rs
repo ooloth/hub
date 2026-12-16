@@ -14,6 +14,7 @@ use domain::RepoSlug;
 use std::{path::Path, path::PathBuf};
 use tokio::process::Command;
 
+use crate::clone_lock::{CloneLock, LOCK_WAIT};
 use crate::git::{add_worktree_or_recover, read_default_branch};
 
 /// The `~/.hub/repos` directory where bare git repositories are stored.
@@ -74,13 +75,15 @@ fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
 async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<()> {
     let dir = bare_clone_path(repos_dir, repo);
     let dir_str = dir.to_string_lossy().into_owned();
+    let _lock = CloneLock::acquire(&dir, LOCK_WAIT).await?;
 
     if dir.exists() {
-        let out = Command::new("git")
-            .args(["-C", &dir_str, "fetch", "--prune", "origin"])
-            .output()
-            .await
-            .with_context(|| format!("git fetch failed for {name}"))?;
+        let out = output_within(
+            Command::new("git").args(["-C", &dir_str, "fetch", "--prune", "origin"]),
+            GIT_FETCH_TIMEOUT,
+        )
+        .await
+        .with_context(|| format!("git fetch failed for {name}"))?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             anyhow::bail!("git fetch failed for {name}: {stderr}");
@@ -88,11 +91,12 @@ async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<
         clean_merged_worktrees(&dir_str).await?;
     } else {
         let ssh_url = format!("git@github.com:{repo}.git");
-        let out = Command::new("git")
-            .args(["clone", "--bare", &ssh_url, &dir_str])
-            .output()
-            .await
-            .with_context(|| format!("git clone failed for {name}"))?;
+        let out = output_within(
+            Command::new("git").args(["clone", "--bare", &ssh_url, &dir_str]),
+            GIT_CLONE_TIMEOUT,
+        )
+        .await
+        .with_context(|| format!("git clone failed for {name}"))?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             anyhow::bail!("git clone failed for {name}: {stderr}");
@@ -116,11 +120,12 @@ async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<
             anyhow::bail!("git config refspec failed for {name}: {stderr}");
         }
         // Populate refs/remotes/origin/* with the new refspec.
-        let fetch = Command::new("git")
-            .args(["-C", &dir_str, "fetch", "origin"])
-            .output()
-            .await
-            .with_context(|| format!("initial git fetch failed for {name}"))?;
+        let fetch = output_within(
+            Command::new("git").args(["-C", &dir_str, "fetch", "origin"]),
+            GIT_FETCH_TIMEOUT,
+        )
+        .await
+        .with_context(|| format!("initial git fetch failed for {name}"))?;
         if !fetch.status.success() {
             let stderr = String::from_utf8_lossy(&fetch.stderr);
             anyhow::bail!("initial git fetch failed for {name}: {stderr}");
@@ -151,6 +156,11 @@ pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> 
 /// `v` press on it, so it is bounded either way.
 const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How long a first clone of a repository may take. A clone moves the whole history, so it is
+/// given longer than a fetch. It holds the clone's lock while it runs, so a clone that never
+/// finishes would otherwise keep every launch in that repository waiting.
+const GIT_CLONE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// [`ensure_pr_worktree`], with each `git fetch` given `limit` to finish.
 async fn ensure_pr_worktree_within(
     bare: &Path,
@@ -161,6 +171,7 @@ async fn ensure_pr_worktree_within(
     let bare_str = bare.to_string_lossy().into_owned();
     let branch = format!("pr-{number}");
     let worktree = bare.join(&branch);
+    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
 
     let worktree_exists = worktree.is_dir();
 
@@ -178,7 +189,10 @@ async fn ensure_pr_worktree_within(
 
     match fetch_all {
         Ok(out) if out.status.success() => {}
-        Ok(_) => anyhow::bail!("git fetch origin failed; cannot create PR #{number} worktree"),
+        Ok(out) => anyhow::bail!(
+            "git fetch origin failed; cannot create PR #{number} worktree: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
         Err(err) => {
             return Err(err.context(format!("cannot create PR #{number} worktree")));
         }
@@ -222,17 +236,42 @@ async fn ensure_pr_worktree_within(
     Ok(worktree)
 }
 
-/// Runs `command` to the end, or kills it and fails once `limit` has passed. The TUI's blocking
+/// Runs `command` to the end, or stops it and fails once `limit` has passed. The TUI's blocking
 /// twin for tmux is `output_within` in `ui/tui/src/terminal/tmux.rs`.
+///
+/// git runs in a process group of its own, so stopping it also stops what it started, such as
+/// `ssh`, which would otherwise run on after the launch had failed.
 async fn output_within(
     command: &mut Command,
     limit: std::time::Duration,
 ) -> Result<std::process::Output> {
-    let running = command.kill_on_drop(true).output();
-    match tokio::time::timeout(limit, running).await {
+    let child = command
+        .process_group(0)
+        .kill_on_drop(true)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("failed to run git")?;
+    let group = child.id();
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
         Ok(out) => out.context("failed to run git"),
-        Err(_) => anyhow::bail!("git fetch timed out after {}s", limit.as_secs_f32()),
+        Err(_) => {
+            if let Some(group) = group {
+                stop_group(group).await;
+            }
+            anyhow::bail!("git fetch timed out after {}s", limit.as_secs_f32())
+        }
     }
+}
+
+/// Sends SIGKILL to every process in group `group`. A group that has already exited leaves
+/// nothing to stop, so a failure is not reported.
+async fn stop_group(group: u32) {
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{group}")])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .await;
 }
 
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
@@ -252,12 +291,14 @@ async fn output_within(
 /// Returns an error if a git or filesystem operation fails.
 pub async fn fetch_and_create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     let bare_str = bare.to_string_lossy().into_owned();
+    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
 
-    let fetch = Command::new("git")
-        .args(["-C", &bare_str, "fetch", "origin"])
-        .output()
-        .await
-        .context("git fetch origin failed")?;
+    let fetch = output_within(
+        Command::new("git").args(["-C", &bare_str, "fetch", "origin"]),
+        GIT_FETCH_TIMEOUT,
+    )
+    .await
+    .context("git fetch origin failed")?;
     if !fetch.status.success() {
         let stderr = String::from_utf8_lossy(&fetch.stderr);
         anyhow::bail!("git fetch origin failed: {stderr}");
@@ -266,11 +307,12 @@ pub async fn fetch_and_create_investigation_worktree(bare: &Path) -> Result<Path
     create_investigation_worktree(bare).await
 }
 
-/// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`.
+/// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`. Only
+/// [`fetch_project`] calls it, under the clone's lock it already holds.
 ///
 /// # Errors
 /// Returns an error if a git or filesystem operation fails.
-pub async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
+async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
     let bare_str = bare.to_string_lossy().into_owned();
     let branch = read_default_branch(bare)
         .ok_or_else(|| anyhow::anyhow!("could not detect default branch in {bare_str}"))?;
@@ -367,6 +409,7 @@ async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
 /// # Errors
 /// Returns an error if git cannot remove it, with git's stderr.
 pub async fn remove_investigation_worktree(bare: &Path, worktree: &Path) -> Result<()> {
+    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
     let out = Command::new("git")
         .arg("-C")
         .arg(bare)
@@ -518,6 +561,97 @@ mod tests {
         let message = format!("{:#}", result.unwrap_err());
         assert!(message.contains("timed out"), "{message}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// Giving up on a fetch stops what git started too: its transport helper, such as `ssh`, would
+    /// otherwise run on after the launch failed.
+    #[tokio::test]
+    async fn a_fetch_that_times_out_is_stopped_with_what_it_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("hung.git");
+        let pid_file = tmp.path().join("helper.pid");
+        run_git(&["init", "--bare", "-q", bare.to_str().unwrap()]).await;
+        run_git_in(&bare, &["config", "protocol.ext.allow", "always"]).await;
+        let remote = format!(
+            "ext::sh -c echo% $$% >% {}% ;% exec% sleep% 30",
+            pid_file.display()
+        );
+        run_git_in(&bare, &["remote", "add", "origin", &remote]).await;
+
+        let result =
+            ensure_pr_worktree_within(&bare, 7, "feature", std::time::Duration::from_millis(500))
+                .await;
+        assert!(result.is_err());
+
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let pid = pid.trim();
+        let mut alive = true;
+        for _ in 0..20 {
+            alive = std::process::Command::new("kill")
+                .args(["-0", pid])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(!alive, "git's transport helper {pid} is still running");
+    }
+
+    /// Launches that run at once in one clone take turns, so none fails on git's ref locks after
+    /// the remote's refs moved (seen as `cannot lock ref`, 2026-12-16).
+    #[tokio::test]
+    async fn pr_worktrees_made_at_once_in_one_clone_all_succeed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        for n in 1..=300 {
+            run_git_in(&origin, &["branch", &format!("b{n}")]).await;
+        }
+        run_git_in(&bare, &["fetch", "origin"]).await;
+        let _ = push_commit(&origin, "moved").await;
+        for n in 1..=300 {
+            run_git_in(&origin, &["branch", "-f", &format!("b{n}"), "HEAD"]).await;
+        }
+        for pr in 1..=6 {
+            run_git_in(
+                &origin,
+                &["update-ref", &format!("refs/pull/{pr}/head"), "HEAD"],
+            )
+            .await;
+        }
+
+        let launches: Vec<_> = (1..=6)
+            .map(|pr| {
+                let bare = bare.clone();
+                tokio::spawn(async move { ensure_pr_worktree(&bare, pr, "main").await })
+            })
+            .collect();
+        for launch in launches {
+            let worktree = launch.await.unwrap();
+            assert!(worktree.is_ok(), "{:#}", worktree.unwrap_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_says_what_git_said() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("orphan.git");
+        run_git(&["init", "--bare", "-q", bare.to_str().unwrap()]).await;
+        let missing = tmp.path().join("no-such-origin");
+        run_git_in(
+            &bare,
+            &["remote", "add", "origin", missing.to_str().unwrap()],
+        )
+        .await;
+
+        let message = format!(
+            "{:#}",
+            ensure_pr_worktree(&bare, 7, "feature").await.unwrap_err()
+        );
+        assert!(message.contains("no-such-origin"), "{message}");
     }
 
     /// A launch that could not open its window removes the worktree it made, so neither the

@@ -1,4 +1,6 @@
 //! Orchestrated workflows for the hub task and signal pipeline.
+/// One git operation at a time on a bare clone.
+pub(crate) mod clone_lock;
 /// PR investigation worktree management.
 pub mod fetch;
 /// Whether a refresh came back with anything worth caching, for every cache writer.
