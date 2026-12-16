@@ -1714,7 +1714,7 @@ mod tests {
         );
     }
 
-    // --- OpenReviewPicker from split view ---
+    // --- The review picker ---
 
     fn armed_picker(app: &mut App) -> crate::state::PrReviewTarget {
         let _ = app.update(Action::OpenReviewPicker);
@@ -1826,6 +1826,24 @@ mod tests {
         assert_eq!(app.ui.submenu, SubmenuState::None);
         assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
         assert!(effects.is_empty());
+    }
+
+    /// The picker opens from the list with the detail pane closed, and cancelling it leaves the
+    /// pane closed.
+    #[test]
+    fn the_review_picker_opens_and_cancels_from_the_list_with_the_pane_closed() {
+        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        assert_eq!(armed_picker(&mut app).number, 7);
+        let effects = app.update(Action::CancelReview);
+        assert_eq!(app.ui.submenu, SubmenuState::None);
+        assert!(effects.is_empty());
+        assert!(matches!(
+            app.current_screen(),
+            Screen::UnifiedList {
+                detail_mode: DetailMode::Hidden,
+                ..
+            }
+        ));
     }
 
     #[test]

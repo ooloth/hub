@@ -494,6 +494,44 @@ mod tests {
         ))
     }
 
+    fn hint_keys(app: &App) -> Vec<String> {
+        match status_bar::status_bar_left(app) {
+            status_bar::StatusLeft::Hints { hints, .. } => {
+                hints.into_iter().map(|h| h.key).collect()
+            }
+            status_bar::StatusLeft::Flash(_) => Vec::new(),
+        }
+    }
+
+    /// The list offers `v` exactly where it opens the review picker: on a pull request's row.
+    #[test]
+    fn the_list_offers_the_review_key_on_a_pull_request_only() {
+        let pr = unified_list_app(vec![DisplayItem::Single(StatusItem::Pr(
+            crate::test_support::pull_request(),
+        ))]);
+        let ci = unified_list_app(vec![DisplayItem::Single(ci_item())]);
+        let group = unified_list_app(vec![DisplayItem::Group {
+            label: GroupKey::new("errors".to_string()),
+            items: vec![ci_item()],
+        }]);
+
+        assert!(
+            hint_keys(&pr).contains(&"v".to_string()),
+            "{:?}",
+            hint_keys(&pr)
+        );
+        assert!(
+            !hint_keys(&ci).contains(&"v".to_string()),
+            "{:?}",
+            hint_keys(&ci)
+        );
+        assert!(
+            !hint_keys(&group).contains(&"v".to_string()),
+            "{:?}",
+            hint_keys(&group)
+        );
+    }
+
     #[test]
     fn status_bar_shows_flash_when_set() {
         let app = App {

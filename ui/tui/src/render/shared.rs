@@ -104,6 +104,7 @@ pub(crate) const KEYBINDS_LIST: &[(&str, &str)] = &[
     ("h / l", "collapse / expand group"),
     ("Enter", "details"),
     ("i", "investigate"),
+    ("v", "review a PR"),
     ("p / e / O", "filter PRs / Errors / Issues"),
     ("o", "open in browser"),
     ("/", "search"),
