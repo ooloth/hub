@@ -24,9 +24,9 @@ date: 2026-12-15
 
 ## Decision
 
-`s` on a signal's row brings its session's window into view. In Rex, hub calls the app's
-`session.select` with the TUI's session and the tab. With Remote Control off, the status bar shows
-Rex's message saying to turn it on, and hub never turns it on itself. Tabs still open with
+`s` on a pull request's row brings its session's window into view. In Rex, hub calls the app's
+`session.select` with the TUI's session and the tab. With Remote Control off, the status bar says
+to turn it on, and hub never turns it on itself. Tabs still open with
 `--focus=false`, as [035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md) says.
 
 This reverses 032's rejection of Remote Control, for this key only.

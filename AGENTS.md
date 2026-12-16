@@ -2,7 +2,7 @@
 
 ## Private constraints
 
-If `../hub-private/CLAUDE.md` exists, read it before writing or editing any files — it lists terms that must never appear in committed hub files.
+If hub-private's `CLAUDE.md` exists (`../hub-private/CLAUDE.md` from the main checkout, `../../../../hub-private/CLAUDE.md` from a worktree under `.claude/worktrees/`), read it before writing or editing any files — it lists terms that must never appear in committed hub files.
 
 Every change must build on macOS and Linux, and on devices with and without each hub-private
 module, not only on the device it was written on. hub runs on macOS and is also developed in Linux
@@ -20,7 +20,7 @@ Its three binaries serve three distinct audiences:
 - **`hub`** (CLI) — the **agent's toolkit** (stub). The task subcommand (`hub task *`) was removed with the task model (ADR 019). Future agent-facing subcommands will be added here as the filesystem session model is built out.
 - **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop. The TUI becoming a client of the daemon and the PR attention model are the rest of [#327](https://github.com/ooloth/hub/issues/327).
 
-The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
+The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)). In repositories that opt in, the installed TUI also starts a `review-code` session on its own for each new request for your review by name ([decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)); a PR's row shows what its review session is doing, and `s` brings that session into view.
 
 See [README.md](README.md) for the full feature list and value proposition.
 
@@ -148,7 +148,7 @@ just daemon-start  # run the installed daemon under launchd at every login (also
 ```
 
 Every `just` recipe that runs hub from source uses the `dev` profile (`~/.hub/dev/hub.db`).
-`HUB_PROFILE=default just …` reaches the installed hub's state. The `daemon-*` recipes manage the
+`HUB_PROFILE=default just …` reaches the installed hub's state. With `default`, `just tui` also starts automatic review sessions in repositories that set `auto_review`; a dev TUI starts them only with `HUB_AUTO_REVIEW=1`. The `daemon-*` recipes manage the
 installed daemon, which always uses `default`.
 
 A Claude Code hook guards `gh` posts against hub-private's banned terms. It runs the built

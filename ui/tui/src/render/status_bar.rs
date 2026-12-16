@@ -142,6 +142,8 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 Some(KeyHint::new("e", "errors")),
                 Some(KeyHint::new("/", "search")),
                 launch.is_some().then(investigate_hint),
+                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                    .then(|| KeyHint::new("s", "session")),
                 group_hint,
             ]
             .into_iter()
@@ -155,6 +157,7 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 KeyHint::new("v", "review"),
                 KeyHint::new("m", "merge"),
                 KeyHint::new("i", "ask"),
+                KeyHint::new("s", "session"),
                 KeyHint::new("Esc", "back"),
             ],
             crate::display::SelectedItemKind::Issue => vec![

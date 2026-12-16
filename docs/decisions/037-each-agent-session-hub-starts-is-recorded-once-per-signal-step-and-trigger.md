@@ -6,6 +6,8 @@ date: 2026-12-15
 
 # 037 — Each agent session hub starts is recorded once per signal, step and trigger
 
+_Status: accepted; built for review-code sessions only (`investigations::pr::review_record`)._
+
 ## Forced by
 
 - [036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md) starts each

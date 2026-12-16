@@ -1,6 +1,6 @@
 # 019 — Drop the task model; filesystem-based session tracking
 
-> **Note (2026-12-15):** [Decision 037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) adds a record of the sessions hub starts. Window names still find the sessions that are open.
+> **Note (2026-12-15):** [Decision 037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) adds a record of the sessions hub starts. Window names still find the sessions that are open. `s` brings a PR's session into view ([Decision 038](038-hub-brings-a-rex-tab-into-view-through-remote-control.md)).
 
 _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 
