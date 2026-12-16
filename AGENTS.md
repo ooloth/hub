@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
@@ -257,9 +257,9 @@ tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothin
 ```
 
 Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue, Loki
-or GCP window always leaves its worktree behind. Remove a worktree or data file only when exactly
-one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
+`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
+vulnerability, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+only when exactly one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
 worktree remove --force <path>`, not `rm -rf`, which leaves it registered in the bare repo. When
 none or more than one appeared, remove nothing and report what the listings showed: the others
 belong to investigations still running, which another hub or another agent may have started during
