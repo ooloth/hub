@@ -7,7 +7,7 @@
 use domain::{InvestigationLauncher, InvestigationMcpServers};
 use std::path::{Path, PathBuf};
 
-use super::LaunchConfig;
+use super::{LaunchConfig, LaunchedBy};
 
 /// Told to every agent session hub starts, whether or not this particular prompt
 /// fences anything.
@@ -49,7 +49,7 @@ pub(crate) struct InvestigationCommand {
 /// the reverse, and if an environment key is empty or contains `=`.
 pub(crate) fn compose(
     config: LaunchConfig,
-    session: Option<store::agent_sessions::ClaimedSession>,
+    launched_by: LaunchedBy,
     cwd: &Path,
     mcp_servers: &InvestigationMcpServers,
     launcher: &InvestigationLauncher,
@@ -102,6 +102,15 @@ pub(crate) fn compose(
         );
     }
 
+    // A session hub starts on its own holds its posts and pushes for a keypress (decision 036);
+    // one a key starts keeps my own settings alone.
+    let (session, settings_arg) = match launched_by {
+        LaunchedBy::Keypress(session) => (session, String::new()),
+        LaunchedBy::Unattended(session) => {
+            env.push(("HUB_SETTINGS".to_string(), super::unattended::settings()));
+            (Some(session), " --settings \"$HUB_SETTINGS\"".to_string())
+        }
+    };
     let session_arg = match session {
         Some(claimed) => {
             env.push(("HUB_SESSION_ID".to_string(), claimed.session().to_string()));
@@ -120,7 +129,7 @@ pub(crate) fn compose(
         None => String::new(),
     };
     let shell = format!(
-        "\"$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config{mcp_config_arg}{session_arg} --model {} --allowedTools '{}' --append-system-prompt \"$HUB_SYSTEM_PROMPT\"{task_arg}{cleanup_suffix}",
+        "\"$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config{mcp_config_arg}{session_arg}{settings_arg} --model {} --allowedTools '{}' --append-system-prompt \"$HUB_SYSTEM_PROMPT\"{task_arg}{cleanup_suffix}",
         config.model, config.allowed_tools,
     );
 
@@ -134,6 +143,7 @@ pub(crate) fn compose(
 #[cfg(test)]
 mod tests {
     use super::{compose, InvestigationCommand, UNTRUSTED_INPUT_GUIDANCE};
+    use crate::investigations::LaunchedBy;
     use crate::investigations::{ci, gcp, issue, loki, pr, security, LaunchConfig};
     use crate::state::{PrOwnership, PrReview, PrReviewTarget};
     use domain::{
@@ -187,7 +197,7 @@ mod tests {
     fn compose_bare(config: LaunchConfig) -> InvestigationCommand {
         compose(
             config,
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -204,7 +214,7 @@ mod tests {
     ) -> String {
         render(&compose(
             config,
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -248,7 +258,7 @@ mod tests {
     fn compose_with_launcher(launcher: &InvestigationLauncher) -> InvestigationCommand {
         compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             launcher,
@@ -380,6 +390,75 @@ mod tests {
         }
     }
 
+    /// Runs the composed command through the shell, as tmux and Rex do, with a launcher that
+    /// records the arguments it receives.
+    fn received_by_launcher(launched_by: LaunchedBy, name: &str) -> Vec<String> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = std::env::temp_dir().join(format!("hub-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("argv");
+        let recorder = dir.join("launcher.sh");
+        std::fs::write(
+            &recorder,
+            format!("#!/bin/sh\nprintf '%s\\0' \"$@\" > '{}'\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let launcher = InvestigationLauncher::executable(recorder.to_str().unwrap()).unwrap();
+        let command = compose(
+            plain(InvestigationPrompt::new().instruction("Review")),
+            launched_by,
+            Path::new("/tmp"),
+            &InvestigationMcpServers::default(),
+            &launcher,
+            None,
+            None,
+        );
+        let status = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&command.shell)
+            .envs(command.env.iter().map(|(k, v)| (k, v)))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let argv = std::fs::read_to_string(&log).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        argv.trim_end_matches('\0')
+            .split('\0')
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// A session hub starts on its own receives the ask rules, intact through the shell, so its
+    /// posts and pushes wait for a keypress (decision 036).
+    #[test]
+    fn an_unattended_session_starts_with_the_ask_rules() {
+        let received = received_by_launcher(
+            LaunchedBy::Unattended(claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70")),
+            "unattended-settings",
+        );
+        let at = received
+            .iter()
+            .position(|arg| arg == "--settings")
+            .unwrap_or_else(|| panic!("no --settings in {received:?}"));
+        assert_eq!(
+            received.get(at + 1).map(String::as_str),
+            Some(crate::investigations::unattended::settings().as_str())
+        );
+    }
+
+    /// A session I start with a key keeps my own settings alone.
+    #[test]
+    fn a_session_started_with_a_key_passes_no_settings() {
+        let received = received_by_launcher(LaunchedBy::Keypress(None), "keypress-settings");
+        assert!(
+            !received.iter().any(|arg| arg == "--settings"),
+            "{received:?}"
+        );
+    }
+
     #[test]
     fn a_recorded_session_starts_under_the_id_hub_recorded() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -399,7 +478,7 @@ mod tests {
         let claimed = claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Review")),
-            Some(claimed),
+            LaunchedBy::Keypress(Some(claimed)),
             Path::new("/tmp"),
             &InvestigationMcpServers::default(),
             &launcher,
@@ -492,7 +571,7 @@ mod tests {
     ) {
         let command = compose(
             plain(InvestigationPrompt::new()),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &servers,
             &InvestigationLauncher::Claude,
@@ -523,7 +602,7 @@ mod tests {
     fn a_device_with_mcp_servers_passes_them_through_the_environment() {
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Investigate this")),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &atlassian(),
             &InvestigationLauncher::Claude,
@@ -589,7 +668,7 @@ mod tests {
                     .instruction("Read")
                     .supporting_data_path(),
             ),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -637,7 +716,7 @@ mod tests {
     fn the_cleanup_command_is_appended_to_the_shell_string() {
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -658,7 +737,7 @@ mod tests {
     fn writing_supporting_data_no_prompt_points_at_is_a_bug() {
         let _ = compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -876,7 +955,7 @@ mod tests {
         let config = pr::review_config(&my_pr(), PrReview::ReviewMine);
         insta::assert_snapshot!(render(&compose(
             config,
-            None,
+            LaunchedBy::Keypress(None),
             Path::new(CWD),
             &atlassian(),
             &InvestigationLauncher::Claude,

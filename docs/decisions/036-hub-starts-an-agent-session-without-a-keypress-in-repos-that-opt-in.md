@@ -50,7 +50,13 @@ limits:
   one does not start a second session for the same request. `HUB_AUTO_REVIEW=1` lets a development
   TUI start them for testing; any other value stops hub at startup.
 - The session opens in the background beside the TUI, a detached tmux window or a background Rex
-  tab, so it never changes what I see or where my keys go, and it posts nothing without my answer.
+  tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
+  open a browser login, and it posts nothing without my answer.
+- An automatic session's posts and pushes wait for my keypress. It starts with Claude Code ask rules
+  for the `gh` commands that write, `gh api` calls that send, the review scripts that post and `git
+  push`, so the commands its skill uses to post wait for me while everything it reads runs without
+  asking. A session steered by text it read could still send through a command those rules do not
+  name, and auto mode's classifier is the only check left there.
 - Every request in an opted-in repository shows on its row and in the detail pane whether hub will
   start it, and if not, why: through a team, a draft, its author and their association, automatic
   reviews paused, or no request by name read yet. A request hub will never start says why even when
@@ -85,6 +91,10 @@ A session starts on text other people wrote, before I have looked at it. That wa
 `v`, and the investigation prompt fences foreign text
 ([023](023-investigation-prompts-fence-foreign-text.md)), but now nobody chose the moment. Each
 session spends usage whether or not I read it.
+
+An automatic session runs in a checkout of the pull request's head, so the hooks in its
+`.claude/settings.json` and the instructions in its `CLAUDE.md` run as Claude Code loads them. The
+trust rule above is therefore also trust to run code on this machine.
 
 ## Revisit when
 

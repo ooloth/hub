@@ -128,14 +128,14 @@ pub(crate) async fn launch(
     let launcher = &hub_config.investigation_launcher;
     config::investigation::ensure_launcher_runs(launcher)?;
 
-    let (vacant, session) = match launched_by {
-        LaunchedBy::Keypress(session) => match claim(window, "investigation")? {
+    let vacant = match &launched_by {
+        LaunchedBy::Keypress(_) => match claim(window, "investigation")? {
             WindowClaim::Reused(place) => return Ok(place),
-            WindowClaim::Vacant(vacant) => (vacant, session),
+            WindowClaim::Vacant(vacant) => vacant,
         },
-        LaunchedBy::Unattended(session) => match claim_quietly(window, "investigation")? {
+        LaunchedBy::Unattended(_) => match claim_quietly(window, "investigation")? {
             QuietClaim::Occupied => return Ok(WindowPlace::AlreadyOpen(window.clone())),
-            QuietClaim::Vacant(vacant) => (vacant, Some(session)),
+            QuietClaim::Vacant(vacant) => vacant,
         },
     };
 
@@ -152,7 +152,7 @@ pub(crate) async fn launch(
     let cleanup = ephemeral.as_ref().map(EphemeralWorktree::removal_command);
     let command = compose(
         config,
-        session,
+        launched_by,
         &cwd,
         &hub_config.investigation_mcp_servers,
         launcher,
