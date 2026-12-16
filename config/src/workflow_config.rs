@@ -1,14 +1,20 @@
 //! The workflows a `[[project.workflow]]` or `[[project.environment.workflow]]` entry names, and
 //! the keys each one reads.
+// `deny_unknown_fields` makes serde generate an empty field enum for each variant with no keys,
+// and clippy's `empty_enums` refuses it inside the derive's output, where an attribute on
+// `WorkflowConfig` does not reach. Making them unit variants would silence the lint and also let
+// them accept any key, so the lint is allowed for this file alone, which holds nothing else.
+#![allow(
+    clippy::empty_enums,
+    reason = "serde's derive generates an empty field enum for each key-less variant"
+)]
 
 use serde::Deserialize;
 
 /// A workflow configuration entry, discriminated by the `name` field in TOML.
 ///
 /// A key a workflow does not read is refused, so a misspelled one, such as `teamates_only`,
-/// stops hub at startup rather than leaving the setting at its default. A workflow with no keys
-/// is an empty struct variant rather than a unit variant, because a unit variant would accept any
-/// key.
+/// stops hub at startup rather than leaving the setting at its default.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(tag = "name", deny_unknown_fields)]
 pub enum WorkflowConfig {
