@@ -1,5 +1,14 @@
 #:schema taplo://taplo.toml
 
+# Other checkouts live under .claude/worktrees/: sessions' git worktrees, and
+# sometimes a link to hub-private. taplo reads neither .gitignore nor
+# .git/info/exclude, so without this exclude a run from the main checkout checks
+# and rewrites their files with this repo's rules, and fails on each worktree's
+# hub.example.toml, whose formatting rule below matches only the root copy.
+# taplo resolves the pattern from the folder it runs in. just and prek run it from
+# the checkout root, so inside a worktree it still checks that worktree's files.
+exclude = [".claude/worktrees/**"]
+
 [formatting]
   # https://taplo.tamasfe.dev/configuration/formatter-options.html
   allowed_blank_lines = 1
