@@ -23,7 +23,7 @@ how a label's activity and signal text are written._
 - hub finds an open tab by building its name again
   ([019](019-drop-task-model-filesystem-sessions.md)), so a label must come from the signal alone
   and be the same every time.
-- hub keeps a tmux window name to at most 40 characters with no whitespace, which these labels
+- hub keeps a tmux window name to at most 43 characters with no whitespace, which these labels
   can't meet.
 
 ## Decision
