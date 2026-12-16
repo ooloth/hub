@@ -11,9 +11,14 @@ use super::LaunchConfig;
 /// starts on its own always run `review-code` (decision 036). An empty
 /// `prompt` is what makes `compose` omit the positional argument entirely, so the
 /// session opens ready for a question.
-pub(crate) fn ask_config(number: u64, repo: &str, ownership: PrOwnership) -> LaunchConfig {
+pub(crate) fn ask_config(
+    number: u64,
+    repo: &str,
+    ownership: PrOwnership,
+    author: &str,
+) -> LaunchConfig {
     LaunchConfig {
-        system_prompt: ask_prompt(number, repo, ownership),
+        system_prompt: pr_context(number, repo, ownership, author),
         prompt: InvestigationPrompt::new(),
         supporting_data: None,
         model: "opus".to_string(),
@@ -23,19 +28,26 @@ pub(crate) fn ask_config(number: u64, repo: &str, ownership: PrOwnership) -> Lau
     }
 }
 
-fn ask_prompt(number: u64, repo: &str, ownership: PrOwnership) -> String {
-    let hint = match ownership {
-        PrOwnership::Mine => "This is your PR. You can make local changes.",
-        PrOwnership::Peer => {
-            "This PR was authored by someone else. Post comments; do not make local changes."
-        }
+/// Where a PR session is: which pull request, in which repository, and who opened it.
+///
+/// Nothing about how to do the work or what the agent may change: a review's skill decides that,
+/// and `i` asks nothing of the agent (#424).
+fn pr_context(number: u64, repo: &str, ownership: PrOwnership, author: &str) -> String {
+    let opened_by = match ownership {
+        PrOwnership::Mine => "you",
+        PrOwnership::Peer => author,
     };
-    format!("PR #{number} ({repo}). {hint}")
+    format!("PR #{number} in {repo}, opened by {opened_by}.")
 }
 
 pub(crate) fn review_config(target: &PrReviewTarget, review: PrReview) -> LaunchConfig {
     LaunchConfig {
-        system_prompt: review_prompt(target.number, &target.repo, review),
+        system_prompt: pr_context(
+            target.number,
+            &target.repo,
+            target.ownership,
+            &target.author,
+        ),
         prompt: InvestigationPrompt::new().instruction(format!(
             "{} PR #{} ({})",
             review.slash_command(),
@@ -89,25 +101,11 @@ pub(crate) fn review_record(
     })
 }
 
-fn review_prompt(number: u64, repo: &str, review: PrReview) -> String {
-    let hint = match review {
-        PrReview::ReviewMine => "This is your PR. Identify issues; make no local changes.",
-        PrReview::FixMine => "This is your PR. Review and improve it by making local changes.",
-        PrReview::AnswerReviewers => {
-            "This is your PR. Reviewers have requested changes. Address their feedback with local changes."
-        }
-        PrReview::ReviewPeer => {
-            "This PR was authored by someone else. Identify issues and post comments; make no local changes."
-        }
-    };
-    format!("PR #{number} ({repo}). {hint}")
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
-    use super::{ask_config, ask_prompt, review_config, review_prompt, InvestigationPrompt};
+    use super::{ask_config, review_config, InvestigationPrompt};
     use crate::state::{PrOwnership, PrReview, PrReviewTarget};
 
     fn target(ownership: PrOwnership) -> PrReviewTarget {
@@ -142,31 +140,19 @@ mod tests {
         assert!(config.prompt.render(None).contains("ooloth/hub"));
     }
 
-    #[test]
-    fn reviewing_a_peer_pr_forbids_local_changes() {
-        let prompt = review_prompt(1, "r", PrReview::ReviewPeer);
-        assert!(prompt.contains("someone else"));
-        assert!(prompt.contains("no local changes"));
-    }
-
-    #[test]
-    fn reading_my_own_pr_forbids_local_changes() {
-        let prompt = review_prompt(1, "r", PrReview::ReviewMine);
-        assert!(prompt.contains("your PR"));
-        assert!(prompt.contains("no local changes"));
-    }
-
-    #[test]
-    fn fixing_my_own_pr_invites_local_changes() {
-        let prompt = review_prompt(1, "r", PrReview::FixMine);
-        assert!(prompt.contains("your PR"));
-        assert!(prompt.contains("making local changes"));
-    }
-
-    #[test]
-    fn answering_reviewers_names_their_requested_changes() {
-        let prompt = review_prompt(1, "r", PrReview::AnswerReviewers);
-        assert!(prompt.contains("Reviewers have requested changes"));
+    /// A review's system prompt says where the session is and nothing about how to work, which
+    /// its skill decides (#424).
+    #[rstest]
+    #[case::review_mine(PrReview::ReviewMine, "PR #7 in ooloth/hub, opened by you.")]
+    #[case::fix_mine(PrReview::FixMine, "PR #7 in ooloth/hub, opened by you.")]
+    #[case::answer_reviewers(PrReview::AnswerReviewers, "PR #7 in ooloth/hub, opened by you.")]
+    #[case::review_peer(PrReview::ReviewPeer, "PR #7 in ooloth/hub, opened by alice.")]
+    fn a_reviews_system_prompt_is_only_which_pr_it_is(
+        #[case] review: PrReview,
+        #[case] expected: &str,
+    ) {
+        let config = review_config(&target(review.ownership()), review);
+        assert_eq!(config.system_prompt, expected);
     }
 
     /// `i` chooses no skill, whatever the PR's kind.
@@ -174,7 +160,7 @@ mod tests {
     #[case::mine(PrOwnership::Mine)]
     #[case::a_peers(PrOwnership::Peer)]
     fn ask_config_launches_no_skill(#[case] ownership: PrOwnership) {
-        let config = ask_config(7, "ooloth/hub", ownership);
+        let config = ask_config(7, "ooloth/hub", ownership, "alice");
         assert_eq!(
             config.prompt,
             InvestigationPrompt::new(),
@@ -188,31 +174,16 @@ mod tests {
         );
     }
 
+    /// `i`'s system prompt says where the session is and nothing about what to do (#424).
     #[rstest]
-    #[case::mine(PrOwnership::Mine)]
-    #[case::a_peers(PrOwnership::Peer)]
-    fn ask_prompt_names_the_pr_and_repo(#[case] ownership: PrOwnership) {
-        let prompt = ask_prompt(7, "ooloth/hub", ownership);
-        assert!(prompt.contains("#7"));
-        assert!(prompt.contains("ooloth/hub"));
-    }
-
-    #[test]
-    fn asking_about_a_peer_pr_forbids_local_changes() {
-        let prompt = ask_prompt(7, "ooloth/hub", PrOwnership::Peer);
-        assert!(prompt.contains("someone else"));
-        assert!(prompt.contains("do not make local changes"));
-    }
-
-    #[rstest]
-    #[case::review_mine(PrReview::ReviewMine)]
-    #[case::fix_mine(PrReview::FixMine)]
-    #[case::answer_reviewers(PrReview::AnswerReviewers)]
-    #[case::review_peer(PrReview::ReviewPeer)]
-    fn every_review_prompt_names_the_pr_number_and_repo(#[case] review: PrReview) {
-        let prompt = review_prompt(42, "ooloth/hub", review);
-        assert!(prompt.contains("#42"), "{prompt}");
-        assert!(prompt.contains("ooloth/hub"), "{prompt}");
+    #[case::mine(PrOwnership::Mine, "PR #7 in ooloth/hub, opened by you.")]
+    #[case::a_peers(PrOwnership::Peer, "PR #7 in ooloth/hub, opened by alice.")]
+    fn an_asks_system_prompt_is_only_which_pr_it_is(
+        #[case] ownership: PrOwnership,
+        #[case] expected: &str,
+    ) {
+        let config = ask_config(7, "ooloth/hub", ownership, "alice");
+        assert_eq!(config.system_prompt, expected);
     }
 
     fn session() -> domain::AgentSessionId {

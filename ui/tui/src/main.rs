@@ -727,7 +727,7 @@ async fn handle_launch_pr(
         domain::PrWindowActivity::Investigate,
     );
     let result = investigations::launch(
-        investigations::pr::ask_config(number, &repo, ownership),
+        investigations::pr::ask_config(number, &repo, ownership, author),
         &window,
         investigations::WorktreeSpec::PullRequest {
             project,
