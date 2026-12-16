@@ -441,6 +441,7 @@ builds it.
 | `docs/constraints.md`                    | Measured facts about GitHub and other dependencies that limit which designs work                                  |
 | `docs/decisions/`                        | ADRs (rationale). Unbuilt ones say so under the title — see the note above          |
 | `docs/invariants/`                       | What must always hold, and the check that holds it up. No exceptions, unlike a standard |
+| `docs/standards/`                        | How hub's parts are built: graded rules a change can break only for a stated reason, unlike an invariant |
 | `clients/README.md`                      | reqwest pattern for HTTP clients                                                                                  |
 | `store/README.md`                        | rusqlite pattern, db path, Connection threading notes                                                             |
 | `ui/cli/README.md`                       | clap derive API for CLI commands                                                                                  |
