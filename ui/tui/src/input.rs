@@ -107,10 +107,11 @@ fn unified_list_keys(
         (KeyCode::Down | KeyCode::Char('j'), _) => Some(Action::MoveDown),
         (KeyCode::Char('J'), _) if split_active => Some(Action::ScrollDetailDown),
         (KeyCode::Char('K'), _) if split_active => Some(Action::ScrollDetailUp),
-        // PR-specific actions available when split view is showing a PR.
-        (KeyCode::Char('v'), _) if split_active && item_kind == SelectedItemKind::Pr => {
+        // The review picker needs only the selected PR, so it opens from the list as well.
+        (KeyCode::Char('v'), _) if item_kind == SelectedItemKind::Pr => {
             Some(Action::OpenReviewPicker)
         }
+        // PR-specific actions available when split view is showing a PR.
         (KeyCode::Char('m'), _) if split_active && item_kind == SelectedItemKind::Pr => {
             Some(Action::MergePr)
         }
@@ -162,7 +163,7 @@ fn review_picker_submenu_key(key: KeyEvent, ownership: PrOwnership) -> Action {
         }
     }
     // Esc, and any key with no review for this ownership, dismiss the submenu
-    // without closing the split view.
+    // and leave the detail pane as it was.
     Action::CancelReview
 }
 
@@ -478,8 +479,8 @@ mod tests {
         split_view_app(StatusItem::Pr(crate::test_support::pull_request()))
     }
 
-    fn split_view_app_with_issue() -> App {
-        split_view_app(StatusItem::Issue(domain::Issue {
+    fn issue() -> StatusItem {
+        StatusItem::Issue(domain::Issue {
             number: 42,
             title: "Bug".to_string(),
             repo: domain::RepoSlug::new("owner", "repo"),
@@ -489,7 +490,11 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec![],
             body: None,
-        }))
+        })
+    }
+
+    fn split_view_app_with_issue() -> App {
+        split_view_app(issue())
     }
 
     fn pending_pr_action_app_with_pr() -> App {
@@ -502,6 +507,47 @@ mod tests {
             ..app
         }
     }
+
+    // --- List keys, detail pane closed ---
+
+    /// The list with `item` selected and the detail pane closed.
+    fn list_app(item: StatusItem) -> App {
+        let items = vec![DisplayItem::Single(item)];
+        let expanded = std::collections::HashSet::new();
+        let flat_rows = flatten(&items, &expanded);
+        App {
+            ui: UiState {
+                screen: Screen::UnifiedList {
+                    flat_rows,
+                    items,
+                    selected: 0,
+                    filter: Filter::default(),
+                    expanded_groups: expanded,
+                    detail_mode: DetailMode::Hidden,
+                },
+                ..UiState::default()
+            },
+            ..App::default()
+        }
+    }
+
+    /// The review picker needs only the selected pull request, so `v` opens it from the list too.
+    /// The keys that act on a pull request beyond opening a picker stay with the detail pane.
+    #[rstest]
+    #[case::v_opens_the_review_picker(ch('v'), Some(Action::OpenReviewPicker))]
+    #[case::m_waits_for_the_detail_pane(ch('m'), None)]
+    #[case::d_waits_for_the_detail_pane(ch('d'), None)]
+    fn list_keys_on_a_pr(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
+        let app = list_app(StatusItem::Pr(crate::test_support::pull_request()));
+        assert_eq!(key_to_action(&app, key), expected);
+    }
+
+    #[test]
+    fn v_on_an_issue_in_the_list_does_nothing() {
+        assert_eq!(key_to_action(&list_app(issue()), ch('v')), None);
+    }
+
+    // --- Split view keys ---
 
     #[rstest]
     #[case::d_arms_the_pr_submenu(ch('d'), Some(Action::PrActionSubmenu))]

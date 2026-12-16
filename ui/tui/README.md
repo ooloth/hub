@@ -154,7 +154,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_empty` | bare border with no position, no items, hints only in the status bar |
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
-| `full_screen_unified_list_pr_selected` | PR item selected with the investigate hint, "2/2" on the list border |
+| `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
 | `full_screen_unified_list_committed_query` | focus-colour border + query text in title |
@@ -316,6 +316,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | Esc        | close split detail pane (if open), otherwise clear filter |
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
+| v          | open review picker (PR only; see PR sessions)   |
 | p          | filter to PRs                                   |
 | O          | filter to issues                                |
 | e          | filter to errors                                |
@@ -332,7 +333,6 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | J          | scroll detail down                              |
 | K          | scroll detail up                                |
 | Esc        | close split detail pane                         |
-| v          | open review picker (PR only; see PR sessions)   |
 | m          | merge PR (PR only)                              |
 | d          | open PR submenu (PR only; see below)            |
 | a          | approve for agent (issue only; otherwise clears filter)         |
