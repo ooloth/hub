@@ -53,10 +53,11 @@ limits:
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
   open a browser login.
 - An automatic session's posts and pushes wait for my keypress. It starts with Claude Code ask rules
-  for the `gh` commands that write, `gh api` calls that send, the review scripts that post and `git
-  push`, so the commands its skill uses to post wait for me while everything it reads runs without
-  asking. A session steered by text it read could still send through a command those rules do not
-  name, and auto mode's classifier is the only check left there.
+  for the `gh` commands that write, `gh api` calls that name a write method, the review scripts that
+  post and `git push`, so the commands its skill uses to post wait for me while everything it reads
+  runs without asking. A session steered by text it read could still send through a command those
+  rules do not name, such as a `gh api` call that posts by passing fields without naming a method,
+  and auto mode's classifier is the only check left there.
 - Every request in an opted-in repository shows on its row and in the detail pane whether hub will
   start it, and if not, why: through a team, a draft, its author and their association, automatic
   reviews paused, or no request by name read yet. A request hub will never start says why even when

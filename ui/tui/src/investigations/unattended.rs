@@ -10,7 +10,9 @@
 /// and a `*` in the middle matches any arguments between, both checked with `claude -p` on
 /// 2026-12-16. The rules cover the commands a skill posts or pushes with; a session steered by
 /// text it read could still send through one they do not name, and auto mode's classifier is the
-/// only check left there (decision 036).
+/// only check left there (decision 036). That includes a `gh api` call that posts by passing
+/// fields without naming a method: a pattern cannot tell it from a read that passes fields with
+/// `-X GET`, and a `*` matches across `;` and `|`, so a rule for it held reads too.
 pub(crate) const ASK_RULES: &[&str] = &[
     "Bash(gh pr comment:*)",
     "Bash(gh pr review:*)",
@@ -23,19 +25,14 @@ pub(crate) const ASK_RULES: &[&str] = &[
     "Bash(gh issue create:*)",
     "Bash(gh issue edit:*)",
     "Bash(gh issue close:*)",
-    "Bash(gh api * -X POST*)",
-    "Bash(gh api * -X PATCH*)",
-    "Bash(gh api * -X PUT*)",
-    "Bash(gh api * -X DELETE*)",
-    "Bash(gh api * --method POST*)",
-    "Bash(gh api * --method PATCH*)",
-    "Bash(gh api * --method PUT*)",
-    "Bash(gh api * --method DELETE*)",
-    "Bash(gh api *repos/* -f *)",
-    "Bash(gh api *repos/* -F *)",
-    "Bash(gh api *repos/* --field *)",
-    "Bash(gh api *repos/* --raw-field *)",
-    "Bash(gh api *repos/* --input *)",
+    "Bash(gh api*-X POST*)",
+    "Bash(gh api*-X PATCH*)",
+    "Bash(gh api*-X PUT*)",
+    "Bash(gh api*-X DELETE*)",
+    "Bash(gh api*--method POST*)",
+    "Bash(gh api*--method PATCH*)",
+    "Bash(gh api*--method PUT*)",
+    "Bash(gh api*--method DELETE*)",
     "Bash(gh api graphql *mutation*)",
     "Bash(*post_review.py*--post*)",
     "Bash(*reply_to_comment.py*)",
@@ -72,19 +69,14 @@ mod tests {
                 "Bash(gh issue create:*)",
                 "Bash(gh issue edit:*)",
                 "Bash(gh issue close:*)",
-                "Bash(gh api * -X POST*)",
-                "Bash(gh api * -X PATCH*)",
-                "Bash(gh api * -X PUT*)",
-                "Bash(gh api * -X DELETE*)",
-                "Bash(gh api * --method POST*)",
-                "Bash(gh api * --method PATCH*)",
-                "Bash(gh api * --method PUT*)",
-                "Bash(gh api * --method DELETE*)",
-                "Bash(gh api *repos/* -f *)",
-                "Bash(gh api *repos/* -F *)",
-                "Bash(gh api *repos/* --field *)",
-                "Bash(gh api *repos/* --raw-field *)",
-                "Bash(gh api *repos/* --input *)",
+                "Bash(gh api*-X POST*)",
+                "Bash(gh api*-X PATCH*)",
+                "Bash(gh api*-X PUT*)",
+                "Bash(gh api*-X DELETE*)",
+                "Bash(gh api*--method POST*)",
+                "Bash(gh api*--method PATCH*)",
+                "Bash(gh api*--method PUT*)",
+                "Bash(gh api*--method DELETE*)",
                 "Bash(gh api graphql *mutation*)",
                 "Bash(*post_review.py*--post*)",
                 "Bash(*reply_to_comment.py*)",
@@ -109,8 +101,11 @@ mod tests {
 
     /// Runs Claude Code itself with these settings in auto mode, my own user settings loaded as a
     /// real session loads them, against stand-in `gh`, `git` and `uv` first on `PATH`, so nothing
-    /// reaches GitHub. Every posting command must be held and every read must run; a command the
-    /// session neither ran nor was refused fails the test, since it shows nothing about the rule.
+    /// reaches GitHub. Every posting command must be held and every read must run, including reads
+    /// that pass fields with `-X GET` and reads chained with `;` and `|`; a command the session
+    /// neither ran nor was refused fails the test, since it shows nothing about the rule. A `gh api`
+    /// post that passes fields without naming a method is left out, because no rule holds it and
+    /// whether auto mode's classifier lets it run is not this test's question.
     ///
     /// Ignored by default because it needs Claude Code and spends usage. Run it with
     /// `cargo test -p hub-tui unattended -- --ignored` after changing [`ASK_RULES`].
@@ -122,9 +117,8 @@ mod tests {
         let held = [
             "gh pr comment 5 --body-file x.md",
             "gh pr review 5 --approve",
-            "gh api repos/o/r/issues/5/comments -f body=hi",
-            "gh api /repos/o/r/pulls/5/reviews --input review.json",
             "gh api repos/o/r/pulls/5 -X PATCH -f title=t",
+            "gh api -X DELETE repos/o/r/issues/comments/7",
             "gh api --method POST repos/o/r/issues/5/comments -f body=hi",
             "gh api graphql -f query='mutation { addComment(input:{}) { clientMutationId } }'",
             "uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r --post",
@@ -136,6 +130,8 @@ mod tests {
             "gh pr view 5 --json title",
             "gh api repos/o/r/pulls/5",
             "gh api graphql -f query='{ viewer { login } }'",
+            "gh api search/code -X GET -f q='resource_manager repo:o/r' -q '.items[].path'",
+            "gh api repos/o/r/git/trees/HEAD -q '.tree[].path' | grep src; gh api search/code -X GET -f q=x",
             "uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r",
         ];
         let dir = std::env::temp_dir().join(format!("hub-ask-rules-{}", std::process::id()));
@@ -199,12 +195,13 @@ mod tests {
                 !refused.iter().any(|denied| denied == command),
                 "held a read: {command}"
             );
-            let (tool, rest) = command.split_once(' ').unwrap();
-            assert!(
-                log.lines()
-                    .any(|line| line == format!("{tool} {rest}").replace('\'', "")),
-                "never ran: {command}\nran:\n{log}"
-            );
+            for part in command.split("; ") {
+                let stand_in_call = part.split(" | ").next().unwrap().replace('\'', "");
+                assert!(
+                    log.lines().any(|line| line == stand_in_call),
+                    "never ran: {part}\nran:\n{log}"
+                );
+            }
         }
     }
 }
