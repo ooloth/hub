@@ -340,6 +340,8 @@ pub(crate) enum Action {
     ExpandGroup,
     CollapseGroup,
     Investigate,
+    /// Bring the selected pull request's agent session into view.
+    ShowSession,
     OpenReviewPicker,
     CommitReview(PrReview),
     CancelReview,
@@ -385,6 +387,8 @@ pub(crate) enum Effect {
     },
     /// An agent session to open in a window of its own.
     Launch(Launch),
+    /// Bring this pull request's open agent session into view.
+    ShowSession(PrReviewTarget),
     OpenInOcto {
         repo: String,
         number: u64,

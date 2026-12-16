@@ -409,6 +409,7 @@ async fn handle_effect(
                 .context("failed to upsert status cache")?;
         }
         Effect::Launch(launch) => handle_launch(launch, app, config).await,
+        Effect::ShowSession(target) => handle_show_session(app, config, &target),
     }
     Ok(false)
 }
@@ -656,6 +657,42 @@ async fn handle_launch_pr(
     )
     .await;
     report_launch(app, result);
+}
+
+/// Brings a pull request's open agent session into view: its review, whichever skill runs it,
+/// or failing that its investigation (decision 038).
+///
+/// The reviews come first because they are the sessions hub starts on its own (decision 036). In
+/// tmux every one of these shares the PR's window, so the order matters only in Rex.
+fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReviewTarget) {
+    let Some(authorship) = authorship(
+        app,
+        config,
+        &target.author,
+        &format!("PR #{}", target.number),
+    ) else {
+        return;
+    };
+    let Some(project) = tracked_project(app, config, &signal_repo(&target.repo)) else {
+        return;
+    };
+    let window_project = project.window_project();
+    let windows: Vec<domain::InvestigationWindow> = [
+        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewCode),
+        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewPrCommentsConverge),
+        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewConverge),
+        domain::PrWindowActivity::Investigate,
+    ]
+    .into_iter()
+    .map(|activity| {
+        domain::InvestigationWindow::pr(&window_project, target.number, &authorship, activity)
+    })
+    .collect();
+    let subject = format!("{}#{}", window_project.short_name(), target.number);
+    let result = terminal::show(&windows, &format!("show the session for {subject}"));
+    if let Some(notice) = terminal::show_notice(result, &subject) {
+        app.ui.flash = Some(notice);
+    }
 }
 
 async fn handle_review_pr(

@@ -12,6 +12,7 @@ expression: screen_text(&buf)
 │             │  h / l             collapse / expand group       │             │
 │             │  Enter             details                       │             │
 │             │  i                 investigate                   │             │
+│             │  s                 show the PR's agent session   │             │
 │             │  p / e / O         filter PRs / Errors / Issues  │             │
 │             │  o                 open in browser               │             │
 │             │  /                 search                        │             │
@@ -19,6 +20,5 @@ expression: screen_text(&buf)
 │             │  r                 refresh                       │             │
 │             │  q / Ctrl-C        quit                          │             │
 │             └──────────────────────────────────────────────────┘             │
-│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↩ details · p prs · O issues · e errors · / search · i investigate

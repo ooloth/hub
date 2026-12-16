@@ -67,7 +67,8 @@ impl App {
             | Action::CancelReview
             | Action::MergePr
             | Action::ApproveForAgent
-            | Action::Investigate => self.handle_list_action(action),
+            | Action::Investigate
+            | Action::ShowSession => self.handle_list_action(action),
             _ => unreachable!(),
         }
     }
@@ -213,6 +214,10 @@ impl App {
             Action::OpenUrl => match self.selected_url() {
                 Some(url) => vec![Effect::OpenUrl(url.to_string())],
                 None => vec![],
+            },
+            Action::ShowSession => match self.ui.screen.selected_status_item() {
+                Some(StatusItem::Pr(pr)) => vec![Effect::ShowSession(PrReviewTarget::from_pr(&pr))],
+                _ => vec![],
             },
             Action::OpenReviewPicker => {
                 let Some(StatusItem::Pr(pr)) = self.ui.screen.selected_status_item() else {

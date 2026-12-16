@@ -316,6 +316,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | Esc        | close split detail pane (if open), otherwise clear filter |
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
+| s          | bring the PR's agent session into view: its review, else its investigation (Rex needs Remote Control; flashes "No agent session open" when none is) |
 | p          | filter to PRs                                   |
 | O          | filter to issues                                |
 | e          | filter to errors                                |

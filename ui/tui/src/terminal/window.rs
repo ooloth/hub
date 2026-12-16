@@ -124,6 +124,77 @@ pub(crate) fn claim(window: &InvestigationWindow, purpose: &str) -> Result<Windo
     }
 }
 
+/// What became of a request to see a session's window.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Shown {
+    /// tmux brought the window into view, or the Rex app now shows its tab.
+    InView,
+    /// None of the windows asked for is open.
+    NotOpen,
+}
+
+/// Brings the first of `windows` that is open into view, trying them in order.
+///
+/// In tmux the window is selected. In Rex the app is asked to show the tab, which needs Remote
+/// Control (decision 038), and only the session that holds the TUI's pane is searched
+/// (decision 035).
+///
+/// `purpose` names what the caller was trying to do, so a missing terminal stays actionable.
+pub(crate) fn show(windows: &[InvestigationWindow], purpose: &str) -> Result<Shown> {
+    let terminal = Terminal::detect(
+        std::env::var("TMUX").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
+        purpose,
+    )?;
+
+    match terminal {
+        Terminal::Tmux => {
+            let names: Vec<String> = windows.iter().map(ToString::to_string).collect();
+            match first_open(&tmux::open_windows()?, &names) {
+                Some(id) => {
+                    tmux::select_window(&id)?;
+                    Ok(Shown::InView)
+                }
+                None => Ok(Shown::NotOpen),
+            }
+        }
+        Terminal::Rex(pane) => {
+            let SessionWindows {
+                session,
+                windows: open,
+            } = rex::open_windows(&pane)?;
+            let labels: Vec<String> = windows
+                .iter()
+                .map(|window| window.label().as_str().to_string())
+                .collect();
+            match first_open(&open, &labels) {
+                Some(id) => {
+                    rex::show_window(&session, &id)?;
+                    Ok(Shown::InView)
+                }
+                None => Ok(Shown::NotOpen),
+            }
+        }
+    }
+}
+
+/// The id of the first window named in `names`, taken in that order, that is open.
+fn first_open(open: &[OpenWindow], names: &[String]) -> Option<String> {
+    names.iter().find_map(|name| find_window(open, name))
+}
+
+/// What the status bar says after a request to see `subject`'s session, if anything.
+///
+/// A window brought into view needs no words. A failure shows its whole chain, because Rex's own
+/// message, such as the one asking for Remote Control, sits below the context.
+pub(crate) fn show_notice(result: Result<Shown>, subject: &str) -> Option<String> {
+    match result {
+        Ok(Shown::InView) => None,
+        Ok(Shown::NotOpen) => Some(format!("No agent session open for {subject}")),
+        Err(err) => Some(format!("couldn't show the session for {subject}: {err:#}")),
+    }
+}
+
 /// The claim for `window` in Rex, given the session that holds the TUI's pane and the tabs
 /// open in it.
 ///
@@ -194,7 +265,8 @@ fn find_window(open: &[OpenWindow], name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_in_rex, find_window, launch_notice, OpenWindow, Target, WindowClaim, WindowPlace,
+        claim_in_rex, find_window, first_open, launch_notice, show_notice, OpenWindow, Shown,
+        Target, WindowClaim, WindowPlace,
     };
     use crate::terminal::rex::SessionWindows;
     use anyhow::Context as _;
@@ -449,5 +521,71 @@ mod tests {
     #[test]
     fn a_launch_in_view_says_nothing() {
         assert_eq!(launch_notice(Ok(WindowPlace::InView)), None);
+    }
+
+    // ── show ─────────────────────────────────────────────────────────────────
+
+    fn names(of: &[&str]) -> Vec<String> {
+        of.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    #[test]
+    fn the_first_window_asked_for_that_is_open_is_the_one_shown() {
+        let tabs = open(&["hub#12: investigate", "hub#12 (alice): review-code"]);
+        assert_eq!(
+            first_open(
+                &tabs,
+                &names(&["hub#12 (alice): review-code", "hub#12: investigate"])
+            ),
+            Some("@1".to_string())
+        );
+    }
+
+    #[test]
+    fn a_later_window_is_shown_when_the_earlier_ones_are_closed() {
+        let tabs = open(&["dotfiles#3: lazygit", "hub#12: investigate"]);
+        assert_eq!(
+            first_open(
+                &tabs,
+                &names(&["hub#12 (alice): review-code", "hub#12: investigate"])
+            ),
+            Some("@1".to_string())
+        );
+    }
+
+    #[test]
+    fn nothing_is_shown_when_no_window_asked_for_is_open() {
+        let tabs = open(&["hub#120 (alice): review-code"]);
+        assert_eq!(
+            first_open(&tabs, &names(&["hub#12 (alice): review-code"])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_window_brought_into_view_needs_no_notice() {
+        assert_eq!(show_notice(Ok(Shown::InView), "hub#12"), None);
+    }
+
+    #[test]
+    fn a_pull_request_with_no_session_says_so() {
+        assert_eq!(
+            show_notice(Ok(Shown::NotOpen), "hub#12"),
+            Some("No agent session open for hub#12".to_string())
+        );
+    }
+
+    #[test]
+    fn a_refusal_shows_rex_s_message_beneath_what_failed() {
+        let refusal = anyhow::anyhow!(
+            "exit status: 1: Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
+        );
+        assert_eq!(
+            show_notice(Err(refusal), "hub#12"),
+            Some(
+                "couldn't show the session for hub#12: exit status: 1: Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
+                    .to_string()
+            )
+        );
     }
 }

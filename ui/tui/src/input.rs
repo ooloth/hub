@@ -130,6 +130,7 @@ fn unified_list_keys(
         (KeyCode::Char('d'), KeyModifiers::CONTROL) => Some(Action::MovePageDown),
         (KeyCode::Enter, _) => Some(Action::Enter),
         (KeyCode::Char('i'), _) => Some(Action::Investigate),
+        (KeyCode::Char('s'), _) if item_kind == SelectedItemKind::Pr => Some(Action::ShowSession),
         (KeyCode::Char('p'), _) => Some(Action::FilterCategory(Category::Prs)),
         (KeyCode::Char('e'), _) => Some(Action::FilterCategory(Category::Errors)),
         (KeyCode::Char('o'), _) => Some(Action::OpenUrl),
@@ -455,6 +456,11 @@ mod tests {
 
     /// The split view with `item` selected and the detail pane showing.
     fn split_view_app(item: StatusItem) -> App {
+        list_view_app(item, DetailMode::Visible { detail_scroll: 0 })
+    }
+
+    /// The list with `item` selected and the detail pane as `detail_mode` says.
+    fn list_view_app(item: StatusItem, detail_mode: DetailMode) -> App {
         let items = vec![DisplayItem::Single(item)];
         let expanded = std::collections::HashSet::new();
         let flat_rows = flatten(&items, &expanded);
@@ -466,7 +472,7 @@ mod tests {
                     selected: 0,
                     filter: Filter::default(),
                     expanded_groups: expanded,
-                    detail_mode: DetailMode::Visible { detail_scroll: 0 },
+                    detail_mode,
                 },
                 ..UiState::default()
             },
@@ -492,6 +498,15 @@ mod tests {
         }))
     }
 
+    #[test]
+    fn s_shows_a_pull_requests_session_with_the_detail_pane_closed() {
+        let app = list_view_app(
+            StatusItem::Pr(crate::test_support::pull_request()),
+            DetailMode::Hidden,
+        );
+        assert_eq!(key_to_action(&app, ch('s')), Some(Action::ShowSession));
+    }
+
     fn pending_pr_action_app_with_pr() -> App {
         let app = split_view_app_with_pr();
         App {
@@ -507,6 +522,7 @@ mod tests {
     #[case::d_arms_the_pr_submenu(ch('d'), Some(Action::PrActionSubmenu))]
     #[case::v_opens_the_review_picker(ch('v'), Some(Action::OpenReviewPicker))]
     #[case::m_merges(ch('m'), Some(Action::MergePr))]
+    #[case::s_shows_the_session(ch('s'), Some(Action::ShowSession))]
     // `a` approves only an issue, so on a PR it keeps its list meaning.
     #[case::a_clears_the_filter(ch('a'), Some(Action::ClearFilter))]
     fn split_view_keys_on_a_pr(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
@@ -516,6 +532,8 @@ mod tests {
     #[rstest]
     // The PR submenu needs a PR, so `d` on an issue does nothing.
     #[case::d_does_nothing(ch('d'), None)]
+    // Only a pull request has an agent session to show.
+    #[case::s_does_nothing(ch('s'), None)]
     #[case::a_approves_for_the_agent(ch('a'), Some(Action::ApproveForAgent))]
     fn split_view_keys_on_an_issue(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
         assert_eq!(key_to_action(&split_view_app_with_issue(), key), expected);

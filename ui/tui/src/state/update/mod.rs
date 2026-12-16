@@ -68,6 +68,7 @@ impl App {
             | Action::CommitMerge
             | Action::CancelMerge
             | Action::Investigate
+            | Action::ShowSession
             | Action::OpenReviewPicker
             | Action::CommitReview(_)
             | Action::CancelReview => match &self.ui.screen {
@@ -1834,6 +1835,25 @@ mod tests {
         let _ = armed_picker(&mut app);
         let _ = app.update(Action::MoveDown);
         assert_eq!(app.ui.submenu, SubmenuState::None);
+    }
+
+    // --- ShowSession ---
+
+    #[test]
+    fn show_session_on_a_pull_request_asks_to_show_its_session() {
+        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        let effects = app.update(Action::ShowSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ShowSession(target)] if target.repo == "ooloth/hub" && target.number == 7
+        ));
+    }
+
+    #[test]
+    fn show_session_with_no_selection_is_noop() {
+        let mut app = app_with_items(vec![]);
+        let effects = app.update(Action::ShowSession);
+        assert!(effects.is_empty());
     }
 
     // --- OpenUrl ---
