@@ -395,6 +395,7 @@ mod tests {
             pr_authors_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
+            dependabot_alert_repos: vec![],
             linear_token: None,
             private_workflow_names: vec![],
             loki_envs: vec![],

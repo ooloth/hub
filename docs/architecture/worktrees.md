@@ -9,7 +9,7 @@ refreshes do not. After each fetch, any worktree whose
 remote tracking ref has disappeared (branch deleted on GitHub after merge or
 close) is removed automatically. See `workflows/src/fetch.rs`.
 
-CI, issue, Loki and GCP investigations run in detached worktrees instead, at
+CI, issue, vulnerability, Loki and GCP investigations run in detached worktrees instead, at
 `~/.hub/repos/<repo name>/investigation-<timestamp>/`. That cleanup skips them,
 because they have no branch. The investigation's window removes its worktree
 once the agent exits, and the launch removes it with

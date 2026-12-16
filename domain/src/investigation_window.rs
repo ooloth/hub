@@ -115,6 +115,17 @@ impl InvestigationWindow {
         })
     }
 
+    /// Window for a discussion of how to fix a vulnerable package.
+    ///
+    /// Named by package, so a later launch on the same package finds the window already
+    /// discussing it.
+    #[must_use]
+    pub fn vulnerability(project: &WindowProject, package: &str) -> Self {
+        Self::for_project(project, "vuln", &segment(package), |short| {
+            RexLabel::vulnerability(short, package)
+        })
+    }
+
     /// Window for an investigation of a log alert.
     ///
     /// `message` is the stable error category, not the human-readable query
@@ -275,6 +286,14 @@ mod tests {
         InvestigationWindow::ci(&project(short, repo), workflow)
     }
 
+    fn vulnerability(
+        short: &ProjectShortName,
+        repo: &RepoSlug,
+        package: &str,
+    ) -> InvestigationWindow {
+        InvestigationWindow::vulnerability(&project(short, repo), package)
+    }
+
     fn alert(
         short: &ProjectShortName,
         repo: &RepoSlug,
@@ -424,6 +443,7 @@ mod tests {
     #[case(lazygit(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:git:330")]
     #[case(octo(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:octo:330")]
     #[case(diff(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:diff:330")]
+    #[case(vulnerability(&of("ooloth/hub"), &slug("ooloth/hub"), "cross-spawn"), "hub:vuln:cross-spawn")]
     fn the_owner_is_dropped_and_the_kind_names_the_window(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
@@ -583,6 +603,7 @@ mod tests {
                 issue(&project, &hub_repo(), number),
                 ci(&project, &hub_repo(), &text),
                 alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
+                vulnerability(&project, &hub_repo(), &text),
             ] {
                 let label = window.label().as_str();
                 let rest = label.strip_prefix(project.as_str());
@@ -614,6 +635,7 @@ mod tests {
     #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
     #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
     #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
+    #[case(vulnerability(&short("hub"), &hub_repo(), "cross-spawn"), "hub vuln cross-spawn: discuss")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "hub GCP prod boom: investigate")]
     #[case(

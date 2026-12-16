@@ -195,6 +195,7 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
         pr_authors_to_check: config.pr_authors_to_check(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
+        dependabot_alert_repos: config.github_dependabot_alert_repos(),
         linear_token: config.linear_token.clone(),
         private_workflow_names: config.private_monitor_workflow_names(),
         loki_envs: config.loki_envs(),
@@ -236,6 +237,7 @@ fn request_refresh(
             pr_authors_to_check: config.pr_authors_to_check(),
             issue_repos: config.github_issue_repos(),
             ci_repos: config.github_ci_repos(),
+            dependabot_alert_repos: config.github_dependabot_alert_repos(),
             linear_token: config.linear_token.clone(),
             private_workflow_names: config.private_monitor_workflow_names(),
             loki_envs: config.loki_envs(),
@@ -428,6 +430,11 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
         }
+        Launch::Vulnerability {
+            repo,
+            package,
+            alerts,
+        } => handle_launch_vulnerability(app, config, &repo, &package, &alerts).await,
         Launch::Pr {
             repo,
             number,
@@ -615,6 +622,27 @@ async fn handle_launch_issue(
     let window = domain::InvestigationWindow::issue(&project.window_project(), number, &authorship);
     let result = investigations::launch(
         investigations::issue::config(&repo, number),
+        &window,
+        investigations::WorktreeSpec::EphemeralFresh { project },
+        config,
+    )
+    .await;
+    report_launch(app, result);
+}
+
+async fn handle_launch_vulnerability(
+    app: &mut App,
+    config: &config::Config,
+    repo: &domain::RepoSlug,
+    package: &str,
+    alerts: &[domain::AlertNumber],
+) {
+    let Some(project) = tracked_project(app, config, repo) else {
+        return;
+    };
+    let window = domain::InvestigationWindow::vulnerability(&project.window_project(), package);
+    let result = investigations::launch(
+        investigations::vulnerability::config(repo, alerts),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         config,

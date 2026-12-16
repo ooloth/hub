@@ -1043,6 +1043,32 @@ mod tests {
     }
 
     #[test]
+    fn full_screen_unified_list_vulnerabilities_collapsed_under_their_repo() {
+        // A repo's vulnerable packages fold into one row that names the repo, beside a CI row.
+        use domain::{AlertSeverity, DependencyScope};
+        let repo = domain::RepoSlug::new("owner", "repo");
+        let glob = crate::test_support::vulnerability(
+            &repo,
+            vec![crate::test_support::dependabot_alert(
+                "glob",
+                199,
+                AlertSeverity::Medium,
+                DependencyScope::Development,
+                Some("14.0.6"),
+            )],
+        );
+        let mut app = unified_list_app(vec![
+            DisplayItem::Single(ci_item()),
+            DisplayItem::Group {
+                label: GroupKey::new("dependabot · owner/repo".to_string()),
+                items: vec![crate::test_support::cross_spawn_vulnerability(), glob],
+            },
+        ]);
+        let buf = draw(&mut app, 80, 15);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    #[test]
     fn full_screen_unified_list_category_filter() {
         // U4: Category filter active — focus-colour border + category label in the title.
         let mut app = app_on(make_screen(

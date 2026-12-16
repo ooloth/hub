@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rstest::rstest;
 use workflows::status::StatusItem;
 
@@ -204,6 +206,25 @@ fn snapshot_item_lines() {
         format!("loki:        {}", item_line(&loki()).flat()),
         format!("gcp:         {}", item_line(&gcp()).flat()),
         format!(
+            "vuln:        {}",
+            item_line(&crate::test_support::cross_spawn_vulnerability()).flat()
+        ),
+        format!(
+            "vuln_dev_unfixed: {}",
+            item_line(&dev_only_unfixed_vulnerability()).flat()
+        ),
+        format!(
+            "vuln_group_2: {}",
+            flat_row_line(&FlatRow::GroupHeader {
+                key: GroupKey::new("dependabot · owner/repo".to_string()),
+                count: 2,
+                urgency: item_urgency(&crate::test_support::cross_spawn_vulnerability()),
+                expanded: false,
+                first_item: crate::test_support::cross_spawn_vulnerability(),
+            })
+            .flat()
+        ),
+        format!(
             "group_3:     {}",
             flat_row_line(&FlatRow::GroupHeader {
                 key: GroupKey::new("MemoryError · OOM killed — project-x:prod".to_string()),
@@ -237,8 +258,122 @@ fn snapshot_item_lines_private() {
 #[case::issue(issue(), Category::Issues)]
 #[case::linear(crate::test_support::linear_issue(), Category::Issues)]
 #[case::gcp(gcp(), Category::Errors)]
+#[case::vulnerability(crate::test_support::cross_spawn_vulnerability(), Category::Issues)]
 fn each_signal_is_listed_under_its_category(#[case] item: StatusItem, #[case] category: Category) {
     assert_eq!(item_category(&item), category);
+}
+
+/// `glob` in `owner/repo`: one critical alert in a development-only dependency, with no fix yet.
+fn dev_only_unfixed_vulnerability() -> StatusItem {
+    crate::test_support::vulnerability(
+        &domain::RepoSlug::new("owner", "repo"),
+        vec![crate::test_support::dependabot_alert(
+            "glob",
+            12,
+            domain::AlertSeverity::Critical,
+            domain::DependencyScope::Development,
+            None,
+        )],
+    )
+}
+
+fn vulnerability_in(owner: &str, repo: &str, package: &str) -> StatusItem {
+    crate::test_support::vulnerability(
+        &domain::RepoSlug::new(owner, repo),
+        vec![crate::test_support::dependabot_alert(
+            package,
+            1,
+            domain::AlertSeverity::High,
+            domain::DependencyScope::Runtime,
+            None,
+        )],
+    )
+}
+
+/// A row for `package` in `owner/repo` whose one alert opened `days_ago` days before the
+/// helper's 2026-12-15.
+fn vulnerability_opened(
+    package: &str,
+    severity: domain::AlertSeverity,
+    scope: domain::DependencyScope,
+    days_ago: i64,
+) -> StatusItem {
+    let alert = domain::DependabotAlert {
+        opened_at: chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+            .unwrap()
+            .to_utc()
+            - chrono::Duration::days(days_ago),
+        ..crate::test_support::dependabot_alert(package, 1, severity, scope, None)
+    };
+    crate::test_support::vulnerability(&domain::RepoSlug::new("owner", "repo"), vec![alert])
+}
+
+/// Medium and low alerts share the `Low` tier, so the list's own order, oldest first, does not
+/// put the most severe first. Inside a repo's group it comes first, then oldest first.
+#[test]
+fn a_repos_group_lists_its_most_severe_package_first_and_its_header_says_so() {
+    use domain::{AlertSeverity, DependencyScope};
+    // In the order the refresh sorts them: one tier, oldest first.
+    let grouped = aggregate(vec![
+        vulnerability_opened(
+            "glob",
+            AlertSeverity::Medium,
+            DependencyScope::Development,
+            30,
+        ),
+        vulnerability_opened(
+            "minimatch",
+            AlertSeverity::Low,
+            DependencyScope::Runtime,
+            20,
+        ),
+        vulnerability_opened(
+            "basic-ftp",
+            AlertSeverity::Medium,
+            DependencyScope::Development,
+            25,
+        ),
+        vulnerability_opened("next", AlertSeverity::Medium, DependencyScope::Runtime, 10),
+    ]);
+
+    let rows: Vec<String> = flatten(
+        &grouped,
+        &HashSet::from([GroupKey::new("dependabot · owner/repo".to_string())]),
+    )
+    .iter()
+    .map(|row| flat_row_line(row).flat())
+    .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "repo · medium · 4 packages",
+            "next · medium · 1 alert · no fix yet",
+            "glob · medium dev · 1 alert · no fix yet",
+            "basic-ftp · medium dev · 1 alert · no fix yet",
+            "minimatch · low · 1 alert · no fix yet",
+        ]
+    );
+}
+
+#[test]
+fn a_repos_vulnerable_packages_share_one_group() {
+    let grouped = aggregate(vec![
+        vulnerability_in("owner", "repo", "glob"),
+        vulnerability_in("owner", "repo", "minimatch"),
+        vulnerability_in("owner", "other", "glob"),
+    ]);
+
+    let shapes: Vec<(Option<String>, usize)> = grouped
+        .iter()
+        .map(|item| match item {
+            DisplayItem::Group { label, items } => (Some(label.to_string()), items.len()),
+            DisplayItem::Single(_) => (None, 1),
+        })
+        .collect();
+    assert_eq!(
+        shapes,
+        vec![(Some("dependabot · owner/repo".to_string()), 2), (None, 1)]
+    );
 }
 
 #[test]
@@ -373,6 +508,10 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
 #[case::ci(ci(), "https://github.com/owner/repo/actions/runs/1")]
 #[case::issue(issue(), "https://github.com/owner/repo/issues/7")]
 #[case::gcp(gcp(), "https://console.cloud.google.com/logs/query")]
+#[case::vulnerability_opens_its_most_urgent_alert(
+    crate::test_support::cross_spawn_vulnerability(),
+    "https://github.com/owner/repo/security/dependabot/200"
+)]
 fn each_signal_opens_its_own_url(#[case] item: StatusItem, #[case] url: &str) {
     assert_eq!(item_url(&item), Some(url));
 }

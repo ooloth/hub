@@ -360,6 +360,11 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
             title: b.title.clone(),
             error: b.error.clone(),
         }),
+        StatusItem::Vulnerability(v) => Some(Launch::Vulnerability {
+            repo: v.repo().clone(),
+            package: v.package().name().to_string(),
+            alerts: v.alerts().iter().map(|alert| alert.number).collect(),
+        }),
         StatusItem::Linear(_) => None,
         #[cfg(feature = "private")]
         StatusItem::MediaMissing(_)

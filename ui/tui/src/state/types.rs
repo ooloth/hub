@@ -447,6 +447,11 @@ pub(crate) enum Launch {
         target: PrReviewTarget,
         review: PrReview,
     },
+    Vulnerability {
+        repo: domain::RepoSlug,
+        package: String,
+        alerts: Vec<domain::AlertNumber>,
+    },
     #[cfg(feature = "private")]
     MediaBlocked {
         title: UntrustedText,

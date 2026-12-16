@@ -571,6 +571,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn investigating_a_vulnerable_package_discusses_each_of_its_alerts() {
+        let app = app_with_items(vec![DisplayItem::Single(
+            crate::test_support::cross_spawn_vulnerability(),
+        )]);
+        assert_eq!(
+            selected_launch(&app),
+            Some(Launch::Vulnerability {
+                repo: domain::RepoSlug::new("owner", "repo"),
+                package: "cross-spawn".to_string(),
+                alerts: vec![domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
+            })
+        );
+    }
+
     /// `i` on a PR opens a session on that PR whatever its kind or the state of its review; the
     /// review picker is the only place a skill is chosen.
     #[rstest]

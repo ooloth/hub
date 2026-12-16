@@ -54,6 +54,14 @@ impl RexLabel {
         ))
     }
 
+    /// `<project> vuln <package>: discuss`, for the session that discusses how to fix it.
+    pub(crate) fn vulnerability(project: &ProjectShortName, package: &str) -> Self {
+        Self::new(format!(
+            "{project} vuln {}: discuss",
+            excerpt(package, package)
+        ))
+    }
+
     /// `<project> <source> <env> <excerpt>: investigate`.
     ///
     /// The excerpt carries a hash of the environment and the message whenever either is not shown

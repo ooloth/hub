@@ -154,6 +154,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_empty` | bare border with no position, no items, hints only in the status bar |
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
+| `full_screen_unified_list_vulnerabilities_collapsed_under_their_repo` | a repo's vulnerable packages folded into one row that names the repo |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate hint, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
@@ -202,8 +203,8 @@ Investigation types live in `investigations/`, one file per type. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
-`include_str!` from `prompts/`, except a pull request's, which `pr.rs` writes
-itself. `launch.rs` holds the shared launch function, and
+`include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
+which `pr.rs` and `vulnerability.rs` write themselves. `launch.rs` holds the shared launch function, and
 `command.rs` builds the command it runs. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
@@ -218,7 +219,7 @@ is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Needs latest trunk state; session may exceed 30-min refresh    | CI, Issue      |
+| `EphemeralFresh`| Needs latest trunk state; session may exceed 30-min refresh    | CI, Issue, Vulnerability |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
 | `Ephemeral`     | Read-only, stateless; recent background fetch is fresh enough  | GCP, Loki      |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
@@ -317,7 +318,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | p          | filter to PRs                                   |
-| O          | filter to issues                                |
+| O          | filter to issues and vulnerable packages        |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |

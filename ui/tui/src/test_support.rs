@@ -120,3 +120,62 @@ pub(crate) fn media_health() -> workflows::status::StatusItem {
         url: "https://wiki.example.com/status".to_string(),
     })
 }
+
+/// One alert about `package` in `owner/repo`, numbered `number`, opened 2026-12-01.
+pub(crate) fn dependabot_alert(
+    package: &str,
+    number: u64,
+    severity: domain::AlertSeverity,
+    scope: domain::DependencyScope,
+    fixed_in: Option<&str>,
+) -> domain::DependabotAlert {
+    domain::DependabotAlert {
+        number: domain::AlertNumber::new(number),
+        package: domain::VulnerablePackageName::new("npm", package).unwrap(),
+        severity,
+        scope,
+        fixed_in: fixed_in.map(str::to_string),
+        opened_at: chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .to_utc(),
+    }
+}
+
+/// A vulnerability row for `repo`, holding `alerts`, all about one package, seen 14 days after
+/// they opened.
+pub(crate) fn vulnerability(
+    repo: &domain::RepoSlug,
+    alerts: Vec<domain::DependabotAlert>,
+) -> workflows::status::StatusItem {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+        .unwrap()
+        .to_utc();
+    let rows = domain::vulnerable_packages(repo, alerts, now);
+    assert_eq!(rows.len(), 1, "the alerts are about one package");
+    workflows::status::StatusItem::Vulnerability(rows.into_iter().next().unwrap())
+}
+
+/// `cross-spawn` in `owner/repo`: a high runtime alert fixed in 7.1.1 and a medium one fixed in
+/// 7.1.0.
+pub(crate) fn cross_spawn_vulnerability() -> workflows::status::StatusItem {
+    use domain::{AlertSeverity, DependencyScope};
+    vulnerability(
+        &domain::RepoSlug::new("owner", "repo"),
+        vec![
+            dependabot_alert(
+                "cross-spawn",
+                200,
+                AlertSeverity::High,
+                DependencyScope::Runtime,
+                Some("7.1.1"),
+            ),
+            dependabot_alert(
+                "cross-spawn",
+                196,
+                AlertSeverity::Medium,
+                DependencyScope::Runtime,
+                Some("7.1.0"),
+            ),
+        ],
+    )
+}

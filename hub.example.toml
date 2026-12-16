@@ -44,6 +44,12 @@ name = "github-issues"
 name = "github-ci"
 # lookback = "48h"  # default: 24h
 
+# Open Dependabot security alerts on the repo's security tab, not Dependabot's pull requests.
+# The github_token needs the classic repo or security_events scope, or the fine-grained
+# "Dependabot alerts: read" permission.
+[[project.workflow]]
+name = "github-dependabot-alerts"
+
 # ── Projects with deployments ─────────────────────────────────────────────────
 # Use [[project.environment]] when the project runs somewhere.
 # Each environment carries the platform context its workflows need.

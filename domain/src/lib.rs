@@ -14,6 +14,8 @@ pub mod credential_notification;
 pub mod daemon_health;
 /// One refresh pass of the daemon, as it is logged and recorded.
 pub mod daemon_pass;
+/// One open Dependabot security alert, and the values it is read into.
+pub mod dependabot_alert;
 /// How much of one changed file's diff hub could read.
 pub mod file_patch;
 /// GCP Cloud Logging query configuration and log entry types.
@@ -82,6 +84,8 @@ pub mod turns_seen;
 pub mod untrusted;
 /// Urgency ranking used across all signal types.
 pub mod urgency;
+/// One vulnerable package in one repository, the unit one upgrade fixes.
+pub mod vulnerable_package;
 /// The one card that says how many pull requests are waiting on me, and why.
 pub mod waiting_card;
 /// Which pull requests the card counts as waiting on me.
@@ -97,6 +101,7 @@ pub use serde_helpers::duration_secs;
 
 pub use authorship::*;
 pub use ci::*;
+pub use dependabot_alert::*;
 pub use file_patch::*;
 pub use gcp::*;
 pub use github_login::*;
@@ -117,4 +122,5 @@ pub use rex_pane::*;
 pub use rex_session_id::*;
 pub use untrusted::*;
 pub use urgency::*;
+pub use vulnerable_package::*;
 pub use window_project::*;
