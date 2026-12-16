@@ -1,4 +1,5 @@
-//! Investigation sessions: the `i`-key human-triggered workflow in the TUI.
+//! Agent sessions the TUI opens in a window of their own: investigations and reviews a key starts,
+//! and the review sessions hub starts on its own (decision 036).
 //!
 //! This module handles **investigation sessions** — short-lived, interactive Claude Code
 //! sessions launched from TUI signal items (PRs, issues, CI failures, Loki and GCP alerts, and

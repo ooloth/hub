@@ -1,6 +1,6 @@
-//! Who is asked to review a pull request, who spoke last in its open threads, what each
-//! reviewer concluded, and who left comment reviews, read from the response that reads a pull
-//! request's fields into [`PrActivity`].
+//! Who is asked to review a pull request, the newest request for my review by name, who spoke
+//! last in its open threads, what each reviewer concluded, and who left comment reviews, read from
+//! the response that reads a pull request's fields into [`PrActivity`].
 use chrono::{DateTime, Utc};
 use domain::pr_activity::{
     LatestVerdict, OpenThread, Opinion, Participant, PrActivity, Requested, ReviewBody,

@@ -55,3 +55,7 @@ into a decision record._
 
 - *Sourced* (2026-10-17, `terminal-notifier -help`, 3.1.0): `-execute COMMAND` runs a shell command
   on click, and `-action` adds buttons and waits for a response, printing the chosen title.
+- *Sourced* ([Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)):
+  in a repository that opts in, a request for my review starts its review session on its own
+  while the TUI is open, and 036 rejects starting it from a notification click instead. Option B
+  still applies to every other kind of signal.

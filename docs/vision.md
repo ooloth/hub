@@ -48,7 +48,7 @@ This is the core loop and the reason hub exists. Each turn makes the next
 turn cheaper, because the agents get better at making the choices I'd make.
 
 ```
-1. DEFINE   a signal becomes an agent session (launched with `i`)
+1. DEFINE   a signal becomes an agent session (launched with `i` or `v`, or by hub for a review request)
 2. RUN      an agent works async; I watch live, resume if needed
 3. REVIEW   I judge the work PRODUCT on its native surface (the PR/issue),
             fast — because the agent supplied proof it's correct
@@ -118,9 +118,11 @@ GitHub state. See
 ### Trust-gated scaling
 
 Running ten sessions at once is a _trust outcome_, not a feature to switch on.
-Today concurrency is self-throttled — I start as many `i` sessions as I can
-review. Machine-initiated dispatch (future scheduled routines) and auto-merge
-follow earned trust, never the reverse: enabling them before the flywheel has
+Concurrency is throttled: I start as many `i` sessions as I can review, and
+hub starts review sessions on its own only in repositories I opt in, up to a
+limit I set ([Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)).
+Further machine-initiated dispatch (scheduled routines) and auto-merge follow
+earned trust, never the reverse: enabling them before the flywheel has
 turned enough just ships bad changes faster.
 
 So the build order optimizes the loop first — define → review → mine →
@@ -215,9 +217,9 @@ This is the primary place to interact with hub.
 **Daemon (`hub-daemon`)** — the unattended surface. It polls on an interval
 with no one watching, owns the cache the TUI reads, and notifies when the ball
 lands in my court. It makes no Claude calls; it detects, and
-a keypress starts every investigation, apart from the automatic sessions
+the TUI starts every session: on a keypress, or for the review requests
 [Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
-allows. See
+lets it start on its own. See
 [Decision 020](decisions/020-hub-runs-an-unattended-surface.md) and
 [Decision 021](decisions/021-daemon-owns-signal-refresh.md).
 

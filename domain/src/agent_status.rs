@@ -18,8 +18,8 @@ pub enum AgentStatus {
 }
 
 impl AgentStatus {
-    /// The status a Rex tab's `program_status` state stands for, or `None` for a tab that
-    /// reports no state, such as one whose Claude Code has exited.
+    /// The status a Rex tab's `program_status` state stands for. `None` is a tab that reports no
+    /// state, such as one whose Claude Code has exited, and reads as waiting on me.
     ///
     /// A state hub does not know reads as waiting on me, never as working, so a new state Rex adds
     /// can only make a row ask for my attention.

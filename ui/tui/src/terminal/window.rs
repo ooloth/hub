@@ -1,5 +1,6 @@
-//! Claiming a window by name or label: finding it if it is open, or the right to open it, and what
-//! the status bar says about where it is.
+//! The windows hub opens, found by name or label: claiming one (finding it if it is open, or the
+//! right to open it), bringing one into view, reading what each PR's review session is doing, and
+//! what the status bar says about each.
 
 use super::detect::Terminal;
 use super::rex::SessionWindows;

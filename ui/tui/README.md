@@ -17,13 +17,19 @@ together with `store::snapshot::read`. If the cache is fresh (under 30 min old, 
 render immediately from it. Otherwise render an empty list and kick off a live fetch in the
 background.
 
-The event loop runs on tokio and multiplexes four sources with `tokio::select!`:
+The event loop runs on tokio and multiplexes six sources with `tokio::select!`:
 
 - `crossterm::event::EventStream` — keyboard events
 - `tokio::time::interval` (30 min) — a fetch of its own, when the signals on screen are older than that
 - `tokio::time::interval` (1 min) — a redraw, and a read of the database: newer cached signals
   replace the list, and the daemon's record decides the status bar's warning
 - `mpsc::Receiver<Result<Refresh>>` — results from background fetches
+- `tokio::time::interval` (3 s) — an ask, on a blocking thread and one at a time, of what each PR's
+  review session is doing, which its row shows in place of its turn reason
+- `mpsc::Receiver` — the answer to that ask
+
+After each database read, the TUI starts a `review-code` session for each new request for your
+review by name in a repository whose `github-prs` workflow sets `auto_review` (decision 036).
 
 The status bar says nothing about the daemon while it refreshes on schedule. Otherwise it ends
 with a warning naming what stopped, such as `! no refresh in 47m, notifications paused`, decided
@@ -166,6 +172,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_refreshes_overdue` | the daemon warning crowding the key hints at 80 columns |
 | `full_screen_unified_list_unknown_author` | a misspelled author named as a problem in `hub.toml` at the right of the status bar |
 | `full_screen_unified_list_turn_reasons_{80,200}` | a turn's reason after `PR`, in one column, never truncated |
+| `full_screen_unified_list_agent_statuses` | three PRs' agent statuses in place of their turn reasons |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -248,7 +255,7 @@ the PR is yours, with no task prompt, ready for a question. Routing `i` by PR ki
 was tried and removed in `9f402d6` for being too prescriptive, so treat a request
 to make `i` "smarter" as a change of direction rather than a fix.
 
-`v` opens the review picker, which is the only place a skill gets selected. Which
+`v` opens the review picker, which is the only place a person selects a skill. Which
 reviews it offers depends on who wrote the PR, because a session launched on
 someone else's branch must not edit it:
 
@@ -264,6 +271,17 @@ means adding a `PrReview` variant and a row to that table; the bar and the handl
 cannot drift apart because there is only one table. A review that runs a skill hub does
 not start yet also needs a `domain::ReviewSkill` variant, which names its slash command
 and the activity its Rex tab's label ends in.
+
+**Sessions hub starts, and what a row shows.** In a repository whose `github-prs`
+workflow sets `auto_review = true`, the installed TUI starts a `review-code` session on
+its own for each new request for your review by name, at most
+`[prs] auto_review_max_sessions` at once (decision 036). A development TUI starts none
+unless `HUB_AUTO_REVIEW=1` is set. Every `review-code` session, started by `v` or by
+hub, is recorded in `agent_sessions` before it opens, and Claude Code starts under the
+recorded session id (decision 037). While a PR's `review-code` tab is open, its row
+shows `agent reviewing`, `agent needs you` or `agent review ready` in place of its turn
+reason, from Rex's `program_status`; tmux reports no state, so a PR window there reads
+`agent session open`. `s` brings the PR's session into view (decision 038).
 
 ## Cache and schema version
 

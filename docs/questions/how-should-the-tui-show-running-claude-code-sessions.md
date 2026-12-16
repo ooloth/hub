@@ -79,7 +79,8 @@ tmux session, with hub on a third screen.
   on me is found at a glance, with no second list. Cost: where a row sits depends on session state,
   which the daemon that ranks signals does not know.
 
-Both A and B need an attach action to be useful, and hub has none yet.
+Both A and B need an attach action to be useful. `s` is that action for a PR's session
+([Decision 038](../decisions/038-hub-brings-a-rex-tab-into-view-through-remote-control.md)).
 
 ## Findings
 
