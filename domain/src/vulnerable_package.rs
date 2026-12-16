@@ -12,9 +12,10 @@ use crate::urgency::Urgency;
 /// One vulnerable package in one repository, with every open alert about it: the unit one
 /// upgrade fixes, surfaced as a hub signal.
 ///
-/// Built only by [`vulnerable_packages`], so a row always holds at least one alert and every
-/// alert in it is about its package.
+/// Built by [`vulnerable_packages`], or read back from the cache through the same two checks, so
+/// a row always holds at least one alert and every alert in it is about its package.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "StoredVulnerablePackage")]
 pub struct VulnerablePackage {
     repo: RepoSlug,
     package: VulnerablePackageName,
@@ -23,6 +24,54 @@ pub struct VulnerablePackage {
     #[serde(with = "crate::serde_helpers::duration_secs")]
     age: Duration,
     url: String,
+}
+
+/// A row as the cache holds it, before [`VulnerablePackage`]'s checks have run on it.
+#[derive(Deserialize)]
+struct StoredVulnerablePackage {
+    repo: RepoSlug,
+    package: VulnerablePackageName,
+    alerts: Vec<DependabotAlert>,
+    urgency: Urgency,
+    #[serde(with = "crate::serde_helpers::duration_secs")]
+    age: Duration,
+    url: String,
+}
+
+impl TryFrom<StoredVulnerablePackage> for VulnerablePackage {
+    type Error = String;
+
+    /// Refuses a cached row with no alerts, or with an alert about another package, which only a
+    /// corrupted or hand-edited cache holds, so it never reaches the code that assumes neither.
+    fn try_from(stored: StoredVulnerablePackage) -> Result<Self, Self::Error> {
+        let package = stored.package;
+        if stored.alerts.is_empty() {
+            return Err(format!(
+                "the cached row for {} {} holds no alerts, and a row holds at least one",
+                package.ecosystem(),
+                package.name()
+            ));
+        }
+        if let Some(stray) = stored.alerts.iter().find(|alert| alert.package != package) {
+            return Err(format!(
+                "the cached row for {} {} holds alert {} about {} {}, and every alert in a row is \
+                 about its package",
+                package.ecosystem(),
+                package.name(),
+                stray.number.get(),
+                stray.package.ecosystem(),
+                stray.package.name()
+            ));
+        }
+        Ok(Self {
+            repo: stored.repo,
+            package,
+            alerts: stored.alerts,
+            urgency: stored.urgency,
+            age: stored.age,
+            url: stored.url,
+        })
+    }
 }
 
 impl VulnerablePackage {
@@ -38,7 +87,8 @@ impl VulnerablePackage {
         &self.package
     }
 
-    /// Every open alert about the package, most urgent first.
+    /// Every open alert about the package, most urgent first, and among those equally urgent, the
+    /// most severe as GitHub states it.
     #[must_use]
     pub fn alerts(&self) -> &[DependabotAlert] {
         &self.alerts
@@ -145,7 +195,16 @@ fn package_row(
         alerts.iter().all(|alert| alert.package == package),
         "every alert in a row is about the row's package"
     );
-    alerts.sort_by_key(|alert| (alert.urgency(), alert.ranking_severity(), alert.number));
+    // GitHub's own severity breaks a tie in ranking severity, so a critical development-only
+    // alert leads a high runtime one, which ranks the same, whatever their numbers.
+    alerts.sort_by_key(|alert| {
+        (
+            alert.urgency(),
+            alert.ranking_severity(),
+            alert.severity,
+            alert.number,
+        )
+    });
     let (urgency, url) = match alerts.first() {
         Some(most_urgent) => (most_urgent.urgency(), most_urgent.number.link(repo)),
         None => unreachable!("a vulnerable package holds at least one alert"),
@@ -258,6 +317,20 @@ mod tests {
         }
 
         #[test]
+        fn a_row_leads_with_its_most_severe_alert_among_the_most_urgent(alerts in alerts()) {
+            for row in vulnerable_packages(&repo(), alerts, now()) {
+                let lead = row.most_urgent();
+                let most_severe = row
+                    .alerts()
+                    .iter()
+                    .filter(|a| a.urgency() == lead.urgency())
+                    .map(|a| a.severity)
+                    .min();
+                prop_assert_eq!(Some(lead.severity), most_severe);
+            }
+        }
+
+        #[test]
         fn a_row_ages_as_its_oldest_alert(alerts in alerts()) {
             for row in vulnerable_packages(&repo(), alerts, now()) {
                 let oldest = row.alerts().iter().map(|a| now() - a.opened_at).max();
@@ -299,5 +372,118 @@ mod tests {
             "https://github.com/ooloth/michaeluloth.com/security/dependabot/200"
         );
         assert_eq!(rows[0].fixed_in(), vec!["7.1.1", "7.1.0"]);
+    }
+
+    fn alert_in(
+        name: &str,
+        number: u64,
+        severity: AlertSeverity,
+        scope: DependencyScope,
+    ) -> DependabotAlert {
+        DependabotAlert {
+            number: AlertNumber::new(number),
+            package: VulnerablePackageName::new("npm", name).unwrap(),
+            severity,
+            scope,
+            fixed_in: None,
+            opened_at: now() - Duration::days(3),
+        }
+    }
+
+    /// A critical development-only alert and a high runtime alert rank the same, so GitHub's
+    /// severity decides which leads, whichever is numbered lower.
+    #[rstest::rstest]
+    #[case::the_critical_alert_numbered_higher(10, 20)]
+    #[case::the_critical_alert_numbered_lower(20, 10)]
+    fn a_critical_development_alert_leads_a_high_runtime_one(
+        #[case] high_runtime: u64,
+        #[case] critical_development: u64,
+    ) {
+        let rows = vulnerable_packages(
+            &repo(),
+            vec![
+                alert_in(
+                    "glob",
+                    high_runtime,
+                    AlertSeverity::High,
+                    DependencyScope::Runtime,
+                ),
+                alert_in(
+                    "glob",
+                    critical_development,
+                    AlertSeverity::Critical,
+                    DependencyScope::Development,
+                ),
+            ],
+            now(),
+        );
+
+        assert_eq!(rows[0].most_urgent().number.get(), critical_development);
+        assert_eq!(rows[0].severity(), AlertSeverity::Critical);
+    }
+
+    /// Medium and low alerts share the `Low` tier, where the medium one leads.
+    #[test]
+    fn a_medium_alert_leads_a_low_one_in_the_low_tier() {
+        let rows = vulnerable_packages(
+            &repo(),
+            vec![
+                alert_in("glob", 5, AlertSeverity::Low, DependencyScope::Runtime),
+                alert_in("glob", 9, AlertSeverity::Medium, DependencyScope::Runtime),
+            ],
+            now(),
+        );
+
+        assert_eq!(rows[0].severity(), AlertSeverity::Medium);
+        assert_eq!(
+            rows[0].url(),
+            "https://github.com/ooloth/michaeluloth.com/security/dependabot/9"
+        );
+    }
+
+    fn cached_row() -> serde_json::Value {
+        let rows = vulnerable_packages(
+            &repo(),
+            vec![
+                alert_in("glob", 1, AlertSeverity::High, DependencyScope::Runtime),
+                alert_in("glob", 2, AlertSeverity::Low, DependencyScope::Runtime),
+            ],
+            now(),
+        );
+        serde_json::to_value(&rows[0]).unwrap()
+    }
+
+    #[test]
+    fn a_cached_row_reads_back_as_it_was_written() {
+        let row: VulnerablePackage = serde_json::from_value(cached_row()).unwrap();
+
+        assert_eq!(serde_json::to_value(&row).unwrap(), cached_row());
+    }
+
+    #[test]
+    fn a_cached_row_with_no_alerts_is_refused_naming_the_rule() {
+        let mut stored = cached_row();
+        stored["alerts"] = serde_json::json!([]);
+
+        let error = serde_json::from_value::<VulnerablePackage>(stored).unwrap_err();
+
+        assert!(
+            error.to_string().contains("npm glob holds no alerts"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_cached_row_with_another_packages_alert_is_refused_naming_it() {
+        let mut stored = cached_row();
+        stored["alerts"][1]["package"] =
+            serde_json::to_value(VulnerablePackageName::new("npm", "minimatch").unwrap()).unwrap();
+
+        let error = serde_json::from_value::<VulnerablePackage>(stored).unwrap_err();
+
+        assert!(
+            error.to_string().contains("alert 2 about npm minimatch"),
+            "{error}"
+        );
     }
 }

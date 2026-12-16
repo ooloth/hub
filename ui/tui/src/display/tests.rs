@@ -313,7 +313,7 @@ fn security_opened(
 #[test]
 fn a_repos_group_lists_its_most_severe_package_first_and_its_header_says_so() {
     use domain::{AlertSeverity, DependencyScope};
-    // In the order the refresh sorts them: one tier, oldest first.
+    // Neither by severity nor oldest first, so the group's own ordering decides every place.
     let grouped = aggregate(vec![
         security_opened(
             "glob",
@@ -351,6 +351,38 @@ fn a_repos_group_lists_its_most_severe_package_first_and_its_header_says_so() {
             "glob · medium dev · 1 alert · no fix yet",
             "basic-ftp · medium dev · 1 alert · no fix yet",
             "minimatch · low · 1 alert · no fix yet",
+        ]
+    );
+}
+
+/// A critical development-only package ranks with a high runtime one, so GitHub's severity
+/// decides which leads the group and which severity its header names, whichever is older.
+#[test]
+fn a_critical_development_package_leads_a_high_runtime_one_in_its_group() {
+    use domain::{AlertSeverity, DependencyScope};
+    let grouped = aggregate(vec![
+        security_opened("next", AlertSeverity::High, DependencyScope::Runtime, 30),
+        security_opened(
+            "glob",
+            AlertSeverity::Critical,
+            DependencyScope::Development,
+            10,
+        ),
+    ]);
+
+    let rows: Vec<String> = flatten(
+        &grouped,
+        &HashSet::from([GroupKey::new("dependabot · owner/repo".to_string())]),
+    )
+    .iter()
+    .map(|row| flat_row_line(row).flat())
+    .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "repo · critical dev · 2 packages",
+            "glob · critical dev · 1 alert · no fix yet",
+            "next · high · 1 alert · no fix yet",
         ]
     );
 }

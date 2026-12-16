@@ -78,13 +78,18 @@ fn counted(count: usize, noun: &str) -> String {
     }
 }
 
-/// Orders a repository's group by each row's ranking severity, most severe first, then oldest
-/// first. Medium and low alerts share the `Low` tier, so the list's own order, by tier and then
-/// age, would not put the most severe row first. The most urgent row stays first, so the group
-/// keeps its place in the list.
+/// Orders a repository's group by each row's ranking severity, most severe first, then by the
+/// severity GitHub states, then oldest first. Medium and low alerts share the `Low` tier, so the
+/// list's own order, by tier and then age, would not put the most severe row first, and a critical
+/// development-only row ranks with a high runtime one, so GitHub's severity decides which leads
+/// and names the group's severity in its header.
 pub(super) fn order_by_severity(group: &mut [StatusItem]) {
     group.sort_by_key(|item| match item {
-        StatusItem::Security(package) => Some((package.ranking_severity(), Reverse(package.age()))),
+        StatusItem::Security(package) => Some((
+            package.ranking_severity(),
+            package.severity(),
+            Reverse(package.age()),
+        )),
         _ => None,
     });
 }
