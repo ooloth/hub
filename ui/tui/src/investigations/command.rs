@@ -100,8 +100,8 @@ pub(crate) fn compose(
     }
 
     let session_arg = match config.session_id {
-        Some(session) => {
-            env.push(("HUB_SESSION_ID".to_string(), session.to_string()));
+        Some(claimed) => {
+            env.push(("HUB_SESSION_ID".to_string(), claimed.session().to_string()));
             " --session-id \"$HUB_SESSION_ID\"".to_string()
         }
         None => String::new(),
@@ -341,6 +341,36 @@ mod tests {
         assert_eq!(received.last(), Some(&"Investigate"), "{received:?}");
     }
 
+    /// The claim a real record makes for a started session `session`, since only a claim can
+    /// make one.
+    fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSession {
+        let conn = store::Connection::open_in_memory().unwrap();
+        let _ = store::agent_sessions::ensure_table(&conn).unwrap();
+        let record = domain::AgentSessionRecord {
+            key: domain::SessionKey {
+                signal: domain::pr_id::PrId {
+                    repo: domain::RepoSlug::new("ooloth", "hub"),
+                    number: 7,
+                },
+                step: domain::AgentStep::Review,
+                trigger: domain::SessionTrigger::ReviewRequest(
+                    domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+                ),
+            },
+            origin: domain::SessionOrigin::Started {
+                by: domain::StartedBy::Manual,
+                session: domain::AgentSessionId::parse(session).unwrap(),
+                agent: domain::AgentKind::ClaudeCode,
+                instructions: "skill:review-code".to_string(),
+                window_label: "hub#7: review-code".to_string(),
+            },
+        };
+        match store::agent_sessions::claim(&conn, &record, chrono::Utc::now()).unwrap() {
+            store::agent_sessions::Claim::Claimed(Some(claimed)) => claimed,
+            other => panic!("a fresh table claims a started record, got {other:?}"),
+        }
+    }
+
     #[test]
     fn a_recorded_session_starts_under_the_id_hub_recorded() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -357,11 +387,10 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
         let launcher = InvestigationLauncher::executable(recorder.to_str().unwrap()).unwrap();
-        let session =
-            domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap();
+        let claimed = claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         let command = compose(
             LaunchConfig {
-                session_id: Some(session),
+                session_id: Some(claimed),
                 ..plain(InvestigationPrompt::new().instruction("Review"))
             },
             Path::new("/tmp"),

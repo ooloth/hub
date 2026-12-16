@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use domain::{AgentSessionRecord, RecordedOrigin, SessionKey, SessionOrigin};
+use domain::{AgentSessionId, AgentSessionRecord, RecordedOrigin, SessionKey, SessionOrigin};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// The table's shape. A table of any other shape is left as it is, because it holds the history
@@ -39,11 +39,31 @@ pub enum TableShape {
     Other,
 }
 
+/// Proof that a claim added the row for a started session, holding the session id that row
+/// records.
+///
+/// Only [`claim`] makes one, since its field is private, so a session can be given its id, or an
+/// automatic session be launched at all, only after its row was added by that same start, and only
+/// under the id the row holds (docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClaimedSession {
+    session: AgentSessionId,
+}
+
+impl ClaimedSession {
+    /// The session id the claimed row records, which the session starts under.
+    #[must_use]
+    pub const fn session(self) -> AgentSessionId {
+        self.session
+    }
+}
+
 /// What became of a claim on a record's key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Claim {
-    /// This write added the row, so the caller may start the session.
-    Claimed,
+    /// This write added the row. A started session's claim carries its [`ClaimedSession`]; a
+    /// baseline row, which holds no session, carries none.
+    Claimed(Option<ClaimedSession>),
     /// A row with the same signal, step and trigger was already there.
     AlreadyClaimed,
 }
@@ -123,7 +143,10 @@ pub fn claim(
         )
         .context("failed to record the agent session")?;
     match added {
-        1 => Ok(Claim::Claimed),
+        1 => Ok(Claim::Claimed(match &record.origin {
+            SessionOrigin::Started { session, .. } => Some(ClaimedSession { session: *session }),
+            SessionOrigin::Baseline => None,
+        })),
         0 => Ok(Claim::AlreadyClaimed),
         other => unreachable!("one insert added {other} rows"),
     }
@@ -218,7 +241,10 @@ mod tests {
         let conn = ready();
         let manual = started(StartedBy::Manual, "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         let auto = started(StartedBy::Auto, "0b0a8f53-6a3c-4a61-8f86-1a2a7c8d5e11");
-        assert_eq!(claim(&conn, &manual, at()).unwrap(), Claim::Claimed);
+        assert!(matches!(
+            claim(&conn, &manual, at()).unwrap(),
+            Claim::Claimed(_)
+        ));
         assert_eq!(claim(&conn, &auto, at()).unwrap(), Claim::AlreadyClaimed);
     }
 
@@ -233,8 +259,14 @@ mod tests {
             },
             ..started(StartedBy::Auto, "0b0a8f53-6a3c-4a61-8f86-1a2a7c8d5e11")
         };
-        assert_eq!(claim(&conn, &first, at()).unwrap(), Claim::Claimed);
-        assert_eq!(claim(&conn, &again, at()).unwrap(), Claim::Claimed);
+        assert!(matches!(
+            claim(&conn, &first, at()).unwrap(),
+            Claim::Claimed(_)
+        ));
+        assert!(matches!(
+            claim(&conn, &again, at()).unwrap(),
+            Claim::Claimed(_)
+        ));
     }
 
     #[test]
@@ -244,7 +276,7 @@ mod tests {
             key: key(),
             origin: SessionOrigin::Baseline,
         };
-        assert_eq!(claim(&conn, &baseline, at()).unwrap(), Claim::Claimed);
+        assert_eq!(claim(&conn, &baseline, at()).unwrap(), Claim::Claimed(None));
         let auto = started(StartedBy::Auto, "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         assert_eq!(claim(&conn, &auto, at()).unwrap(), Claim::AlreadyClaimed);
     }
@@ -315,5 +347,24 @@ mod tests {
                 (baseline.key, domain::RecordedOrigin::Baseline),
             ]
         );
+    }
+
+    #[test]
+    fn a_started_sessions_claim_holds_the_session_id_its_row_records() {
+        let conn = ready();
+        let manual = started(StartedBy::Manual, "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
+        let Claim::Claimed(Some(claimed)) = claim(&conn, &manual, at()).unwrap() else {
+            panic!("a started record's first claim returns its session");
+        };
+        assert_eq!(
+            claimed.session(),
+            AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap()
+        );
+        let stored: String = conn
+            .query_row("SELECT session_id FROM agent_sessions", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(stored, claimed.session().to_string());
     }
 }

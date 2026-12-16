@@ -41,7 +41,7 @@ pub(crate) struct LaunchConfig {
     pub(crate) env: Vec<(String, String)>,
     /// The id the session starts under, given to Claude Code as `--session-id`, when hub records
     /// the session (decision 037).
-    pub(crate) session_id: Option<domain::AgentSessionId>,
+    pub(crate) session_id: Option<store::agent_sessions::ClaimedSession>,
 }
 
 /// Describes the git worktree context an **investigation** agent runs in.

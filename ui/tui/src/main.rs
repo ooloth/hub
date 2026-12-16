@@ -801,6 +801,29 @@ async fn handle_review_pr(
     }
 }
 
+/// How a review session may open, given its claim.
+///
+/// An automatic launch holds the claim that added its row, so one cannot be written without the
+/// claim (see docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
+/// A keypress opens its window whatever the claim found, and passes a session id only when it
+/// added the row.
+enum ReviewLaunch {
+    /// Started with a keypress, with the claim when this start added the row.
+    Manual(Option<store::agent_sessions::ClaimedSession>),
+    /// Started by hub, with the claim that added its row.
+    Automatic(store::agent_sessions::ClaimedSession),
+}
+
+impl ReviewLaunch {
+    /// The claim the session starts under, if any.
+    const fn claimed(&self) -> Option<store::agent_sessions::ClaimedSession> {
+        match self {
+            Self::Manual(claimed) => *claimed,
+            Self::Automatic(claimed) => Some(*claimed),
+        }
+    }
+}
+
 /// What became of starting a review session.
 enum ReviewStart {
     /// The launch ran: where its window is, or why it failed, and why the session is not
@@ -854,10 +877,10 @@ async fn start_review(
     let session = domain::AgentSessionId::from_uuid(uuid::Uuid::new_v4());
     let record =
         investigations::pr::review_record(target, review, by, session, window.label().as_str());
-    let (recorded, unrecorded) = match (&record, app.data.agent_sessions_table) {
-        (None, _) => (false, None),
+    let (claimed, unrecorded) = match (&record, app.data.agent_sessions_table) {
+        (None, _) => (None, None),
         (Some(_), store::agent_sessions::TableShape::Other) => (
-            false,
+            None,
             Some(
                 "this session is not recorded: agent_sessions has another shape than this hub writes"
                     .to_string(),
@@ -865,21 +888,22 @@ async fn start_review(
         ),
         (Some(record), store::agent_sessions::TableShape::Ready) => {
             match store::agent_sessions::claim(conn, record, Utc::now()) {
-                Ok(store::agent_sessions::Claim::Claimed) => (true, None),
-                Ok(store::agent_sessions::Claim::AlreadyClaimed) => (false, None),
-                Err(err) => (false, Some(format!("this session is not recorded: {err:#}"))),
+                Ok(store::agent_sessions::Claim::Claimed(claimed)) => (claimed, None),
+                Ok(store::agent_sessions::Claim::AlreadyClaimed) => (None, None),
+                Err(err) => (None, Some(format!("this session is not recorded: {err:#}"))),
             }
         }
     };
-    match (by, recorded, &unrecorded) {
-        (domain::StartedBy::Auto, false, None) => return ReviewStart::AlreadyClaimed,
-        (domain::StartedBy::Auto, false, Some(reason)) => {
+    let launch = match (by, claimed, &unrecorded) {
+        (domain::StartedBy::Manual, claimed, _) => ReviewLaunch::Manual(claimed),
+        (domain::StartedBy::Auto, Some(claimed), _) => ReviewLaunch::Automatic(claimed),
+        (domain::StartedBy::Auto, None, None) => return ReviewStart::AlreadyClaimed,
+        (domain::StartedBy::Auto, None, Some(reason)) => {
             return ReviewStart::NotStarted(format!("didn't start review-code: {reason}"));
         }
-        (domain::StartedBy::Auto, true, _) | (domain::StartedBy::Manual, _, _) => {}
-    }
+    };
     let config_for_launch = investigations::LaunchConfig {
-        session_id: recorded.then_some(session),
+        session_id: launch.claimed(),
         ..investigations::pr::review_config(target, review)
     };
     let result = investigations::launch(
@@ -965,7 +989,7 @@ fn skip_waiting_requests(
         // Only a row this run added counts: a request already started by hand is not skipped,
         // and leaves nothing that marks the first run as done.
         match store::agent_sessions::claim(conn, &baseline, Utc::now()) {
-            Ok(store::agent_sessions::Claim::Claimed) => written += 1,
+            Ok(store::agent_sessions::Claim::Claimed(_)) => written += 1,
             Ok(store::agent_sessions::Claim::AlreadyClaimed) => {}
             Err(err) => {
                 app.ui.flash = Some(format!("couldn't skip {}: {err:#}", request.pr));
