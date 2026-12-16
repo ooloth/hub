@@ -114,7 +114,7 @@ pub struct AutoReviewConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::AutoReviewSwitch;
+    use super::{AutoReviewMaxSessions, AutoReviewRules, AutoReviewSwitch};
     use crate::profile::Profile;
     use rstest::rstest;
 
@@ -132,5 +132,17 @@ mod tests {
         #[case] expected: Result<AutoReviewSwitch, String>,
     ) {
         assert_eq!(AutoReviewSwitch::parse(profile, raw), expected);
+    }
+
+    /// A repository `hub.toml` opts in under one casing gets automatic reviews when GitHub lists
+    /// its pull requests under another.
+    #[test]
+    fn automatic_reviews_cover_a_repository_whatever_case_either_spells_it_in() {
+        let rules = AutoReviewRules::new(
+            std::collections::BTreeSet::from(["Ooloth/Hub".parse().unwrap()]),
+            AutoReviewMaxSessions::parse(3).unwrap(),
+        );
+        assert!(rules.covers(&"ooloth/hub".parse().unwrap()));
+        assert!(!rules.covers(&"ooloth/hubs".parse().unwrap()));
     }
 }

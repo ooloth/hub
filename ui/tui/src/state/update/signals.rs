@@ -10,7 +10,13 @@ use crate::state::{
 
 impl App {
     pub(super) fn rebuild_unified(&mut self, new_filter: Filter) {
-        let items = build_unified(self.data.raw_items.clone(), &new_filter);
+        let items = build_unified(self.data.raw_items.clone(), &new_filter, |pr| {
+            crate::display::review_text(
+                pr,
+                &self.data.agent_statuses,
+                &self.data.auto_review.dispositions,
+            )
+        });
         if let Screen::UnifiedList {
             items: ref mut i,
             flat_rows: ref mut fr,

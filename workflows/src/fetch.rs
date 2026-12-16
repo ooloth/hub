@@ -601,6 +601,37 @@ mod tests {
         assert!(!alive, "git's transport helper {pid} is still running");
     }
 
+    /// The fetch of the pull request's own ref has its own limit: a remote that answers the fetch
+    /// of every branch but never the pull request's ref still ends the launch in time.
+    #[tokio::test]
+    async fn a_pr_ref_fetch_that_outlives_its_timeout_fails_the_launch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let marker = tmp.path().join("answered-once");
+        run_git_in(&bare, &["config", "protocol.ext.allow", "always"]).await;
+        let remote = format!(
+            "ext::sh -c if% [% -e% {marker}% ];% then% exec% sleep% 30;% else% touch% {marker};% exec% git-upload-pack% {origin};% fi",
+            marker = marker.display(),
+            origin = origin.display(),
+        );
+        run_git_in(&bare, &["remote", "set-url", "origin", &remote]).await;
+
+        let started = std::time::Instant::now();
+        let result =
+            ensure_pr_worktree_within(&bare, 7, "main", std::time::Duration::from_secs(2)).await;
+
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(
+            marker.exists(),
+            "the fetch of every branch never ran: {message}"
+        );
+        assert!(
+            message.contains("PR ref") && message.contains("timed out"),
+            "{message}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    }
+
     /// Launches that run at once in one clone take turns, so none fails on git's ref locks after
     /// the remote's refs moved (seen as `cannot lock ref`, 2026-12-16).
     #[tokio::test]

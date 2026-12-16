@@ -142,7 +142,8 @@ async fn main() -> Result<()> {
         };
 
     let initial_filter = Filter::default();
-    let initial_display = build_unified(initial_items.clone(), &initial_filter);
+    // No agent session has been read yet, so no row shows a review state.
+    let initial_display = build_unified(initial_items.clone(), &initial_filter, |_| None);
 
     let mut app = App {
         profile,
@@ -781,17 +782,12 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
         return;
     };
     let window_project = project.window_project();
-    let windows: Vec<domain::InvestigationWindow> = [
-        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewCode),
-        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewPrCommentsConverge),
-        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewConverge),
-        domain::PrWindowActivity::Investigate,
-    ]
-    .into_iter()
-    .map(|activity| {
-        domain::InvestigationWindow::pr(&window_project, target.number, &authorship, activity)
-    })
-    .collect();
+    let windows: Vec<domain::InvestigationWindow> = domain::PrWindowActivity::SESSIONS_TO_SHOW
+        .into_iter()
+        .map(|activity| {
+            domain::InvestigationWindow::pr(&window_project, target.number, &authorship, activity)
+        })
+        .collect();
     let subject = format!("{}#{}", window_project.short_name(), target.number);
     let result = terminal::show(&windows, &format!("show the session for {subject}"));
     if let Some(notice) = terminal::show_notice(result, &subject) {

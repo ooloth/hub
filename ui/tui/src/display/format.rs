@@ -430,17 +430,44 @@ pub(crate) fn with_review_state(
             return parts;
         }
     };
+    shown_with(parts, review_text(pr, statuses, dispositions))
+}
+
+/// What a pull request's row shows in place of its turn reason: its automatic review's
+/// disposition in a repository with them on, else its open agent session's status, else nothing.
+pub(crate) fn review_text(
+    pr: &domain::PullRequest,
+    statuses: &std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
+) -> Option<String> {
     let id = domain::pr_id::PrId::of(pr);
-    let text = match dispositions.get(&id) {
+    match dispositions.get(&id) {
         Some(disposition) => disposition.row_text(),
         None => statuses.get(&id).map(|status| status.label().to_string()),
-    };
+    }
+}
+
+/// `parts` with `text`, when there is one, in place of the turn reason.
+fn shown_with(parts: LineParts, text: Option<String>) -> LineParts {
     match text {
         Some(text) => LineParts {
             subcategory: Some(text),
             ..parts
         },
         None => parts,
+    }
+}
+
+/// The words `item`'s row shows, for search: its line, with a pull request's review state from
+/// `review_text` in place of the turn reason it hides.
+pub(crate) fn shown_line(
+    item: &StatusItem,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> LineParts {
+    let parts = item_line(item);
+    match item {
+        StatusItem::Pr(pr) => shown_with(parts, review_text(pr)),
+        _ => parts,
     }
 }
 

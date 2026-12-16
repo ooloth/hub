@@ -525,6 +525,7 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
             category: None,
             query: Some("ready to merge".to_string()),
         },
+        |_| None,
     );
 
     assert_eq!(result.len(), 1);
@@ -533,6 +534,30 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
         DisplayItem::Single(StatusItem::Pr(pr))
             if pr.activity.count(domain::pr_activity::Opinion::Approved) == 1
     ));
+}
+
+/// Search matches what a row shows: a pull request whose row reads its automatic review's state
+/// is found by that state's words, and no longer by the turn reason the row stopped showing.
+#[rstest]
+#[case::the_words_on_the_row("agent queue", true)]
+#[case::the_turn_reason_it_no_longer_shows("ready to merge", false)]
+fn search_matches_a_pull_requests_review_state(#[case] query: &str, #[case] found: bool) {
+    let item = StatusItem::Pr(domain::PullRequest {
+        merge_readiness: domain::MergeReadiness::Ready,
+        ..reviewed(domain::PrKind::Mine, 1, 0)
+    });
+    let shown = |_: &domain::PullRequest| Some("agent queue #2".to_string());
+
+    let result = build_unified(
+        vec![item],
+        &Filter {
+            category: None,
+            query: Some(query.to_string()),
+        },
+        shown,
+    );
+
+    assert_eq!(result.len(), usize::from(found));
 }
 
 #[rstest]
@@ -585,7 +610,7 @@ fn no_signals_make_no_display_items() {
 
 #[test]
 fn no_signals_make_no_rows() {
-    assert!(build_unified(vec![], &Filter::default()).is_empty());
+    assert!(build_unified(vec![], &Filter::default(), |_| None).is_empty());
 }
 
 // issue() fields: primary="Fix bug", inline=" (#7)", source="owner/repo",
@@ -604,6 +629,7 @@ fn a_query_searches_all_of_a_rows_visible_text(#[case] query: &str) {
             category: None,
             query: Some(query.to_string()),
         },
+        |_| None,
     );
     assert!(!result.is_empty(), "query {query:?} should match issue");
 }
@@ -621,7 +647,7 @@ fn rows_kept(category: Option<Category>, query: Option<&str>) -> Vec<Category> {
         category,
         query: query.map(str::to_string),
     };
-    build_unified(vec![ci(), pr(), issue()], &filter)
+    build_unified(vec![ci(), pr(), issue()], &filter, |_| None)
         .iter()
         .map(|row| match row {
             DisplayItem::Single(item) => item_category(item),
@@ -697,7 +723,7 @@ fn text_wider_than_its_width_is_cut_with_an_ellipsis(
 #[test]
 fn the_most_urgent_signal_is_listed_first() {
     // issue=Low, pr=Medium, ci=High — input in reverse order
-    let result = build_unified(vec![issue(), pr(), ci()], &Filter::default());
+    let result = build_unified(vec![issue(), pr(), ci()], &Filter::default(), |_| None);
     let urgencies: Vec<_> = result
         .iter()
         .map(|item| match item {
@@ -776,6 +802,7 @@ fn searching_by_owner_finds_rows_that_no_longer_show_it(
             category: None,
             query: Some(query.to_string()),
         },
+        |_| None,
     );
 
     assert_eq!(result.len(), expected);
