@@ -574,11 +574,11 @@ mod tests {
     #[test]
     fn investigating_a_vulnerable_package_discusses_each_of_its_alerts() {
         let app = app_with_items(vec![DisplayItem::Single(
-            crate::test_support::cross_spawn_vulnerability(),
+            crate::test_support::cross_spawn_security(),
         )]);
         assert_eq!(
             selected_launch(&app),
-            Some(Launch::Vulnerability {
+            Some(Launch::Security {
                 repo: domain::RepoSlug::new("owner", "repo"),
                 alerts: vec![domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
             })

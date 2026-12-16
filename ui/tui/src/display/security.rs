@@ -9,7 +9,7 @@ use super::types::{LineParts, RowSeparator};
 
 /// `cross-spawn · high · 2 alerts · fixed in 7.1.1, 7.1.0`, with ` dev` after the severity when
 /// the most urgent alert is about a development-only dependency.
-pub(super) fn vulnerability_line(package: &domain::VulnerablePackage) -> LineParts {
+pub(super) fn security_line(package: &domain::VulnerablePackage) -> LineParts {
     let fixed_in = package.fixed_in();
     let fix = if fixed_in.is_empty() {
         "no fix yet".to_string()
@@ -39,7 +39,7 @@ pub(super) fn vulnerability_line(package: &domain::VulnerablePackage) -> LinePar
 /// `repo · high · 3 packages`: the header of a repository's group, named after the repository
 /// rather than copied from its first row, because the group stands for the repository.
 /// `most_urgent` is the group's first row, which [`order_by_severity`] makes its most severe.
-pub(super) fn repo_vulnerabilities_line(
+pub(super) fn repo_security_line(
     most_urgent: &domain::VulnerablePackage,
     packages: usize,
     expanded: bool,
@@ -84,9 +84,7 @@ fn counted(count: usize, noun: &str) -> String {
 /// keeps its place in the list.
 pub(super) fn order_by_severity(group: &mut [StatusItem]) {
     group.sort_by_key(|item| match item {
-        StatusItem::Vulnerability(package) => {
-            Some((package.ranking_severity(), Reverse(package.age())))
-        }
+        StatusItem::Security(package) => Some((package.ranking_severity(), Reverse(package.age()))),
         _ => None,
     });
 }

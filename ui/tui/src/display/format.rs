@@ -23,7 +23,7 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
         StatusItem::Linear(l) => Some(&l.url),
         StatusItem::Loki(l) => Some(l.url.as_str()).filter(|u| !u.is_empty()),
         StatusItem::Gcp(g) => Some(g.url.as_str()).filter(|u| !u.is_empty()),
-        StatusItem::Vulnerability(v) => Some(v.url()),
+        StatusItem::Security(v) => Some(v.url()),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => Some(&b.url),
         #[cfg(feature = "private")]
@@ -322,7 +322,7 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
             subcategory: None,
             age: format_age_short(g.age),
         },
-        StatusItem::Vulnerability(v) => super::vulnerability::vulnerability_line(v),
+        StatusItem::Security(v) => super::security::security_line(v),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => LineParts {
             separator: RowSeparator::Bullet,
@@ -385,7 +385,7 @@ pub(crate) const fn item_urgency(item: &StatusItem) -> domain::Urgency {
         StatusItem::Linear(l) => l.urgency,
         StatusItem::Loki(l) => l.urgency,
         StatusItem::Gcp(g) => g.urgency,
-        StatusItem::Vulnerability(v) => v.urgency(),
+        StatusItem::Security(v) => v.urgency(),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => b.urgency,
         #[cfg(feature = "private")]
@@ -410,9 +410,9 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
         FlatRow::GroupHeader {
             count,
             expanded,
-            first_item: StatusItem::Vulnerability(most_urgent),
+            first_item: StatusItem::Security(most_urgent),
             ..
-        } => super::vulnerability::repo_vulnerabilities_line(most_urgent, *count, *expanded),
+        } => super::security::repo_security_line(most_urgent, *count, *expanded),
         FlatRow::GroupHeader {
             count,
             expanded,
@@ -438,9 +438,7 @@ pub(crate) const fn item_category(item: &StatusItem) -> Category {
     match item {
         StatusItem::Ci(_) | StatusItem::Loki(_) | StatusItem::Gcp(_) => Category::Errors,
         StatusItem::Pr(_) => Category::Prs,
-        StatusItem::Issue(_) | StatusItem::Linear(_) | StatusItem::Vulnerability(_) => {
-            Category::Issues
-        }
+        StatusItem::Issue(_) | StatusItem::Linear(_) | StatusItem::Security(_) => Category::Issues,
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(_)
         | StatusItem::MediaMissing(_)
@@ -468,7 +466,7 @@ pub(crate) fn group_key(item: &StatusItem) -> Option<GroupKey> {
             l.env
         )));
     }
-    if let StatusItem::Vulnerability(v) = item {
+    if let StatusItem::Security(v) = item {
         return Some(GroupKey::new(format!("dependabot · {}", v.repo())));
     }
     #[cfg(feature = "private")]

@@ -204,7 +204,7 @@ a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
 `include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
-which `pr.rs` and `vulnerability.rs` write themselves. `launch.rs` holds the shared launch function, and
+which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function, and
 `command.rs` builds the command it runs. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 

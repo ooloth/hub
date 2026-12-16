@@ -1,7 +1,7 @@
 mod format;
 mod pipeline;
+mod security;
 mod types;
-mod vulnerability;
 
 #[cfg(test)]
 mod tests;

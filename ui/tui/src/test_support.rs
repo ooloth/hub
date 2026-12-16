@@ -141,9 +141,9 @@ pub(crate) fn dependabot_alert(
     }
 }
 
-/// A vulnerability row for `repo`, holding `alerts`, all about one package, seen 14 days after
+/// A security row for `repo`, holding `alerts`, all about one package, seen 14 days after
 /// they opened.
-pub(crate) fn vulnerability(
+pub(crate) fn security(
     repo: &domain::RepoSlug,
     alerts: Vec<domain::DependabotAlert>,
 ) -> workflows::status::StatusItem {
@@ -152,14 +152,14 @@ pub(crate) fn vulnerability(
         .to_utc();
     let rows = domain::vulnerable_packages(repo, alerts, now);
     assert_eq!(rows.len(), 1, "the alerts are about one package");
-    workflows::status::StatusItem::Vulnerability(rows.into_iter().next().unwrap())
+    workflows::status::StatusItem::Security(rows.into_iter().next().unwrap())
 }
 
 /// `cross-spawn` in `owner/repo`: a high runtime alert fixed in 7.1.1 and a medium one fixed in
 /// 7.1.0.
-pub(crate) fn cross_spawn_vulnerability() -> workflows::status::StatusItem {
+pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
     use domain::{AlertSeverity, DependencyScope};
-    vulnerability(
+    security(
         &domain::RepoSlug::new("owner", "repo"),
         vec![
             dependabot_alert(

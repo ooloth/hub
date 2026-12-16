@@ -16,7 +16,7 @@ const MAX_ENV: usize = 20;
 /// Length of the hash that keeps apart two texts whose excerpts would otherwise read the same.
 const HASH_LEN: usize = 6;
 
-/// Most alert numbers a vulnerability tab lists before it counts the rest.
+/// Most alert numbers a security tab lists before it counts the rest.
 const ALERTS_SHOWN: usize = 3;
 
 /// Stands in for text that cleans to nothing.
@@ -63,10 +63,10 @@ impl RexLabel {
     ///
     /// # Panics
     /// If `alerts` is empty. A vulnerable package always has at least one alert.
-    pub(crate) fn vulnerability(project: &ProjectShortName, alerts: &[AlertNumber]) -> Self {
+    pub(crate) fn security(project: &ProjectShortName, alerts: &[AlertNumber]) -> Self {
         assert!(
             !alerts.is_empty(),
-            "a vulnerability tab names at least one alert"
+            "a security tab names at least one alert"
         );
         let shown: Vec<String> = alerts
             .iter()

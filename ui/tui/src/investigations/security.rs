@@ -13,7 +13,7 @@ use super::LaunchConfig;
 pub(crate) fn config(repo: &RepoSlug, alerts: &[AlertNumber]) -> LaunchConfig {
     assert!(
         !alerts.is_empty(),
-        "a vulnerability launch names at least one alert"
+        "a security launch names at least one alert"
     );
     let links: Vec<String> = alerts.iter().map(|alert| alert.link(repo)).collect();
     LaunchConfig {

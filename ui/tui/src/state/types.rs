@@ -447,7 +447,7 @@ pub(crate) enum Launch {
         target: PrReviewTarget,
         review: PrReview,
     },
-    Vulnerability {
+    Security {
         repo: domain::RepoSlug,
         alerts: Vec<domain::AlertNumber>,
     },

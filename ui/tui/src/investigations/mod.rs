@@ -16,7 +16,7 @@ pub(crate) mod issue;
 pub(crate) mod launch;
 pub(crate) mod loki;
 pub(crate) mod pr;
-pub(crate) mod vulnerability;
+pub(crate) mod security;
 // Device-specific: the real module is a hub-private symlink present only where the
 // `media` feature is on. Every other `private` build compiles the stub, which keeps
 // the same signature. See docs/invariants/hub-builds-with-and-without-each-private-module.md

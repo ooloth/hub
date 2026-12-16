@@ -1043,11 +1043,11 @@ mod tests {
     }
 
     #[test]
-    fn full_screen_unified_list_vulnerabilities_collapsed_under_their_repo() {
+    fn full_screen_unified_list_security_alerts_collapsed_under_their_repo() {
         // A repo's vulnerable packages fold into one row that names the repo, beside a CI row.
         use domain::{AlertSeverity, DependencyScope};
         let repo = domain::RepoSlug::new("owner", "repo");
-        let glob = crate::test_support::vulnerability(
+        let glob = crate::test_support::security(
             &repo,
             vec![crate::test_support::dependabot_alert(
                 "glob",
@@ -1061,7 +1061,7 @@ mod tests {
             DisplayItem::Single(ci_item()),
             DisplayItem::Group {
                 label: GroupKey::new("dependabot · owner/repo".to_string()),
-                items: vec![crate::test_support::cross_spawn_vulnerability(), glob],
+                items: vec![crate::test_support::cross_spawn_security(), glob],
             },
         ]);
         let buf = draw(&mut app, 80, 15);

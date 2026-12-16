@@ -430,8 +430,8 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
         }
-        Launch::Vulnerability { repo, alerts } => {
-            handle_launch_vulnerability(app, config, &repo, &alerts).await;
+        Launch::Security { repo, alerts } => {
+            handle_launch_security(app, config, &repo, &alerts).await;
         }
         Launch::Pr {
             repo,
@@ -628,7 +628,7 @@ async fn handle_launch_issue(
     report_launch(app, result);
 }
 
-async fn handle_launch_vulnerability(
+async fn handle_launch_security(
     app: &mut App,
     config: &config::Config,
     repo: &domain::RepoSlug,
@@ -637,9 +637,9 @@ async fn handle_launch_vulnerability(
     let Some(project) = tracked_project(app, config, repo) else {
         return;
     };
-    let window = domain::InvestigationWindow::vulnerability(&project.window_project(), alerts);
+    let window = domain::InvestigationWindow::security(&project.window_project(), alerts);
     let result = investigations::launch(
-        investigations::vulnerability::config(repo, alerts),
+        investigations::security::config(repo, alerts),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         config,

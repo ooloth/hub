@@ -77,8 +77,8 @@ pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
 
     for display_item in &mut result {
         if let DisplayItem::Group { items, .. } = display_item {
-            if matches!(items.first(), Some(StatusItem::Vulnerability(_))) {
-                super::vulnerability::order_by_severity(items);
+            if matches!(items.first(), Some(StatusItem::Security(_))) {
+                super::security::order_by_severity(items);
             }
         }
     }

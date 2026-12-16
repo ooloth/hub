@@ -128,20 +128,20 @@ impl InvestigationWindow {
     /// # Panics
     /// If `alerts` is empty. A vulnerable package always has at least one alert.
     #[must_use]
-    pub fn vulnerability(project: &WindowProject, alerts: &[AlertNumber]) -> Self {
+    pub fn security(project: &WindowProject, alerts: &[AlertNumber]) -> Self {
         assert!(
             !alerts.is_empty(),
-            "a vulnerability window names at least one alert"
+            "a security window names at least one alert"
         );
         let most_severe = match alerts.first() {
             Some(alert) => *alert,
-            None => unreachable!("a vulnerability window names at least one alert"),
+            None => unreachable!("a security window names at least one alert"),
         };
         Self::for_project(
             project,
             "security",
             &most_severe.get().to_string(),
-            |short| RexLabel::vulnerability(short, alerts),
+            |short| RexLabel::security(short, alerts),
         )
     }
 
@@ -306,13 +306,9 @@ mod tests {
         InvestigationWindow::ci(&project(short, repo), workflow)
     }
 
-    fn vulnerability(
-        short: &ProjectShortName,
-        repo: &RepoSlug,
-        alerts: &[u64],
-    ) -> InvestigationWindow {
+    fn security(short: &ProjectShortName, repo: &RepoSlug, alerts: &[u64]) -> InvestigationWindow {
         let alerts: Vec<AlertNumber> = alerts.iter().copied().map(AlertNumber::new).collect();
-        InvestigationWindow::vulnerability(&project(short, repo), &alerts)
+        InvestigationWindow::security(&project(short, repo), &alerts)
     }
 
     fn alert(
@@ -464,7 +460,7 @@ mod tests {
     #[case(lazygit(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:git:330")]
     #[case(octo(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:octo:330")]
     #[case(diff(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:diff:330")]
-    #[case(vulnerability(&of("ooloth/hub"), &slug("ooloth/hub"), &[384, 397]), "hub:security:384")]
+    #[case(security(&of("ooloth/hub"), &slug("ooloth/hub"), &[384, 397]), "hub:security:384")]
     fn the_owner_is_dropped_and_the_kind_names_the_window(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
@@ -624,7 +620,7 @@ mod tests {
                 issue(&project, &hub_repo(), number),
                 ci(&project, &hub_repo(), &text),
                 alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
-                vulnerability(&project, &hub_repo(), &[number]),
+                security(&project, &hub_repo(), &[number]),
             ] {
                 let label = window.label().as_str();
                 let rest = label.strip_prefix(project.as_str());
@@ -643,9 +639,9 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "a vulnerability window names at least one alert")]
-    fn a_vulnerability_window_without_alerts_is_a_programmer_error() {
-        let _ = vulnerability(&short("hub"), &hub_repo(), &[]);
+    #[should_panic(expected = "a security window names at least one alert")]
+    fn a_security_window_without_alerts_is_a_programmer_error() {
+        let _ = security(&short("hub"), &hub_repo(), &[]);
     }
 
     #[test]
@@ -662,10 +658,10 @@ mod tests {
     #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
     #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
     #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
-    #[case(vulnerability(&short("hub"), &hub_repo(), &[384]), "hub security#384: discuss")]
-    #[case(vulnerability(&short("hub"), &hub_repo(), &[384, 397, 401]), "hub security#384,397,401: discuss")]
+    #[case(security(&short("hub"), &hub_repo(), &[384]), "hub security#384: discuss")]
+    #[case(security(&short("hub"), &hub_repo(), &[384, 397, 401]), "hub security#384,397,401: discuss")]
     #[case(
-        vulnerability(&short("atlas"), &hub_repo(), &[384, 397, 401, 402, 410, 411, 412]),
+        security(&short("atlas"), &hub_repo(), &[384, 397, 401, 402, 410, 411, 412]),
         "atlas security#384,397,401 +4: discuss"
     )]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]

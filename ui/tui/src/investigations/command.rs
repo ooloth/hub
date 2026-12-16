@@ -123,7 +123,7 @@ pub(crate) fn compose(
 #[cfg(test)]
 mod tests {
     use super::{compose, InvestigationCommand, UNTRUSTED_INPUT_GUIDANCE};
-    use crate::investigations::{ci, gcp, issue, loki, pr, vulnerability, LaunchConfig};
+    use crate::investigations::{ci, gcp, issue, loki, pr, security, LaunchConfig};
     use crate::state::{PrOwnership, PrReview, PrReviewTarget};
     use domain::{
         InvestigationLauncher, InvestigationMcpServers, InvestigationPrompt, McpServer,
@@ -670,8 +670,8 @@ mod tests {
     }
 
     #[test]
-    fn vulnerability_investigation_command() {
-        let config = vulnerability::config(
+    fn security_investigation_command() {
+        let config = security::config(
             &domain::RepoSlug::new("ooloth", "michaeluloth.com"),
             &[domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
         );

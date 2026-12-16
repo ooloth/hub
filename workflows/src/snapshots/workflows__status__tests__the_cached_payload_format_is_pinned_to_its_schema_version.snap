@@ -183,7 +183,7 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
         }
       },
       {
-        "Vulnerability": {
+        "Security": {
           "age": 1209600,
           "alerts": [
             {
@@ -220,5 +220,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 26
+  "schema_version": 27
 }

@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 26;
+pub const SCHEMA_VERSION: i32 = 27;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ pub enum StatusItem {
     /// A GCP log alert entry.
     Gcp(domain::GcpEntry),
     /// A vulnerable package, with every open Dependabot alert about it in one repository.
-    Vulnerability(domain::VulnerablePackage),
+    Security(domain::VulnerablePackage),
     /// A blocked media download (private).
     #[cfg(feature = "private")]
     MediaBlocked(crate::private::status::BlockedItem),
@@ -82,7 +82,7 @@ impl StatusItem {
             Self::Linear(l) => l.urgency,
             Self::Loki(l) => l.urgency,
             Self::Gcp(g) => g.urgency,
-            Self::Vulnerability(v) => v.urgency(),
+            Self::Security(v) => v.urgency(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.urgency,
             #[cfg(feature = "private")]
@@ -102,7 +102,7 @@ impl StatusItem {
             Self::Linear(l) => l.age,
             Self::Loki(l) => l.age,
             Self::Gcp(g) => g.age,
-            Self::Vulnerability(v) => v.age(),
+            Self::Security(v) => v.age(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.age,
             #[cfg(feature = "private")]
@@ -372,7 +372,7 @@ fn dependabot_sources(
         Source::new(format!("github dependabot alerts ({repo})"), async move {
             let alerts = clients::github::dependabot_alerts(token.expose_secret(), &repo).await?;
             let packages = domain::vulnerable_packages(&repo, alerts, chrono::Utc::now());
-            Ok(answer(packages.into_iter().map(StatusItem::Vulnerability)))
+            Ok(answer(packages.into_iter().map(StatusItem::Security)))
         })
     })
 }
@@ -771,7 +771,7 @@ mod tests {
             ],
             opened_at + chrono::Duration::days(14),
         );
-        StatusItem::Vulnerability(rows.into_iter().next().unwrap())
+        StatusItem::Security(rows.into_iter().next().unwrap())
     }
 
     /// One signal of each public kind, with every optional field set and every list holding
@@ -847,7 +847,7 @@ mod tests {
                 | StatusItem::Linear(_)
                 | StatusItem::Loki(_)
                 | StatusItem::Gcp(_)
-                | StatusItem::Vulnerability(_) => {}
+                | StatusItem::Security(_) => {}
                 #[cfg(feature = "private")]
                 _ => {}
             }
