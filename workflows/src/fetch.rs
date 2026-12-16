@@ -204,8 +204,10 @@ pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> 
 
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
 ///
-/// Returns the worktree path under `bare`. The caller is responsible for
-/// removing it when done, with [`remove_investigation_worktree`].
+/// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
+/// its agent exits, unless it holds work that is not pushed
+/// (`docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md`), or
+/// [`remove_investigation_worktree`] when that window never opened.
 ///
 /// Every investigation that runs in a repository uses this at launch, because the agent
 /// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
@@ -289,8 +291,8 @@ pub async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
 
 /// Creates a fresh detached-HEAD investigation worktree under `bare` at a timestamped path.
 ///
-/// Returns the worktree path. The caller is responsible for removing it
-/// when done, with [`remove_investigation_worktree`].
+/// Returns the worktree path, which the caller of
+/// [`fetch_and_create_investigation_worktree`] removes as that function says.
 ///
 /// # Errors
 /// Returns an error if a git operation fails.
@@ -323,10 +325,11 @@ async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     Ok(worktree)
 }
 
-/// Removes an investigation worktree from `bare`, as its window's cleanup would have.
+/// Removes an investigation worktree from `bare`, whatever it holds.
 ///
-/// For a launch that created the worktree and then could not open the window that was to
-/// remove it.
+/// Only for a launch that created the worktree and then could not open the window that was to
+/// remove it, since nothing could have been written there. A window that opened removes its
+/// worktree only when it holds no unpushed work.
 ///
 /// # Errors
 /// Returns an error if git cannot remove it, with git's stderr.

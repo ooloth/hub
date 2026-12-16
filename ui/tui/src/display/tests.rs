@@ -206,15 +206,15 @@ fn snapshot_item_lines() {
         format!("loki:        {}", item_line(&loki()).flat()),
         format!("gcp:         {}", item_line(&gcp()).flat()),
         format!(
-            "vuln:        {}",
+            "security:    {}",
             item_line(&crate::test_support::cross_spawn_security()).flat()
         ),
         format!(
-            "vuln_dev_unfixed: {}",
+            "security_dev_unfixed: {}",
             item_line(&dev_only_unfixed_security()).flat()
         ),
         format!(
-            "vuln_group_2: {}",
+            "security_group_2: {}",
             flat_row_line(&FlatRow::GroupHeader {
                 key: GroupKey::new("dependabot · owner/repo".to_string()),
                 count: 2,

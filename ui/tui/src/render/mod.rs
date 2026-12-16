@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn status_bar_right_partial_then_idle() {
-        // Frame 1: long right text ("! source-a unreachable (updated unknown)")
+        // Frame 1: long right text ("! source-a failed (updated unknown)")
         // Frame 2: empty right text (Idle + no timestamp → "")
         // Catches stale characters if the longer text isn't fully overwritten.
         let buf = draw_two(&mut partial_app(), &mut idle_app(), 80, 5);
@@ -700,17 +700,17 @@ mod tests {
     #[case::partial_no_timestamp(
         RefreshState::Partial(vec!["media".to_string()]),
         None,
-        "! media unreachable (updated unknown)"
+        "! media failed (updated unknown)"
     )]
     #[case::partial_updated_within_a_minute(
         RefreshState::Partial(vec!["media".to_string()]),
         Some(chrono::Duration::seconds(10)),
-        "! media unreachable (updated just now)"
+        "! media failed (updated just now)"
     )]
     #[case::partial_multiple_sources(
         RefreshState::Partial(vec!["media".to_string(), "linear issues".to_string()]),
         Some(chrono::Duration::minutes(2)),
-        "! media, linear issues unreachable (updated 2m ago)"
+        "! media, linear issues failed (updated 2m ago)"
     )]
     fn right_status_describes_the_refresh_and_when_it_last_updated(
         #[case] state: RefreshState,

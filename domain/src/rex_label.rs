@@ -6,8 +6,8 @@ use crate::{Authorship, ProjectShortName, VulnerablePackageName};
 /// Longest label hub gives a tab.
 const MAX_LABEL: usize = 120;
 
-/// Longest piece of a signal's own text, such as an alert's excerpt, a CI workflow's name or a
-/// media item's title, that a label carries.
+/// Longest piece of a signal's own text, such as an alert's excerpt, a CI workflow's name, a
+/// package's ecosystem and name, or a media item's title, that a label carries.
 const MAX_TEXT: usize = 40;
 
 /// Longest environment name a label carries.

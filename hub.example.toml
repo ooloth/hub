@@ -46,7 +46,9 @@ name = "github-ci"
 
 # Open Dependabot security alerts on the repo's security tab, not Dependabot's pull requests.
 # The github_token needs the classic repo or security_events scope, or the fine-grained
-# "Dependabot alerts: read" permission.
+# "Dependabot alerts: read" permission (docs/constraints.md says where each is documented).
+# Install the hub that knows this workflow before listing it: an older hub refuses a `hub.toml`
+# that lists it, so remove the entry before rolling back.
 [[project.workflow]]
 name = "github-dependabot-alerts"
 

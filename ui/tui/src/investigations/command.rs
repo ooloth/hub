@@ -137,8 +137,8 @@ mod tests {
 
     const DATA_PATH: &str = "/tmp/hub-supporting-data-000.json";
 
-    const CLEANUP: &str =
-        "cd ~ && git -C '/tmp/bare' worktree remove --force '/tmp/wt' 2>/dev/null || true";
+    /// Stands in for the cleanup a launch appends, whose own form `launch.rs` tests.
+    const CLEANUP: &str = "echo hub-test-cleanup";
 
     fn no_mcp_servers() -> InvestigationMcpServers {
         InvestigationMcpServers::default()

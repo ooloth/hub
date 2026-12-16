@@ -84,7 +84,7 @@ pub mod turns_seen;
 pub mod untrusted;
 /// Urgency ranking used across all signal types.
 pub mod urgency;
-/// One vulnerable package in one repository, the unit one upgrade fixes.
+/// One vulnerable package in one repository, with every open alert about it.
 pub mod vulnerable_package;
 /// The one card that says how many pull requests are waiting on me, and why.
 pub mod waiting_card;

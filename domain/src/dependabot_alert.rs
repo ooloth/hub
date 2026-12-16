@@ -187,8 +187,7 @@ impl DependabotAlert {
     }
 
     /// Where the alert ranks against every other signal. The highest an alert ranks is `High`, the
-    /// tier production errors share, so no alert ranks in a tier above one. Inside that tier the
-    /// list orders by age, so an old alert sits above a new production error.
+    /// tier production errors share, so no alert ranks in a tier above one.
     #[must_use]
     pub const fn urgency(&self) -> Urgency {
         match self.ranking_severity() {

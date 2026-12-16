@@ -183,7 +183,8 @@ async fn discard(
     }
 }
 
-/// A worktree made for one investigation, removed when its window's command ends.
+/// A worktree made for one investigation, removed when its window's command ends unless it holds
+/// uncommitted or unpushed work.
 struct EphemeralWorktree {
     bare: PathBuf,
     path: PathBuf,

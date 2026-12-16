@@ -154,7 +154,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_empty` | bare border with no position, no items, hints only in the status bar |
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
-| `full_screen_unified_list_vulnerabilities_collapsed_under_their_repo` | a repo's vulnerable packages folded into one row that names the repo |
+| `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate hint, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
@@ -318,7 +318,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | p          | filter to PRs                                   |
-| O          | filter to issues and vulnerable packages        |
+| O          | filter to issues and security alerts            |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |

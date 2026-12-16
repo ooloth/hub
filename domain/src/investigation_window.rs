@@ -22,8 +22,8 @@ const MAX_PROJECT: usize = crate::ProjectShortName::MAX_LEN;
 const MAX_KIND: usize = 8;
 const MAX_DISCRIMINATOR: usize = 13;
 
-/// Length of the hash that *is* an alert's identity. Every distinct alert
-/// depends on this one, so it gets a wider space than a truncation tie-break.
+/// Length of the hash that *is* a signal's identity, an alert's or a vulnerable package's. Every
+/// distinct one depends on it, so it gets a wider space than a truncation tie-break.
 const IDENTITY_HASH_LEN: usize = 6;
 
 /// Which log source an alert came from, for the window's kind segment.

@@ -18,7 +18,7 @@ ci_full:     Build / cargo check · error[E0308]: mismatched types
 linear:      Do the thing (ENG-99)
 loki:        MemoryError · OOM killed
 gcp:         errors · something broke
-vuln:        cross-spawn · high · 2 alerts · fixed in 7.1.1, 7.1.0
-vuln_dev_unfixed: glob · critical dev · 1 alert · no fix yet
-vuln_group_2: repo · high · 2 packages
+security:    cross-spawn · high · 2 alerts · fixed in 7.1.1, 7.1.0
+security_dev_unfixed: glob · critical dev · 1 alert · no fix yet
+security_group_2: repo · high · 2 packages
 group_3:     MemoryError · OOM killed (3)

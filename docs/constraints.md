@@ -75,7 +75,9 @@ established, so a reader can tell how far to trust it and when to check it again
   seen on 2026-12-15 through the `gh` CLI. On the same day a page of 100 open alerts took about a
   second, and the watched repository with the most open alerts had 531, six pages. The endpoint
   accepts a classic token with `repo` or `security_events`, as its `X-Accepted-OAuth-Scopes`
-  header said.
+  header said. GitHub's REST reference for
+  [the endpoint](https://docs.github.com/en/rest/dependabot/alerts#list-dependabot-alerts-for-a-repository)
+  says a fine-grained token needs the "Dependabot alerts" repository permission (read).
 - **Each Dependabot alert carries its whole advisory, so pages are large, and GitHub compresses
   them for a client that asks.** The five open alerts on ooloth/michaeluloth.com captured on
   2026-12-15 (`clients/src/github/dependabot_alerts/michaeluloth_com_alerts.json`) take 56,625
