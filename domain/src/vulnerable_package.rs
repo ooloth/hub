@@ -274,6 +274,10 @@ mod tests {
                             scope,
                             fixed_in: None,
                             opened_at: now() - Duration::days(days_open),
+                            advisory: crate::Advisory {
+                                summary: crate::untrusted::UntrustedText::new("summary"),
+                                description: crate::untrusted::UntrustedText::new("description"),
+                            },
                         },
                     )
                     .collect()
@@ -357,6 +361,10 @@ mod tests {
             scope: DependencyScope::Runtime,
             fixed_in: Some(fixed_in.to_string()),
             opened_at,
+            advisory: crate::Advisory {
+                summary: crate::untrusted::UntrustedText::new("summary"),
+                description: crate::untrusted::UntrustedText::new("description"),
+            },
         };
         let rows = vulnerable_packages(
             &repo(),
@@ -387,6 +395,10 @@ mod tests {
             scope,
             fixed_in: None,
             opened_at: now() - Duration::days(3),
+            advisory: crate::Advisory {
+                summary: crate::untrusted::UntrustedText::new("summary"),
+                description: crate::untrusted::UntrustedText::new("description"),
+            },
         }
     }
 

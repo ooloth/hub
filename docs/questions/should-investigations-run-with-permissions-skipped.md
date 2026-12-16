@@ -36,9 +36,10 @@ requiring step in its path, and watch the window. Until that is observed, every 
 guess about the ergonomics.
 
 Also needed: what the realistic attacker actually reaches. Media blocked-import titles derive from
-release names, which come from the internet, and that is the only field in hub today that a stranger
-writes without going through the user's own systems first. Whether the other fields are reachable
-determines how much this matters.
+release names, and Dependabot advisories are written by vulnerability reporters and package
+maintainers. Both come from the internet, and hub fences both, but a security session can still read
+an advisory with `gh`, unfenced. Whether the other fields are reachable determines how much this
+matters.
 
 ## Resolves into
 

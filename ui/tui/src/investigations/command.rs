@@ -674,7 +674,7 @@ mod tests {
         let config = security::config(&crate::test_support::cross_spawn_package(
             &domain::RepoSlug::new("ooloth", "michaeluloth.com"),
         ));
-        insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), None));
+        insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), Some(DATA_PATH)));
     }
 
     #[test]

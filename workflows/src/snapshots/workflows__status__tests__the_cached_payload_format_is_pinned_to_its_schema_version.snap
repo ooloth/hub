@@ -187,6 +187,10 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           "age": 1209600,
           "alerts": [
             {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 196"
+              },
               "fixed_in": null,
               "number": 196,
               "opened_at": "2026-12-01T00:00:00Z",
@@ -198,6 +202,10 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
               "severity": "Critical"
             },
             {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 200"
+              },
               "fixed_in": "7.1.1",
               "number": 200,
               "opened_at": "2026-12-01T00:00:00Z",
@@ -220,5 +228,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 27
+  "schema_version": 28
 }

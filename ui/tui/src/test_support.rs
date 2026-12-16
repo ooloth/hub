@@ -138,6 +138,10 @@ pub(crate) fn dependabot_alert(
         opened_at: chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
             .unwrap()
             .to_utc(),
+        advisory: domain::Advisory {
+            summary: domain::UntrustedText::new(format!("{package} {number} summary")),
+            description: domain::UntrustedText::new(format!("{package} {number} description")),
+        },
     }
 }
 

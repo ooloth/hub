@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::pr::RepoSlug;
+use crate::untrusted::UntrustedText;
 use crate::urgency::Urgency;
 
 /// How severe GitHub's advisory says a vulnerability is, most severe first.
@@ -145,6 +146,16 @@ impl VulnerablePackageName {
     }
 }
 
+/// What a GitHub security advisory says about a vulnerability, in its reporters' and
+/// maintainers' words, so it reaches an investigation only fenced.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Advisory {
+    /// The advisory's one-line summary.
+    pub summary: UntrustedText,
+    /// The advisory's full description, usually Markdown.
+    pub description: UntrustedText,
+}
+
 /// One open Dependabot security alert.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct DependabotAlert {
@@ -160,6 +171,8 @@ pub struct DependabotAlert {
     pub fixed_in: Option<String>,
     /// When GitHub opened the alert.
     pub opened_at: DateTime<Utc>,
+    /// What the advisory behind the alert says.
+    pub advisory: Advisory,
 }
 
 impl DependabotAlert {
@@ -201,6 +214,10 @@ mod tests {
             opened_at: DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
                 .unwrap()
                 .to_utc(),
+            advisory: Advisory {
+                summary: UntrustedText::new("glob summary"),
+                description: UntrustedText::new("glob description"),
+            },
         }
     }
 

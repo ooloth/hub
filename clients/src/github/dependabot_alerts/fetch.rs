@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use domain::{
-    AlertNumber, AlertSeverity, DependabotAlert, DependencyScope, RepoSlug, VulnerablePackageName,
+    Advisory, AlertNumber, AlertSeverity, DependabotAlert, DependencyScope, RepoSlug,
+    UntrustedText, VulnerablePackageName,
 };
 use serde::Deserialize;
 
@@ -43,9 +44,15 @@ struct ApiPackage {
     name: String,
 }
 
+/// GitHub documents `summary` and `description` as always present. A missing one reads as empty
+/// rather than failing the repository's source, because hub ranks nothing by them.
 #[derive(Deserialize)]
 struct ApiAdvisory {
     severity: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    description: String,
 }
 
 #[derive(Deserialize)]
@@ -217,6 +224,10 @@ fn to_domain_alert(alert: ApiAlert) -> Result<DependabotAlert> {
             .first_patched_version
             .map(|version| version.identifier),
         opened_at,
+        advisory: Advisory {
+            summary: UntrustedText::new(alert.security_advisory.summary),
+            description: UntrustedText::new(alert.security_advisory.description),
+        },
     })
 }
 
@@ -318,6 +329,23 @@ mod tests {
         let first = to_domain_alert(raw.into_iter().next().unwrap()).unwrap();
 
         assert_eq!(first.opened_at.to_rfc3339(), "2026-12-14T13:47:20+00:00");
+    }
+
+    /// The advisory's words come through whole, as text hub did not write.
+    #[test]
+    fn a_captured_alert_keeps_its_advisorys_summary_and_description() {
+        let raw: Vec<ApiAlert> = serde_json::from_str(CAPTURED).unwrap();
+        let first = to_domain_alert(raw.into_iter().next().unwrap()).unwrap();
+
+        assert_eq!(
+            first.advisory.summary.expose(),
+            "css-what accepts and re-emits raw CSS structural delimiters in selectors (scope-escape / CSS injection in consumers)"
+        );
+        assert!(first
+            .advisory
+            .description
+            .expose()
+            .starts_with("### Impact\n\nApplications that parse untr"));
     }
 
     #[tokio::test]

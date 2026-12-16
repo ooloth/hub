@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 27;
+pub const SCHEMA_VERSION: i32 = 28;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -752,6 +752,10 @@ mod tests {
             scope,
             fixed_in: fixed_in.map(str::to_string),
             opened_at,
+            advisory: domain::Advisory {
+                summary: domain::UntrustedText::new(format!("advisory {number}")),
+                description: domain::UntrustedText::new("What the advisory says."),
+            },
         };
         let rows = domain::vulnerable_packages(
             repo,
