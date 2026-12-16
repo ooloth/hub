@@ -273,6 +273,10 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             refresh::apply_database_read(app, read)?;
             Ok(vec![])
         }
+        Msg::AgentStatuses(statuses) => {
+            app.data.agent_statuses = statuses;
+            Ok(vec![])
+        }
     }
 }
 

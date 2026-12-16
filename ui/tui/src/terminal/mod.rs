@@ -5,4 +5,6 @@ mod rex;
 mod tmux;
 mod window;
 
-pub(crate) use window::{claim, launch_notice, show, show_notice, WindowClaim, WindowPlace};
+pub(crate) use window::{
+    agent_statuses, claim, launch_notice, show, show_notice, WindowClaim, WindowPlace,
+};

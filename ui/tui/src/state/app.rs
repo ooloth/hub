@@ -27,6 +27,9 @@ pub(crate) struct DataState {
     /// refresh shown. A refresh whose author check got no answer from GitHub names none here, and
     /// the check's failure shows among the failed sources instead.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
+    /// What each pull request's agent session is doing, as the terminal last reported it. A pull
+    /// request with no session open beside the TUI is absent.
+    pub(crate) agent_statuses: std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
 }
 
 #[derive(Debug, Default)]

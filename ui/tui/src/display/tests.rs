@@ -757,3 +757,62 @@ fn a_draft_row_says_draft_whoever_reviewed_it() {
 
     assert_eq!(line.secondary[2].text(), "draft");
 }
+
+// ── with_agent_status ────────────────────────────────────────────────────────
+
+fn agent_on_42(
+    status: domain::AgentStatus,
+) -> std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus> {
+    std::collections::HashMap::from([(domain::pr_id::PrId::of(&review_request()), status)])
+}
+
+#[rstest]
+#[case(domain::AgentStatus::Reviewing, "agent reviewing")]
+#[case(domain::AgentStatus::NeedsYou, "agent needs you")]
+#[case(domain::AgentStatus::ReviewReady, "agent review ready")]
+#[case(domain::AgentStatus::Open, "agent session open")]
+fn a_pull_request_with_an_agent_shows_its_status_in_place_of_its_turn(
+    #[case] status: domain::AgentStatus,
+    #[case] expected: &str,
+) {
+    let row = FlatRow::Single(pr());
+    let parts = with_agent_status(flat_row_line(&row), &row, &agent_on_42(status));
+    assert_eq!(parts.subcategory.as_deref(), Some(expected));
+}
+
+#[test]
+fn a_pull_request_without_an_agent_keeps_its_turn_reason() {
+    let row = FlatRow::Single(pr());
+    let parts = with_agent_status(flat_row_line(&row), &row, &std::collections::HashMap::new());
+    assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
+}
+
+#[test]
+fn another_pull_request_s_agent_leaves_this_row_alone() {
+    let other = domain::PullRequest {
+        number: 43,
+        ..review_request()
+    };
+    let row = FlatRow::Single(StatusItem::Pr(other));
+    let parts = with_agent_status(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(domain::AgentStatus::Reviewing),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
+}
+
+#[test]
+fn a_pull_request_in_a_group_shows_its_agent_status() {
+    let row = FlatRow::GroupChild {
+        parent_key: GroupKey::new("g".to_string()),
+        item: pr(),
+        is_last: true,
+    };
+    let parts = with_agent_status(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(domain::AgentStatus::NeedsYou),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some("agent needs you"));
+}

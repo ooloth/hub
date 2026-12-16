@@ -21,7 +21,7 @@ use crate::state::{
     handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReview,
     PrReviewTarget, RefreshState, Screen, UiState,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 mod display;
 mod input;
@@ -154,6 +154,7 @@ async fn main() -> Result<()> {
             daemon: snapshot.daemon,
             database_error: None,
             unknown_authors: initial_unknown_authors,
+            agent_statuses: HashMap::new(),
         },
         ui: UiState {
             screen: Screen::UnifiedList {
@@ -290,6 +291,12 @@ async fn run_loop(
     // advances without requiring a keypress, and reads the database.
     let mut display_interval = tokio::time::interval(tokio::time::Duration::from_mins(1));
     let _ = display_interval.tick().await;
+    // Asks the terminal what each pull request's agent session is doing, often enough that a row
+    // follows its session within seconds. Each ask runs off the loop, and one at a time.
+    let mut agent_interval = tokio::time::interval(AGENT_STATUS_INTERVAL);
+    agent_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let (agent_tx, mut agent_rx) = mpsc::channel(1);
+    let mut agent_ask_running = false;
     'run: loop {
         let _ = terminal.draw(|f| render(f, app))?;
 
@@ -313,6 +320,15 @@ async fn run_loop(
                 store::snapshot::read(conn).map_err(|error| format!("{error:#}")),
             ))?,
             Some(result) = rx.recv() => handle_msg(app, Msg::FetchResult(result))?,
+            _ = agent_interval.tick(), if !agent_ask_running => {
+                agent_ask_running = true;
+                ask_agent_statuses(review_windows(app, config), agent_tx.clone());
+                vec![]
+            }
+            Some(statuses) = agent_rx.recv() => {
+                agent_ask_running = false;
+                handle_msg(app, Msg::AgentStatuses(statuses))?
+            }
         };
 
         for effect in effects {
@@ -323,6 +339,54 @@ async fn run_loop(
     }
 
     Ok(())
+}
+
+/// How often the TUI asks the terminal what each agent session is doing. One ask is a tab listing
+/// plus one status call per open review tab, about 30 ms each (Rex 1.0.1, 2026-12-15).
+const AGENT_STATUS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The window each pull request on screen would have its review session in, for pull requests in
+/// a tracked project whose author is a GitHub login. Others are left out, since hub opens no
+/// window for them.
+fn review_windows(
+    app: &App,
+    config: &config::Config,
+) -> Vec<(domain::pr_id::PrId, domain::InvestigationWindow)> {
+    app.data
+        .raw_items
+        .iter()
+        .filter_map(|item| match item {
+            workflows::status::StatusItem::Pr(pr) => Some(pr),
+            _ => None,
+        })
+        .filter_map(|pr| {
+            let author = domain::GitHubLogin::parse(&pr.author).ok()?;
+            let project = config.projects.tracked(&pr.repo).ok()?;
+            let window = domain::InvestigationWindow::pr(
+                &project.window_project(),
+                pr.number,
+                &domain::Authorship::of(author, &config.github_username),
+                domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewCode),
+            );
+            Some((domain::pr_id::PrId::of(pr), window))
+        })
+        .collect()
+}
+
+/// Asks the terminal, on a blocking thread, what the sessions in `wanted` are doing, and sends
+/// the answer to the loop.
+///
+/// Not awaited: the answer, or an empty one when the terminal could not be asked, arrives on
+/// `answer`, and the loop asks again only once it has. An empty answer clears every row's status,
+/// so a terminal that stops answering never leaves a row claiming an agent is still working.
+fn ask_agent_statuses(
+    wanted: Vec<(domain::pr_id::PrId, domain::InvestigationWindow)>,
+    answer: mpsc::Sender<HashMap<domain::pr_id::PrId, domain::AgentStatus>>,
+) {
+    drop(tokio::task::spawn_blocking(move || {
+        let statuses = terminal::agent_statuses(&wanted).unwrap_or_default();
+        let _ = answer.blocking_send(statuses);
+    }));
 }
 
 /// Starts a refresh of its own when the signals on screen are older than the refresh interval.

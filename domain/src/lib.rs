@@ -1,5 +1,7 @@
 //! Domain types and pure logic for hub.
 
+/// What a pull request's agent session is doing, as its row shows it.
+pub mod agent_status;
 /// Whether a pull request or issue is mine or someone else's.
 pub mod authorship;
 /// CI failure signals from GitHub Actions.
@@ -95,6 +97,7 @@ mod window_segment;
 // `#[serde(with = ...)]` attributes. This repo's own types use `crate::serde_helpers::duration_secs`.
 pub use serde_helpers::duration_secs;
 
+pub use agent_status::*;
 pub use authorship::*;
 pub use ci::*;
 pub use file_patch::*;

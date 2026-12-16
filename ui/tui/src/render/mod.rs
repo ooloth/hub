@@ -72,6 +72,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
+                    &app.data.agent_statuses,
                     content_area,
                 );
             }
@@ -88,6 +89,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
+                    &app.data.agent_statuses,
                     list_area,
                 );
 
@@ -1183,6 +1185,25 @@ mod tests {
         let mut app = unified_list_app(turn_rows());
         let buf = draw(&mut app, width, 11);
         insta::assert_snapshot!(snapshot, screen_text(&buf));
+    }
+
+    /// The first three pull requests of `turn_rows` with agents reviewing, waiting on me and
+    /// finished: each shows its agent's status where its turn reason was, and the rest keep theirs.
+    #[test]
+    fn full_screen_unified_list_agent_statuses() {
+        let mut app = unified_list_app(turn_rows());
+        let repo = domain::RepoSlug::new("ooloth", "hub");
+        let on = |number| domain::pr_id::PrId {
+            repo: repo.clone(),
+            number,
+        };
+        app.data.agent_statuses = std::collections::HashMap::from([
+            (on(344), domain::AgentStatus::Reviewing),
+            (on(370), domain::AgentStatus::NeedsYou),
+            (on(371), domain::AgentStatus::ReviewReady),
+        ]);
+        let buf = draw(&mut app, 200, 11);
+        insta::assert_snapshot!(screen_text(&buf));
     }
 
     #[test]

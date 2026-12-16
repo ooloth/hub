@@ -110,6 +110,80 @@ fn show_window_args(
     ]
 }
 
+/// What Rex reports each tab labelled in `labels` is running, by label, for the tabs open in
+/// the session that holds `pane`.
+///
+/// A tab's state comes from the `program_status` of the pane it has focused, which Claude Code
+/// reports to Rex: `working`, `done` at the end of a turn, or `blocked` on a question or a
+/// permission. A tab that reports no state maps to `None`. Labels with no open tab are left out.
+pub(super) fn tab_states(
+    pane: &RexPane,
+    labels: &[String],
+) -> Result<std::collections::HashMap<String, Option<String>>> {
+    let session = pane_session(pane)?;
+    let listing = run(&window_listing_args(&session)).context("rex window ls failed")?;
+    let mut states = std::collections::HashMap::new();
+    for (label, block) in parse_tab_blocks(&listing)? {
+        if !labels.contains(&label) {
+            continue;
+        }
+        let answer = run(&program_status_args(&session, &block))
+            .context("rex block call program_status failed")?;
+        let _ = states.insert(label, parse_program_state(&answer)?);
+    }
+    Ok(states)
+}
+
+/// Each labelled tab in a `rex window ls --json` listing, with the pane it has focused.
+///
+/// Returns an error when the output is not a listing of windows.
+fn parse_tab_blocks(listing: &str) -> Result<Vec<(String, String)>> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(listing).context("rex window ls printed something other than JSON")?;
+    let Some(windows) = parsed.get("windows").and_then(serde_json::Value::as_array) else {
+        bail!("rex window ls printed no windows array");
+    };
+    Ok(windows
+        .iter()
+        .filter_map(|window| {
+            let label = window.get("label").and_then(serde_json::Value::as_str)?;
+            let block = window
+                .get("focused_block_id")
+                .and_then(serde_json::Value::as_str)?;
+            Some((label.to_string(), block.to_string()))
+        })
+        .collect())
+}
+
+/// The arguments to `rex` that ask the pane `block` of `session` what its program reports.
+fn program_status_args(session: &RexSessionId, block: &str) -> Vec<OsString> {
+    vec![
+        "block".into(),
+        "call".into(),
+        "-s".into(),
+        session.as_str().into(),
+        "-b".into(),
+        block.into(),
+        "program_status".into(),
+    ]
+}
+
+/// The state in a `program_status` answer, or `None` when the pane reports none.
+///
+/// Returns an error when the output is not a `program_status` answer.
+fn parse_program_state(status: &str) -> Result<Option<String>> {
+    let parsed: serde_json::Value = serde_json::from_str(status)
+        .context("rex block call program_status printed something other than JSON")?;
+    let Some(records) = parsed.get("records").and_then(serde_json::Value::as_array) else {
+        bail!("rex block call program_status printed no records array");
+    };
+    Ok(records
+        .first()
+        .and_then(|record| record.get("state"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string))
+}
+
 /// The session that holds `pane`, and the windows open in it.
 ///
 /// `rex window ls -s` takes a session, not a pane, so the session is looked up
@@ -321,8 +395,9 @@ fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
 #[cfg(test)]
 mod tests {
     use super::{
-        invocation, new_window_args, parse_app_client, parse_pane_session, parse_window_listing,
-        show_window_args, window_listing_args, RexClientId, ENV, SHELL,
+        invocation, new_window_args, parse_app_client, parse_pane_session, parse_program_state,
+        parse_tab_blocks, parse_window_listing, show_window_args, window_listing_args, RexClientId,
+        ENV, SHELL,
     };
     use domain::RexSessionId;
     use proptest::prelude::*;
@@ -708,6 +783,42 @@ mod tests {
                 "window:01a27c4f-6087-7353-ad07-94c0010b91fa"
             ),
             expected
+        );
+    }
+
+    /// `program_status` from a working Claude Code tab, as Rex 1.0.1 answered on 2026-12-15.
+    const WORKING: &str = r#"{"records":[{"state":"working","app":"claude-code","effective_app":"claude-code","msg":"Checking window focus usage and program_status output shape","updated_at":"2026-12-15T16:54:05.466939-05:00","owner":{"pid":5969,"name":"claude"}}]}"#;
+
+    #[test]
+    fn a_tab_s_state_is_read_from_its_program_status() {
+        assert_eq!(
+            parse_program_state(WORKING).unwrap(),
+            Some("working".to_string())
+        );
+    }
+
+    #[test]
+    fn a_tab_that_reports_nothing_has_no_state() {
+        assert_eq!(parse_program_state(r#"{"records":[]}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn a_program_status_that_is_not_json_is_an_error() {
+        assert!(parse_program_state("Error: no block").is_err());
+    }
+
+    #[test]
+    fn each_labelled_tab_is_paired_with_the_pane_it_has_focused() {
+        let listing = r#"{"session_id":"session:01a17aa1-051b-7b98-a328-ba981c77fd28","windows":[{"window_id":"window:1","label":"tui","focused_block_id":"block:a"},{"window_id":"window:2","focused_block_id":"block:b"},{"window_id":"window:3","label":"hub#12 (alice): review-code","focused_block_id":"block:c"}]}"#;
+        assert_eq!(
+            parse_tab_blocks(listing).unwrap(),
+            vec![
+                ("tui".to_string(), "block:a".to_string()),
+                (
+                    "hub#12 (alice): review-code".to_string(),
+                    "block:c".to_string()
+                ),
+            ]
         );
     }
 }

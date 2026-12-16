@@ -464,4 +464,6 @@ pub(crate) enum Msg {
     FetchResult(Result<Refresh>),
     /// What a read of the database found, or why it failed.
     DatabaseRead(Result<store::snapshot::Snapshot, String>),
+    /// What each pull request's open agent session is doing, as the terminal reported it.
+    AgentStatuses(std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>),
 }

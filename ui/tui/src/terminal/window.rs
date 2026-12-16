@@ -5,7 +5,9 @@ use super::detect::Terminal;
 use super::rex::SessionWindows;
 use super::{rex, tmux};
 use anyhow::Result;
-use domain::{InvestigationWindow, RexLabel, RexSessionId};
+use domain::pr_id::PrId;
+use domain::{AgentStatus, InvestigationWindow, RexLabel, RexSessionId};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// The right to open one window, given out only for a name the terminal did
@@ -178,6 +180,58 @@ pub(crate) fn show(windows: &[InvestigationWindow], purpose: &str) -> Result<Sho
     }
 }
 
+/// What each pull request's agent session is doing, for the sessions open beside the TUI.
+///
+/// `wanted` pairs each pull request with the window its review session would open in. In Rex the
+/// state comes from each tab's `program_status`. tmux reports no state, and a PR's review shares
+/// its window name with its investigation, so an open tmux window reads only as open. With
+/// neither terminal around the TUI there is nothing to look in, so nothing is open.
+pub(crate) fn agent_statuses(
+    wanted: &[(PrId, InvestigationWindow)],
+) -> Result<HashMap<PrId, AgentStatus>> {
+    let tmux = std::env::var("TMUX").ok();
+    let rex_block = std::env::var("REX_BLOCK").ok();
+    if tmux.is_none() && rex_block.is_none() {
+        return Ok(HashMap::new());
+    }
+    match Terminal::detect(tmux.as_deref(), rex_block.as_deref(), "show agent sessions")? {
+        Terminal::Tmux => Ok(statuses_in_tmux(wanted, &tmux::open_windows()?)),
+        Terminal::Rex(pane) => {
+            let labels: Vec<String> = wanted
+                .iter()
+                .map(|(_, window)| window.label().as_str().to_string())
+                .collect();
+            Ok(statuses_in_rex(wanted, &rex::tab_states(&pane, &labels)?))
+        }
+    }
+}
+
+/// Each wanted pull request whose window tmux has open, as open.
+fn statuses_in_tmux(
+    wanted: &[(PrId, InvestigationWindow)],
+    open: &[OpenWindow],
+) -> HashMap<PrId, AgentStatus> {
+    wanted
+        .iter()
+        .filter(|(_, window)| find_window(open, &window.to_string()).is_some())
+        .map(|(pr, _)| (pr.clone(), AgentStatus::Open))
+        .collect()
+}
+
+/// Each wanted pull request whose tab Rex has open, with the status its state stands for.
+fn statuses_in_rex(
+    wanted: &[(PrId, InvestigationWindow)],
+    states: &HashMap<String, Option<String>>,
+) -> HashMap<PrId, AgentStatus> {
+    wanted
+        .iter()
+        .filter_map(|(pr, window)| {
+            let state = states.get(window.label().as_str())?;
+            Some((pr.clone(), AgentStatus::of_rex_state(state.as_deref())))
+        })
+        .collect()
+}
+
 /// The id of the first window named in `names`, taken in that order, that is open.
 fn first_open(open: &[OpenWindow], names: &[String]) -> Option<String> {
     names.iter().find_map(|name| find_window(open, name))
@@ -275,8 +329,8 @@ fn find_window(open: &[OpenWindow], name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_in_rex, find_window, first_open, launch_notice, show_notice, OpenWindow, Shown,
-        Target, WindowClaim, WindowPlace,
+        claim_in_rex, find_window, first_open, launch_notice, show_notice, statuses_in_rex,
+        statuses_in_tmux, OpenWindow, Shown, Target, WindowClaim, WindowPlace,
     };
     use crate::terminal::rex::SessionWindows;
     use anyhow::Context as _;
@@ -606,6 +660,77 @@ mod tests {
                 "couldn't show the session for hub#12: rex client ls failed: exit status: 1: Error: connection refused"
                     .to_string()
             )
+        );
+    }
+
+    // ── agent_statuses ───────────────────────────────────────────────────────
+
+    fn wanted(numbers: &[u64]) -> Vec<(domain::pr_id::PrId, domain::InvestigationWindow)> {
+        numbers
+            .iter()
+            .map(|&number| {
+                (
+                    domain::pr_id::PrId {
+                        repo: repo_slug(),
+                        number,
+                    },
+                    on_pr(
+                        &hub(),
+                        number,
+                        domain::PrWindowActivity::Review(domain::ReviewSkill::ReviewCode),
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    fn pr(number: u64) -> domain::pr_id::PrId {
+        domain::pr_id::PrId {
+            repo: repo_slug(),
+            number,
+        }
+    }
+
+    #[test]
+    fn a_rex_tab_s_state_becomes_its_pull_request_s_status() {
+        let wanted = wanted(&[12, 13, 14]);
+        let states = std::collections::HashMap::from([
+            (
+                wanted[0].1.label().as_str().to_string(),
+                Some("working".to_string()),
+            ),
+            (
+                wanted[1].1.label().as_str().to_string(),
+                Some("done".to_string()),
+            ),
+        ]);
+        assert_eq!(
+            statuses_in_rex(&wanted, &states),
+            std::collections::HashMap::from([
+                (pr(12), domain::AgentStatus::Reviewing),
+                (pr(13), domain::AgentStatus::ReviewReady),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_rex_tab_that_reports_nothing_needs_me() {
+        let wanted = wanted(&[12]);
+        let states =
+            std::collections::HashMap::from([(wanted[0].1.label().as_str().to_string(), None)]);
+        assert_eq!(
+            statuses_in_rex(&wanted, &states),
+            std::collections::HashMap::from([(pr(12), domain::AgentStatus::NeedsYou)])
+        );
+    }
+
+    #[test]
+    fn an_open_tmux_window_is_open_and_a_closed_one_is_absent() {
+        let wanted = wanted(&[12, 13]);
+        let windows = open(&[&wanted[0].1.to_string(), "hub:pr:130"]);
+        assert_eq!(
+            statuses_in_tmux(&wanted, &windows),
+            std::collections::HashMap::from([(pr(12), domain::AgentStatus::Open)])
         );
     }
 }

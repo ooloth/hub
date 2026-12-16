@@ -401,6 +401,36 @@ pub(crate) const fn flat_row_urgency(row: &FlatRow) -> domain::Urgency {
     }
 }
 
+/// `parts` for `row`, with a pull request's agent status in place of its turn reason when an
+/// agent session is open on it.
+///
+/// Drawn over the row rather than computed into it, because whether an agent is working is not
+/// part of the pull request's state (decision 030): it comes from the terminal, not the cache.
+/// A group header keeps its own text, since it stands for several rows.
+pub(crate) fn with_agent_status(
+    parts: LineParts,
+    row: &FlatRow,
+    statuses: &std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+) -> LineParts {
+    let pr = match row {
+        FlatRow::Single(StatusItem::Pr(pr))
+        | FlatRow::GroupChild {
+            item: StatusItem::Pr(pr),
+            ..
+        } => pr,
+        FlatRow::Single(_) | FlatRow::GroupChild { .. } | FlatRow::GroupHeader { .. } => {
+            return parts;
+        }
+    };
+    match statuses.get(&domain::pr_id::PrId::of(pr)) {
+        Some(status) => LineParts {
+            subcategory: Some(status.label().to_string()),
+            ..parts
+        },
+        None => parts,
+    }
+}
+
 pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
     match row {
         FlatRow::Single(item) => item_line(item),
