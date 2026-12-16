@@ -51,7 +51,7 @@ limits:
   TUI start them for testing; any other value stops hub at startup.
 - The session opens in the background beside the TUI, a detached tmux window or a background Rex
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
-  open a browser login, and it posts nothing without my answer.
+  open a browser login.
 - An automatic session's posts and pushes wait for my keypress. It starts with Claude Code ask rules
   for the `gh` commands that write, `gh api` calls that send, the review scripts that post and `git
   push`, so the commands its skill uses to post wait for me while everything it reads runs without
