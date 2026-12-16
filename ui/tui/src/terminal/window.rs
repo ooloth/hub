@@ -183,14 +183,24 @@ fn first_open(open: &[OpenWindow], names: &[String]) -> Option<String> {
     names.iter().find_map(|name| find_window(open, name))
 }
 
+/// What Rex says when its app takes no actions because Remote Control is off, as Rex 1.0.1 words
+/// it: `Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under
+/// General.` (seen 2026-12-15).
+const REMOTE_CONTROL_OFF: &str = "not accepting actions";
+
 /// What the status bar says after a request to see `subject`'s session, if anything.
 ///
-/// A window brought into view needs no words. A failure shows its whole chain, because Rex's own
-/// message, such as the one asking for Remote Control, sits below the context.
+/// A window brought into view needs no words. Rex's refusal while Remote Control is off becomes
+/// the one step that fixes it, because its own wording runs past the status bar. Any other
+/// failure, or that one if Rex rewords it, shows its whole chain, so nothing is hidden when the
+/// wording does not match.
 pub(crate) fn show_notice(result: Result<Shown>, subject: &str) -> Option<String> {
     match result {
         Ok(Shown::InView) => None,
         Ok(Shown::NotOpen) => Some(format!("No agent session open for {subject}")),
+        Err(err) if format!("{err:#}").contains(REMOTE_CONTROL_OFF) => {
+            Some("Turn on Remote Control in Rex (Settings → General) to switch tabs".to_string())
+        }
         Err(err) => Some(format!("couldn't show the session for {subject}: {err:#}")),
     }
 }
@@ -576,14 +586,24 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_shows_rex_s_message_beneath_what_failed() {
+    fn rex_s_refusal_says_to_turn_on_remote_control() {
         let refusal = anyhow::anyhow!(
             "exit status: 1: Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
         );
         assert_eq!(
             show_notice(Err(refusal), "hub#12"),
+            Some("Turn on Remote Control in Rex (Settings → General) to switch tabs".to_string())
+        );
+    }
+
+    #[test]
+    fn any_other_failure_shows_its_whole_chain() {
+        let failure = anyhow::anyhow!("exit status: 1: Error: connection refused")
+            .context("rex client ls failed");
+        assert_eq!(
+            show_notice(Err(failure), "hub#12"),
             Some(
-                "couldn't show the session for hub#12: exit status: 1: Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
+                "couldn't show the session for hub#12: rex client ls failed: exit status: 1: Error: connection refused"
                     .to_string()
             )
         );
