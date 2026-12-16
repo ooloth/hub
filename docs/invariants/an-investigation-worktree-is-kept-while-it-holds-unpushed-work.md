@@ -2,7 +2,7 @@
 
 ## The invariant
 
-hub removes an investigation worktree only when `git status --porcelain` and `git rev-list HEAD --not --remotes` both print nothing, and both succeed.
+Once an investigation's window has opened, hub removes its worktree only when `git status --porcelain` and `git rev-list HEAD --not --remotes` both print nothing, and both succeed.
 
 ## Why it must hold
 
@@ -13,7 +13,7 @@ Any investigation can end in a fix, so a worktree with an uncommitted change or 
 - Removing an investigation worktree with `git worktree remove --force` after its agent exits.
 - Treating a check that failed to run as a check that found nothing.
 
-The one exception is a worktree whose window never opened, which nothing could have written to.
+A worktree whose window never opened is outside this invariant: nothing could have written to it, so the launch removes it whatever it holds.
 
 ## How it is enforced
 

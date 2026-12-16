@@ -55,7 +55,7 @@ projects:
 | CI | `hub CI test-suite: investigate` |
 | A Loki or GCP alert | `hub Loki prod <excerpt>: investigate` or `hub GCP prod <excerpt>: investigate` |
 | A media item | `Media <title>: investigate` |
-| A security alert | `hub security npm/cross-spawn: discuss` |
+| A vulnerable package | `hub security npm/cross-spawn: discuss` |
 
 A security tab names the package's ecosystem and name, which stay the same while any of its alerts is open.
 

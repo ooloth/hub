@@ -227,17 +227,7 @@ encloses the TUI, so the terminal the loop runs the TUI in decides which path
 is exercised, whatever terminal the agent itself is in. A change to code that
 decides where a Rex tab goes, what it is labelled or what a launch does when it
 fails is driven live in both tmux and Rex. What the change does decides it, not
-which file it is in. That code lives under `ui/tui/src/terminal/`, in
-`domain/src/github_login.rs`, `domain/src/dependabot_alert.rs`, `domain/src/rex_label.rs` and
-`domain/src/window_segment.rs`, and in every file this search lists. An edit to
-one of those files that cannot change a tab's session, label or launch outcome,
-such as a derive or a deleted type, is driven in tmux only:
-
-```bash
-rg -l -w 'InvestigationWindow|RexLabel|RexPane|RexSessionId|SessionWindows|ProjectShortName|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
-```
-
-Every other change is driven in tmux, which exists wherever an agent runs and
+which file it is in. Every other change is driven in tmux, which exists wherever an agent runs and
 takes an exact size.
 
 **The loop.**
@@ -263,7 +253,7 @@ only when exactly one appeared since the listings before `i`. Remove a worktree 
 worktree remove --force <path>`, not `rm -rf`, which leaves it registered in the bare repo. When
 none or more than one appeared, remove nothing and report what the listings showed: the others
 belong to investigations still running, which another hub or another agent may have started during
-the run. Only a Loki or GCP launch writes a data file, so most runs leave none.
+the run.
 
 **The loop in Rex.** The TUI gets its own tab in a session of its own, created
 with a fixed size so the status bar is not cut off. hub opens each tab in the

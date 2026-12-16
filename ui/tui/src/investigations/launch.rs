@@ -208,7 +208,7 @@ impl EphemeralWorktree {
              && unpushed=$(git -C '{path}' rev-list HEAD --not --remotes) \
              && [ -z \"$changes\" ] && [ -z \"$unpushed\" ]; \
              then git -C '{bare}' worktree remove '{path}' 2>/dev/null || true; \
-             else printf '%s\\n' 'hub kept {path}: it holds work that is not pushed.' \
+             else printf '%s\\n' 'hub kept {path}: it holds work that is not pushed, or git could not tell.' \
              'Press Enter to close.'; read -r hub_enter; fi"
         )
     }
@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(
             printed,
             format!(
-                "hub kept {}: it holds work that is not pushed.\nPress Enter to close.\n",
+                "hub kept {}: it holds work that is not pushed, or git could not tell.\nPress Enter to close.\n",
                 scratch.worktree.path.display()
             )
         );
