@@ -1,6 +1,19 @@
 # An investigation worktree is kept while it holds unpushed work
 
-hub removes an investigation worktree only when `git status --porcelain` and `git rev-list HEAD --not --remotes` both print nothing, and both succeed. Any investigation can end in a fix, so a worktree with an uncommitted change or a commit no remote holds is kept, and its window says where it is. The one exception is a worktree whose window never opened, which nothing could have written to.
+## The invariant
+
+hub removes an investigation worktree only when `git status --porcelain` and `git rev-list HEAD --not --remotes` both print nothing, and both succeed.
+
+## Why it must hold
+
+Any investigation can end in a fix, so a worktree with an uncommitted change or a commit no remote holds is kept, and its window says where it is.
+
+## What it forbids
+
+- Removing an investigation worktree with `git worktree remove --force` after its agent exits.
+- Treating a check that failed to run as a check that found nothing.
+
+The one exception is a worktree whose window never opened, which nothing could have written to.
 
 ## How it is enforced
 
