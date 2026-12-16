@@ -756,7 +756,7 @@ async fn handle_launch_gcp(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;
@@ -789,7 +789,7 @@ async fn handle_launch_loki(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;

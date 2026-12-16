@@ -56,16 +56,16 @@ pub(crate) struct LaunchConfig {
 /// to `origin/<branch>` by every TUI refresh. Any agent working there longer than the refresh
 /// interval will have its working tree silently wiped mid-session.
 ///
-/// | Scenario                                   | Variant to use   |
-/// |--------------------------------------------|------------------|
-/// | Read trunk state, may run >30 min (CI, Issue) | `EphemeralFresh` |
-/// | PR-specific code (review, fix, ask)        | `PullRequest`    |
-/// | Read-only log/infra investigation (GCP, Loki) | `Ephemeral`   |
-/// | No repository needed (media blocked)       | `CurrentDir`     |
+/// | Scenario                                                  | Variant to use   |
+/// |-----------------------------------------------------------|------------------|
+/// | Any investigation in a repository (CI, issue, security, Loki, GCP) | `EphemeralFresh` |
+/// | PR-specific code (review, fix, ask)                       | `PullRequest`    |
+/// | No repository needed (media blocked)                      | `CurrentDir`     |
 pub(crate) enum WorktreeSpec {
-    /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk.
-    /// Cleaned up when the session exits. Use for investigations that need current
-    /// trunk state but must not be disrupted by the background refresh (CI, Issue).
+    /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk, which the
+    /// background refresh never touches. Removed when the session exits unless it holds
+    /// uncommitted or unpushed work. Every investigation in a repository uses it, because any of
+    /// them can end in a fix.
     EphemeralFresh { project: config::Project },
     /// Create or reuse a persistent PR worktree.
     PullRequest {
@@ -73,10 +73,6 @@ pub(crate) enum WorktreeSpec {
         number: u64,
         head_branch: String,
     },
-    /// Create a fresh detached-HEAD worktree from the most recently fetched trunk
-    /// state, cleaned up when the session exits. Use for read-only log/infra
-    /// investigations where a fresh fetch is not critical (GCP, Loki).
-    Ephemeral { project: config::Project },
     /// Use the TUI's own working directory, for an investigation that needs no repository
     /// (`MediaBlocked`).
     #[cfg(feature = "private")]
@@ -91,7 +87,7 @@ pub(crate) enum WorktreeSpec {
 /// or tab, without subdividing the TUI's own pane.
 ///
 /// The claim comes before `resolve_worktree`, and that ordering is load bearing.
-/// `WorktreeSpec::EphemeralFresh` and `Ephemeral` create a worktree whose
+/// `WorktreeSpec::EphemeralFresh` creates a worktree whose
 /// cleanup is appended to the command the window runs, so one resolved for a launch
 /// that then finds an open window instead would have nothing to remove it. A window
 /// that fails to open never runs that command, so its worktree is removed here, along
@@ -194,13 +190,25 @@ struct EphemeralWorktree {
 }
 
 impl EphemeralWorktree {
-    /// The shell command the window runs after the agent exits. A launch whose window never
-    /// opened removes the worktree with `remove_investigation_worktree` instead.
+    /// The shell command the window runs after the agent exits.
+    ///
+    /// It removes the worktree only when `git` shows nothing uncommitted and no commit that no
+    /// remote holds, and both checks succeed, because any investigation can end in a fix.
+    /// Otherwise it keeps the worktree, says where it is, and waits for Enter, since the window
+    /// closes as soon as this command ends. A launch whose window never opened removes the
+    /// worktree with `remove_investigation_worktree` instead, because nothing could have been
+    /// written to it.
     fn removal_command(&self) -> String {
+        let bare = self.bare.display();
+        let path = self.path.display();
         format!(
-            "cd ~ && git -C '{}' worktree remove --force '{}' 2>/dev/null || true",
-            self.bare.display(),
-            self.path.display()
+            "cd ~ && if [ ! -d '{path}' ]; then :; \
+             elif changes=$(GIT_OPTIONAL_LOCKS=0 git -C '{path}' status --porcelain) \
+             && unpushed=$(git -C '{path}' rev-list HEAD --not --remotes) \
+             && [ -z \"$changes\" ] && [ -z \"$unpushed\" ]; \
+             then git -C '{bare}' worktree remove '{path}' 2>/dev/null || true; \
+             else printf '%s\\n' 'hub kept {path}: it holds work that is not pushed.' \
+             'Press Enter to close.'; read -r hub_enter; fi"
         )
     }
 }
@@ -283,13 +291,6 @@ async fn resolve_worktree(spec: WorktreeSpec) -> Result<(PathBuf, Option<Ephemer
                 .context("Failed to create PR worktree")?;
             Ok((cwd, None))
         }
-        WorktreeSpec::Ephemeral { project } => {
-            let bare = synced_clone(&project)?;
-            let path = workflows::fetch::create_investigation_worktree(&bare)
-                .await
-                .context("Failed to create investigation worktree")?;
-            Ok((path.clone(), Some(EphemeralWorktree { bare, path })))
-        }
         #[cfg(feature = "private")]
         WorktreeSpec::CurrentDir => {
             let cwd = std::env::current_dir().context("Cannot determine working directory")?;
@@ -366,7 +367,7 @@ mod tests {
         let err = launch(
             config,
             &domain::InvestigationWindow::media("hub launcher test"),
-            WorktreeSpec::Ephemeral {
+            WorktreeSpec::EphemeralFresh {
                 project: unfetched_project(),
             },
             &hub_config_with(launcher),
@@ -437,5 +438,163 @@ mod tests {
             error.contains(&workflows::fetch::bare_clone(&repo).display().to_string()),
             "{error}"
         );
+    }
+
+    /// A bare clone of a one-commit repository, as hub keeps one, with a detached worktree at
+    /// that commit, all under a fresh directory named for `test`.
+    struct ScratchWorktree {
+        root: PathBuf,
+        worktree: EphemeralWorktree,
+    }
+
+    impl ScratchWorktree {
+        fn new(test: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("hub-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            let source = root.join("source");
+            let bare = root.join("bare.git");
+            let path = root.join("investigation-1");
+            git(&root, &["init", "-q", &source.to_string_lossy()]);
+            git(&source, &["commit", "-q", "--allow-empty", "-m", "first"]);
+            git(
+                &root,
+                &[
+                    "clone",
+                    "-q",
+                    "--bare",
+                    &source.to_string_lossy(),
+                    &bare.to_string_lossy(),
+                ],
+            );
+            git(
+                &bare,
+                &[
+                    "config",
+                    "remote.origin.fetch",
+                    "+refs/heads/*:refs/remotes/origin/*",
+                ],
+            );
+            git(&bare, &["fetch", "-q", "origin"]);
+            let head = git_stdout(&source, &["rev-parse", "HEAD"]);
+            git(
+                &bare,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "--detach",
+                    &path.to_string_lossy(),
+                    head.trim(),
+                ],
+            );
+            Self {
+                root,
+                worktree: EphemeralWorktree { bare, path },
+            }
+        }
+
+        /// Runs the window's cleanup with no terminal to answer it, returning what it printed.
+        fn clean_up(&self) -> String {
+            let out = std::process::Command::new("sh")
+                .args(["-c", &self.worktree.removal_command()])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        }
+    }
+
+    impl Drop for ScratchWorktree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        drop(git_stdout(dir, args));
+    }
+
+    fn git_stdout(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=hub test",
+                "-c",
+                "user.email=hub@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// A worktree holding nothing but what a remote already has is removed when the agent exits,
+    /// and the window closes without a word.
+    #[test]
+    fn a_clean_pushed_worktree_is_removed_when_the_agent_exits() {
+        let scratch = ScratchWorktree::new("cleanup-clean");
+
+        let printed = scratch.clean_up();
+
+        assert_eq!(printed, "");
+        assert!(!scratch.worktree.path.exists());
+    }
+
+    /// Any investigation can end in a fix, so work the agent left uncommitted, an untracked file
+    /// included, keeps the worktree, and the window says where it is.
+    #[test]
+    fn a_worktree_with_uncommitted_work_is_kept_and_named() {
+        let scratch = ScratchWorktree::new("cleanup-uncommitted");
+        std::fs::write(scratch.worktree.path.join("fix.txt"), "a fix").unwrap();
+
+        let printed = scratch.clean_up();
+
+        assert!(scratch.worktree.path.join("fix.txt").exists());
+        assert_eq!(
+            printed,
+            format!(
+                "hub kept {}: it holds work that is not pushed.\nPress Enter to close.\n",
+                scratch.worktree.path.display()
+            )
+        );
+    }
+
+    /// A commit no remote holds is kept as well, since removing the worktree would leave the
+    /// commit on a detached HEAD nothing points to.
+    #[test]
+    fn a_worktree_with_an_unpushed_commit_is_kept_and_named() {
+        let scratch = ScratchWorktree::new("cleanup-unpushed");
+        git(
+            &scratch.worktree.path,
+            &["commit", "-q", "--allow-empty", "-m", "a fix"],
+        );
+
+        let printed = scratch.clean_up();
+
+        assert!(scratch.worktree.path.exists());
+        assert!(printed.starts_with("hub kept "), "{printed}");
+    }
+
+    /// When the checks themselves fail, nothing shows the worktree is safe to remove, so it is
+    /// kept.
+    #[test]
+    fn a_worktree_git_cannot_read_is_kept() {
+        let scratch = ScratchWorktree::new("cleanup-unreadable");
+        std::fs::write(scratch.worktree.path.join(".git"), "not a gitdir").unwrap();
+
+        let printed = scratch.clean_up();
+
+        assert!(scratch.worktree.path.exists());
+        assert!(printed.starts_with("hub kept "), "{printed}");
     }
 }

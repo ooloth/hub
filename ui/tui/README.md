@@ -213,15 +213,13 @@ Use the existing types in `investigations/` as templates when adding a new one.
 ### Worktree routing
 
 Each investigation's handler in `main.rs` passes `launch()` a `WorktreeSpec` variant that
-controls which git worktree the agent session opens in. The right choice depends on whether the agent
-needs a fresh fetch, whether it may run longer than 30 minutes, and whether the work
-is PR-specific.
+controls which git worktree the agent session opens in. The right choice depends on whether the
+work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Needs latest trunk state; session may exceed 30-min refresh    | CI, Issue, Vulnerability |
+| `EphemeralFresh`| Any investigation in a repository, since any of them can end in a fix | CI, Issue, Security, Loki, GCP |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
-| `Ephemeral`     | Read-only, stateless; recent background fetch is fresh enough  | GCP, Loki      |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
 **Do not route investigations to the default-branch worktree directly.**
@@ -233,10 +231,12 @@ when the daemon has stopped writing the cache.
 
 An agent working directly in that directory is reset mid-session whenever the refresh
 runs, silently discarding scratch changes, checked-out branches, or local commits that
-haven't been pushed yet. `EphemeralFresh` and `Ephemeral` are immune because each
+haven't been pushed yet. `EphemeralFresh` is immune because each
 investigation gets its own detached-HEAD worktree that the refresh loop never touches.
-Its window's command removes it once the agent exits, and the launch removes it when the
-window fails to open. Closing the tab or window before the agent exits skips that
+Its window's command removes it once the agent exits, unless it holds uncommitted or unpushed
+work, which it keeps and names
+([the invariant](../../docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+The launch removes it when the window fails to open. Closing the tab or window before the agent exits skips that
 command and leaves the worktree behind.
 
 ### PR sessions
