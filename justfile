@@ -30,7 +30,7 @@ build:
     cargo build {{_features}}
 
 install:
-    # FIXME: cargo install --path ui/cli {{_features}}
+    # The hub CLI is not installed: it is a stub with no subcommands (decision 010).
     cargo install --path ui/tui {{_features}}
     cargo install --path daemon {{_daemon_features}}
     @cargo run -q -p scripts -- daemon restart-if-running

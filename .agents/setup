@@ -41,8 +41,11 @@ for tool in just prek cargo-nextest cargo-audit cargo-deny; do
     cargo binstall --no-confirm --locked --disable-telemetry "$tool"
 done
 # taplo-cli has no binstall metadata, so binstall would compile it (about 90 seconds).
-if ! command -v taplo >/dev/null; then
-  curl -fsSL https://github.com/tamasfe/taplo/releases/latest/download/taplo-linux-x86_64.gz |
+# The version CI installs (.github/workflows/ci.yml), so the orb formats TOML as CI does.
+# A snapshot holding any other version gets this one.
+taplo_version=0.10.0
+if [[ "$(taplo --version 2>/dev/null || true)" != "taplo $taplo_version" ]]; then
+  curl -fsSL "https://github.com/tamasfe/taplo/releases/download/$taplo_version/taplo-linux-x86_64.gz" |
     gunzip >"$HOME/.cargo/bin/taplo"
   chmod +x "$HOME/.cargo/bin/taplo"
 fi
