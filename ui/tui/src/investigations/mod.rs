@@ -2,8 +2,8 @@
 //! and the review sessions hub starts on its own (decision 036).
 //!
 //! This module handles **investigation sessions** — short-lived, interactive Claude Code
-//! sessions launched from TUI signal items (PRs, issues, CI failures, Loki and GCP alerts, and
-//! blocked media).
+//! sessions launched from TUI signal items (PRs, issues, CI failures, Loki and GCP alerts,
+//! vulnerable packages, and blocked media).
 //! The human presses `i` on a signal item and a tmux window or Rex tab opens, named after that
 //! signal by `domain::InvestigationWindow`. The TUI keeps its own window, and several
 //! investigations run side by side. In tmux each one joins the TUI's window list, and in Rex
@@ -17,6 +17,7 @@ pub(crate) mod issue;
 pub(crate) mod launch;
 pub(crate) mod loki;
 pub(crate) mod pr;
+pub(crate) mod security;
 // Device-specific: the real module is a hub-private symlink present only where the
 // `media` feature is on. Every other `private` build compiles the stub, which keeps
 // the same signature. See docs/invariants/hub-builds-with-and-without-each-private-module.md

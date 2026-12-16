@@ -190,8 +190,52 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           "urgency": "Medium",
           "url": "https://console.cloud.google.com/logs"
         }
+      },
+      {
+        "Security": {
+          "age": 1209600,
+          "alerts": [
+            {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 196"
+              },
+              "fixed_in": null,
+              "number": 196,
+              "opened_at": "2026-12-01T00:00:00Z",
+              "package": {
+                "ecosystem": "npm",
+                "name": "cross-spawn"
+              },
+              "scope": "Development",
+              "severity": "Critical"
+            },
+            {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 200"
+              },
+              "fixed_in": "7.1.1",
+              "number": 200,
+              "opened_at": "2026-12-01T00:00:00Z",
+              "package": {
+                "ecosystem": "npm",
+                "name": "cross-spawn"
+              },
+              "scope": "Runtime",
+              "severity": "High"
+            }
+          ],
+          "package": {
+            "ecosystem": "npm",
+            "name": "cross-spawn"
+          },
+          "repo": "owner/repo",
+          "urgency": "Medium",
+          "url": "https://github.com/owner/repo/security/dependabot/196"
+        }
       }
     ]
   },
-  "schema_version": 25
+  "schema_version": 28
 }

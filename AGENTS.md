@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
@@ -227,17 +227,7 @@ encloses the TUI, so the terminal the loop runs the TUI in decides which path
 is exercised, whatever terminal the agent itself is in. A change to code that
 decides where a Rex tab goes, what it is labelled or what a launch does when it
 fails is driven live in both tmux and Rex. What the change does decides it, not
-which file it is in. That code lives under `ui/tui/src/terminal/`, in
-`domain/src/github_login.rs`, `domain/src/rex_label.rs` and
-`domain/src/window_segment.rs`, and in every file this search lists. An edit to
-one of those files that cannot change a tab's session, label or launch outcome,
-such as a derive or a deleted type, is driven in tmux only:
-
-```bash
-rg -l -w 'InvestigationWindow|RexLabel|RexPane|RexSessionId|SessionWindows|ProjectShortName|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
-```
-
-Every other change is driven in tmux, which exists wherever an agent runs and
+which file it is in. Every other change is driven in tmux, which exists wherever an agent runs and
 takes an exact size.
 
 **The loop.**
@@ -257,13 +247,13 @@ tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothin
 ```
 
 Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue, Loki
-or GCP window always leaves its worktree behind. Remove a worktree or data file only when exactly
-one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
+`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
+security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+only when exactly one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
 worktree remove --force <path>`, not `rm -rf`, which leaves it registered in the bare repo. When
 none or more than one appeared, remove nothing and report what the listings showed: the others
 belong to investigations still running, which another hub or another agent may have started during
-the run. Only a Loki or GCP launch writes a data file, so most runs leave none.
+the run.
 
 **The loop in Rex.** The TUI gets its own tab in a session of its own, created
 with a fixed size so the status bar is not cut off. hub opens each tab in the
@@ -292,7 +282,7 @@ it, or `Already open: hub#205: investigate` when it was there before. The tab is
 labelled as decision 035 says: `<short name>#<number>: <activity>`, with
 ` (<author>)` after the number when someone other than `github_username` opened
 the PR or issue, such as `hub#205: investigate` or
-`portal#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
+`portal#305 (alice): review-code`, or `hub security npm/cross-spawn: discuss` for a security row. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
 
 Clean up in this order, every time:
 
@@ -441,6 +431,7 @@ builds it.
 | `docs/constraints.md`                    | Measured facts about GitHub and other dependencies that limit which designs work                                  |
 | `docs/decisions/`                        | ADRs (rationale). Unbuilt ones say so under the title — see the note above          |
 | `docs/invariants/`                       | What must always hold, and the check that holds it up. No exceptions, unlike a standard |
+| `docs/standards/`                        | How hub's parts are built: graded rules a change can break only for a stated reason, unlike an invariant |
 | `clients/README.md`                      | reqwest pattern for HTTP clients                                                                                  |
 | `store/README.md`                        | rusqlite pattern, db path, Connection threading notes                                                             |
 | `ui/cli/README.md`                       | clap derive API for CLI commands                                                                                  |

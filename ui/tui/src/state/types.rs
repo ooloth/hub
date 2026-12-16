@@ -465,6 +465,9 @@ pub(crate) enum Launch {
         target: PrReviewTarget,
         review: PrReview,
     },
+    Security {
+        package: domain::VulnerablePackage,
+    },
     #[cfg(feature = "private")]
     MediaBlocked {
         title: UntrustedText,

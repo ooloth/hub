@@ -1,0 +1,19 @@
+---
+source: ui/tui/src/render/mod.rs
+expression: screen_text(&buf)
+---
+╭ All ──────────────────────────────────────────────────────────────────── 1/2 ╮
+│CI · check / fmt · failed                                            hub · now│
+├──────────────────────────────────────────────────────────────────────────────┤
+│Security ▸ repo · high · 2 packages                                 repo · 14d│
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ↩ details · p prs · O issues · e errors · / search · i investigate

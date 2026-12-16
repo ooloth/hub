@@ -55,6 +55,9 @@ projects:
 | CI | `hub CI test-suite: investigate` |
 | A Loki or GCP alert | `hub Loki prod <excerpt>: investigate` or `hub GCP prod <excerpt>: investigate` |
 | A media item | `Media <title>: investigate` |
+| A vulnerable package | `hub security npm/cross-spawn: discuss` |
+
+A security tab names the package's ecosystem and name, which stay the same while any of its alerts is open.
 
 The author is left out when it is the `github_username` in `hub.toml`, compared without regard
 to case, because in my own repositories it is always me. PRs and issues share one form because

@@ -184,12 +184,12 @@ Current:
 | Linear            | Incomplete issues assigned to me                                            |
 | Production errors | Error-level log entries (Loki)                                              |
 | GCP logs          | Error-level log entries (Google Cloud Logging)                              |
+| Dependabot alerts | Open security alerts on watched repos, one row per vulnerable package       |
 
 Planned (public repo — some may already exist in hub-private):
 
 | Workflow          | What it tracks                   |
 | ----------------- | -------------------------------- |
-| Dependabot        | Security alerts on watched repos |
 | Home server: disk | Drive usage on media drives      |
 
 Private workflows live in hub-private and compile in under

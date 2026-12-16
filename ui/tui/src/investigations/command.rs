@@ -134,7 +134,7 @@ pub(crate) fn compose(
 #[cfg(test)]
 mod tests {
     use super::{compose, InvestigationCommand, UNTRUSTED_INPUT_GUIDANCE};
-    use crate::investigations::{ci, gcp, issue, loki, pr, LaunchConfig};
+    use crate::investigations::{ci, gcp, issue, loki, pr, security, LaunchConfig};
     use crate::state::{PrOwnership, PrReview, PrReviewTarget};
     use domain::{
         InvestigationLauncher, InvestigationMcpServers, InvestigationPrompt, McpServer,
@@ -148,8 +148,8 @@ mod tests {
 
     const DATA_PATH: &str = "/tmp/hub-supporting-data-000.json";
 
-    const CLEANUP: &str =
-        "cd ~ && git -C '/tmp/bare' worktree remove --force '/tmp/wt' 2>/dev/null || true";
+    /// Stands in for the cleanup a launch appends, whose own form `launch.rs` tests.
+    const CLEANUP: &str = "echo hub-test-cleanup";
 
     fn no_mcp_servers() -> InvestigationMcpServers {
         InvestigationMcpServers::default()
@@ -788,6 +788,14 @@ mod tests {
             "https://github.com/ooloth/hub/actions/runs/123",
         );
         insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), None));
+    }
+
+    #[test]
+    fn security_investigation_command() {
+        let config = security::config(&crate::test_support::cross_spawn_package(
+            &domain::RepoSlug::new("ooloth", "michaeluloth.com"),
+        ));
+        insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), Some(DATA_PATH)));
     }
 
     #[test]

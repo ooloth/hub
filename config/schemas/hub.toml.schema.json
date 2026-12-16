@@ -23,7 +23,7 @@
         },
         "linear_token": {
           "type": "string",
-          "description": "Linear API key. Required when any linear workflow is configured."
+          "description": "Linear API key. hub asks Linear only when this is set."
         },
         "loki_token": {
           "type": "string",
@@ -120,7 +120,7 @@
         "workflow": {
           "type": "array",
           "description": "Codebase-level workflows (no deployment context).",
-          "items": { "$ref": "#/definitions/workflow" }
+          "items": { "$ref": "#/definitions/project_workflow" }
         },
         "environment": {
           "type": "array",
@@ -158,15 +158,27 @@
         "workflow": {
           "type": "array",
           "description": "Workflows scoped to this environment.",
-          "items": { "$ref": "#/definitions/workflow" }
+          "items": { "$ref": "#/definitions/project_workflow" }
         }
       }
+    },
+    "project_workflow": {
+      "description": "A workflow under a project or one of its environments. Only public workflows run there, so private names are refused.",
+      "oneOf": [
+        { "$ref": "#/definitions/workflow_gcp_logs" },
+        { "$ref": "#/definitions/workflow_github_ci" },
+        { "$ref": "#/definitions/workflow_github_dependabot_alerts" },
+        { "$ref": "#/definitions/workflow_github_issues" },
+        { "$ref": "#/definitions/workflow_github_prs" },
+        { "$ref": "#/definitions/workflow_loki_logs" }
+      ]
     },
     "workflow": {
       "description": "A workflow instance. Entries are sorted alphabetically by workflow name slug.",
       "oneOf": [
         { "$ref": "#/definitions/workflow_gcp_logs" },
         { "$ref": "#/definitions/workflow_github_ci" },
+        { "$ref": "#/definitions/workflow_github_dependabot_alerts" },
         { "$ref": "#/definitions/workflow_github_issues" },
         { "$ref": "#/definitions/workflow_github_prs" },
         { "$ref": "#/definitions/workflow_loki_logs" },
@@ -205,6 +217,15 @@
           "type": "string",
           "description": "How far back to search for failures — e.g. '24h', '48h', '7d'. Default: '24h'."
         }
+      }
+    },
+    "workflow_github_dependabot_alerts": {
+      "type": "object",
+      "description": "Surfaces the repo's open Dependabot security alerts, one row per vulnerable package, grouped under the repo. These are the alerts on the security tab, not Dependabot's pull requests. Reads repo from parent project. Uses [credentials] github_token, which needs the classic repo or security_events scope, or the fine-grained Dependabot alerts read permission.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "github-dependabot-alerts" }
       }
     },
     "workflow_github_issues": {
@@ -252,7 +273,7 @@
     },
     "workflow_loki_logs": {
       "type": "object",
-      "description": "Surfaces log entries matching a LogQL query. Reads loki_endpoint from parent environment. Credentials via LOKI_TOKEN (optional for VPN-only endpoints).",
+      "description": "Surfaces log entries matching a LogQL query. Reads loki_endpoint from parent environment. Credentials via [credentials] loki_token (optional for VPN-only endpoints).",
       "required": ["name", "title", "query"],
       "additionalProperties": false,
       "properties": {
@@ -282,6 +303,7 @@
             "enum": [
               "gcp-logs",
               "github-ci",
+              "github-dependabot-alerts",
               "github-issues",
               "github-prs",
               "loki-logs"

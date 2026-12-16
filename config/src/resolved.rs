@@ -96,6 +96,21 @@ impl Config {
             .collect()
     }
 
+    /// Returns the repos whose project lists the `github-dependabot-alerts` workflow.
+    #[must_use]
+    pub fn github_dependabot_alert_repos(&self) -> Vec<domain::RepoSlug> {
+        self.projects
+            .as_slice()
+            .iter()
+            .filter(|p| {
+                p.workflow
+                    .iter()
+                    .any(|w| matches!(w, toml::WorkflowConfig::GithubDependabotAlerts {}))
+            })
+            .map(|p| p.repo.clone())
+            .collect()
+    }
+
     /// Returns `(repo_slug, lookback)` pairs for repos with the `github-ci` workflow.
     #[must_use]
     pub fn github_ci_repos(&self) -> Vec<(String, String)> {
@@ -388,6 +403,41 @@ mod tests {
             vec![toml::WorkflowConfig::GithubCi { lookback: None }],
         )]);
         assert_eq!(cfg.github_issue_repos(), Vec::<String>::new());
+    }
+
+    // github_dependabot_alert_repos
+
+    #[test]
+    fn github_dependabot_alert_repos_returns_repos_with_the_workflow() {
+        let cfg = config(vec![
+            project(
+                "hub",
+                "ooloth/hub",
+                vec![toml::WorkflowConfig::GithubDependabotAlerts {}],
+            ),
+            project(
+                "site",
+                "ooloth/michaeluloth.com",
+                vec![toml::WorkflowConfig::GithubIssues {}],
+            ),
+        ]);
+        assert_eq!(
+            cfg.github_dependabot_alert_repos(),
+            vec![domain::RepoSlug::new("ooloth", "hub")]
+        );
+    }
+
+    #[test]
+    fn github_dependabot_alert_repos_is_empty_when_no_project_lists_the_workflow() {
+        let cfg = config(vec![project(
+            "hub",
+            "ooloth/hub",
+            vec![toml::WorkflowConfig::GithubIssues {}],
+        )]);
+        assert_eq!(
+            cfg.github_dependabot_alert_repos(),
+            Vec::<domain::RepoSlug>::new()
+        );
     }
 
     // github_ci_repos
