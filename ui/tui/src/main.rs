@@ -430,8 +430,8 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
         }
-        Launch::Security { repo, alerts } => {
-            handle_launch_security(app, config, &repo, &alerts).await;
+        Launch::Security { package } => {
+            handle_launch_security(app, config, &package).await;
         }
         Launch::Pr {
             repo,
@@ -631,15 +631,15 @@ async fn handle_launch_issue(
 async fn handle_launch_security(
     app: &mut App,
     config: &config::Config,
-    repo: &domain::RepoSlug,
-    alerts: &[domain::AlertNumber],
+    package: &domain::VulnerablePackage,
 ) {
-    let Some(project) = tracked_project(app, config, repo) else {
+    let Some(project) = tracked_project(app, config, package.repo()) else {
         return;
     };
-    let window = domain::InvestigationWindow::security(&project.window_project(), alerts);
+    let window =
+        domain::InvestigationWindow::security(&project.window_project(), package.package());
     let result = investigations::launch(
-        investigations::security::config(repo, alerts),
+        investigations::security::config(package),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         config,

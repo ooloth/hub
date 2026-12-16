@@ -671,10 +671,9 @@ mod tests {
 
     #[test]
     fn security_investigation_command() {
-        let config = security::config(
+        let config = security::config(&crate::test_support::cross_spawn_package(
             &domain::RepoSlug::new("ooloth", "michaeluloth.com"),
-            &[domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
-        );
+        ));
         insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), None));
     }
 

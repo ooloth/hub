@@ -360,9 +360,8 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
             title: b.title.clone(),
             error: b.error.clone(),
         }),
-        StatusItem::Security(v) => Some(Launch::Security {
-            repo: v.repo().clone(),
-            alerts: v.alerts().iter().map(|alert| alert.number).collect(),
+        StatusItem::Security(package) => Some(Launch::Security {
+            package: package.clone(),
         }),
         StatusItem::Linear(_) => None,
         #[cfg(feature = "private")]

@@ -228,7 +228,7 @@ is exercised, whatever terminal the agent itself is in. A change to code that
 decides where a Rex tab goes, what it is labelled or what a launch does when it
 fails is driven live in both tmux and Rex. What the change does decides it, not
 which file it is in. That code lives under `ui/tui/src/terminal/`, in
-`domain/src/github_login.rs`, `domain/src/rex_label.rs` and
+`domain/src/github_login.rs`, `domain/src/dependabot_alert.rs`, `domain/src/rex_label.rs` and
 `domain/src/window_segment.rs`, and in every file this search lists. An edit to
 one of those files that cannot change a tab's session, label or launch outcome,
 such as a derive or a deleted type, is driven in tmux only:
@@ -258,7 +258,7 @@ tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothin
 
 Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
 `qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
-vulnerability, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
 worktree remove --force <path>`, not `rm -rf`, which leaves it registered in the bare repo. When
 none or more than one appeared, remove nothing and report what the listings showed: the others
@@ -292,7 +292,7 @@ it, or `Already open: hub#205: investigate` when it was there before. The tab is
 labelled as decision 035 says: `<short name>#<number>: <activity>`, with
 ` (<author>)` after the number when someone other than `github_username` opened
 the PR or issue, such as `hub#205: investigate` or
-`portal#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
+`portal#305 (alice): review-code`, or `hub security npm/cross-spawn: discuss` for a security row. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
 
 Clean up in this order, every time:
 

@@ -121,7 +121,7 @@ pub(crate) fn media_health() -> workflows::status::StatusItem {
     })
 }
 
-/// One alert about `package` in `owner/repo`, numbered `number`, opened 2026-12-01.
+/// One alert about the npm package `package`, numbered `number`, opened 2026-12-01.
 pub(crate) fn dependabot_alert(
     package: &str,
     number: u64,
@@ -141,26 +141,33 @@ pub(crate) fn dependabot_alert(
     }
 }
 
-/// A security row for `repo`, holding `alerts`, all about one package, seen 14 days after
-/// they opened.
-pub(crate) fn security(
+/// The row `alerts` make in `repo`, all about one package, seen at 2026-12-15T00:00Z.
+pub(crate) fn security_package(
     repo: &domain::RepoSlug,
     alerts: Vec<domain::DependabotAlert>,
-) -> workflows::status::StatusItem {
+) -> domain::VulnerablePackage {
     let now = chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
         .unwrap()
         .to_utc();
     let rows = domain::vulnerable_packages(repo, alerts, now);
     assert_eq!(rows.len(), 1, "the alerts are about one package");
-    workflows::status::StatusItem::Security(rows.into_iter().next().unwrap())
+    rows.into_iter().next().unwrap()
 }
 
-/// `cross-spawn` in `owner/repo`: a high runtime alert fixed in 7.1.1 and a medium one fixed in
-/// 7.1.0.
-pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
+/// A security row for `repo`, holding `alerts`, all about one package.
+pub(crate) fn security(
+    repo: &domain::RepoSlug,
+    alerts: Vec<domain::DependabotAlert>,
+) -> workflows::status::StatusItem {
+    workflows::status::StatusItem::Security(security_package(repo, alerts))
+}
+
+/// `cross-spawn` in `repo`: two alerts on one package at different severities, a high runtime
+/// one fixed in 7.1.1 and a medium one fixed in 7.1.0.
+pub(crate) fn cross_spawn_package(repo: &domain::RepoSlug) -> domain::VulnerablePackage {
     use domain::{AlertSeverity, DependencyScope};
-    security(
-        &domain::RepoSlug::new("owner", "repo"),
+    security_package(
+        repo,
         vec![
             dependabot_alert(
                 "cross-spawn",
@@ -178,4 +185,11 @@ pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
             ),
         ],
     )
+}
+
+/// [`cross_spawn_package`] in `owner/repo`, as a row in the list.
+pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
+    workflows::status::StatusItem::Security(cross_spawn_package(&domain::RepoSlug::new(
+        "owner", "repo",
+    )))
 }

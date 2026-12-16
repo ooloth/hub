@@ -1,12 +1,13 @@
 //! What hub calls the windows it opens: a tmux window's name, and a Rex tab's label.
 
 use crate::window_segment::{clamp, segment, short_hash};
-use crate::{AlertNumber, Authorship, PrWindowActivity, ProjectShortName, RexLabel, WindowProject};
+use crate::{
+    Authorship, PrWindowActivity, ProjectShortName, RexLabel, VulnerablePackageName, WindowProject,
+};
 
 /// Longest tmux window name hub will produce. Beyond this the tmux status bar
-/// crowds out everything else. It is 43 rather than 40 so that a kind of up to
-/// 8 characters, such as `security`, fits beside a full project name and
-/// discriminator.
+/// crowds out everything else. It is the three budgets below and their two
+/// separators.
 const MAX_LEN: usize = 43;
 
 /// Budgets for the three segments. They sum, with the two separators, to
@@ -118,31 +119,26 @@ impl InvestigationWindow {
         })
     }
 
-    /// Window for a discussion of how to fix a vulnerable package, given its alerts most severe
-    /// first.
+    /// Window for a discussion of how to fix a vulnerable package.
     ///
-    /// Named by the most severe alert, the one the row's link opens, so a later launch on the
-    /// same row finds the window already discussing it. The package's name, which comes from
-    /// outside hub, reaches neither the window nor the tab.
-    ///
-    /// # Panics
-    /// If `alerts` is empty. A vulnerable package always has at least one alert.
+    /// Named by the package's ecosystem and name, which stay the same while any of its alerts is
+    /// open, so a later launch on the same row finds the window already discussing it, whichever
+    /// alerts have opened or closed since. Uniqueness rests on the hash, which covers the
+    /// ecosystem as well as the name, so the same name in two ecosystems is two windows and the
+    /// shortened readable prefix cannot make two packages collide.
     #[must_use]
-    pub fn security(project: &WindowProject, alerts: &[AlertNumber]) -> Self {
-        assert!(
-            !alerts.is_empty(),
-            "a security window names at least one alert"
+    pub fn security(project: &WindowProject, package: &VulnerablePackageName) -> Self {
+        let identity = format!("{}\u{1}{}", package.ecosystem(), package.name());
+        let mut readable = segment(package.name());
+        readable.truncate(MAX_DISCRIMINATOR - IDENTITY_HASH_LEN - 1);
+        let discriminator = format!(
+            "{}-{}",
+            readable.trim_end_matches('-'),
+            short_hash(&identity, IDENTITY_HASH_LEN),
         );
-        let most_severe = match alerts.first() {
-            Some(alert) => *alert,
-            None => unreachable!("a security window names at least one alert"),
-        };
-        Self::for_project(
-            project,
-            "security",
-            &most_severe.get().to_string(),
-            |short| RexLabel::security(short, alerts),
-        )
+        Self::for_project(project, "security", &discriminator, |short| {
+            RexLabel::security(short, package)
+        })
     }
 
     /// Window for an investigation of a log alert.
@@ -257,7 +253,7 @@ impl std::fmt::Display for InvestigationWindow {
 #[cfg(test)]
 mod tests {
     use super::{AlertSource, InvestigationWindow, MAX_LEN};
-    use crate::AlertNumber;
+    use crate::VulnerablePackageName;
     use crate::{
         Authorship, GitHubLogin, PrWindowActivity, ProjectShortName, RepoSlug, ReviewSkill,
         WindowProject,
@@ -306,9 +302,14 @@ mod tests {
         InvestigationWindow::ci(&project(short, repo), workflow)
     }
 
-    fn security(short: &ProjectShortName, repo: &RepoSlug, alerts: &[u64]) -> InvestigationWindow {
-        let alerts: Vec<AlertNumber> = alerts.iter().copied().map(AlertNumber::new).collect();
-        InvestigationWindow::security(&project(short, repo), &alerts)
+    fn security(
+        short: &ProjectShortName,
+        repo: &RepoSlug,
+        ecosystem: &str,
+        name: &str,
+    ) -> InvestigationWindow {
+        let package = VulnerablePackageName::new(ecosystem, name).unwrap();
+        InvestigationWindow::security(&project(short, repo), &package)
     }
 
     fn alert(
@@ -460,7 +461,7 @@ mod tests {
     #[case(lazygit(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:git:330")]
     #[case(octo(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:octo:330")]
     #[case(diff(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:diff:330")]
-    #[case(security(&of("ooloth/hub"), &slug("ooloth/hub"), &[384, 397]), "hub:security:384")]
+    #[case(security(&of("ooloth/hub"), &slug("ooloth/hub"), "npm", "glob"), "hub:security:glob-a5d5a1")]
     fn the_owner_is_dropped_and_the_kind_names_the_window(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
@@ -620,7 +621,7 @@ mod tests {
                 issue(&project, &hub_repo(), number),
                 ci(&project, &hub_repo(), &text),
                 alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
-                security(&project, &hub_repo(), &[number]),
+                security(&project, &hub_repo(), "npm", &format!("p{text}")),
             ] {
                 let label = window.label().as_str();
                 let rest = label.strip_prefix(project.as_str());
@@ -638,10 +639,40 @@ mod tests {
         }
     }
 
+    /// The window and tab are named by the package, never by which of its alerts are open, so the
+    /// same name in two ecosystems is two of each.
     #[test]
-    #[should_panic(expected = "a security window names at least one alert")]
-    fn a_security_window_without_alerts_is_a_programmer_error() {
-        let _ = security(&short("hub"), &hub_repo(), &[]);
+    fn one_name_in_two_ecosystems_is_two_windows_and_two_tabs() {
+        let npm = security(&short("hub"), &hub_repo(), "npm", "yaml");
+        let pip = security(&short("hub"), &hub_repo(), "pip", "yaml");
+
+        assert_ne!(npm.to_string(), pip.to_string());
+        assert_ne!(npm.label(), pip.label());
+    }
+
+    /// A long, scoped package name still fits the window budget and ends in its identity hash,
+    /// while the tab shows it whole.
+    #[test]
+    fn a_long_scoped_package_fits_its_window_and_shows_whole_in_its_tab() {
+        let window = security(
+            &short("advent-of-code-2015"),
+            &hub_repo(),
+            "npm",
+            "@typescript-eslint/parser",
+        );
+
+        let name = window.to_string();
+        assert!(name.len() <= 43, "{name}");
+        let hash = name.rsplit('-').next().unwrap();
+        assert_eq!(hash.len(), 6, "{name}");
+        assert!(
+            name.starts_with("advent-of-code-2015:security:typesc-"),
+            "{name}"
+        );
+        assert_eq!(
+            window.label().as_str(),
+            "advent-of-code-2015 security npm/@typescript-eslint/parser: discuss"
+        );
     }
 
     #[test]
@@ -658,12 +689,7 @@ mod tests {
     #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
     #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
     #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
-    #[case(security(&short("hub"), &hub_repo(), &[384]), "hub security#384: discuss")]
-    #[case(security(&short("hub"), &hub_repo(), &[384, 397, 401]), "hub security#384,397,401: discuss")]
-    #[case(
-        security(&short("atlas"), &hub_repo(), &[384, 397, 401, 402, 410, 411, 412]),
-        "atlas security#384,397,401 +4: discuss"
-    )]
+    #[case(security(&short("hub"), &hub_repo(), "npm", "cross-spawn"), "hub security npm/cross-spawn: discuss")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "hub GCP prod boom: investigate")]
     #[case(

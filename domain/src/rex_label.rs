@@ -1,7 +1,7 @@
 //! The label a Rex tab hub opens carries, such as `hub#205: investigate` (decision 035).
 
 use crate::window_segment::{segment, short_hash};
-use crate::{AlertNumber, Authorship, ProjectShortName};
+use crate::{Authorship, ProjectShortName, VulnerablePackageName};
 
 /// Longest label hub gives a tab.
 const MAX_LABEL: usize = 120;
@@ -15,9 +15,6 @@ const MAX_ENV: usize = 20;
 
 /// Length of the hash that keeps apart two texts whose excerpts would otherwise read the same.
 const HASH_LEN: usize = 6;
-
-/// Most alert numbers a security tab lists before it counts the rest.
-const ALERTS_SHOWN: usize = 3;
 
 /// Stands in for text that cleans to nothing.
 const EMPTY_TEXT: &str = "unnamed";
@@ -57,29 +54,16 @@ impl RexLabel {
         ))
     }
 
-    /// `<project> security#<n>,<n>: discuss`, naming every alert in the row most severe first,
-    /// as an issue or pull request tab names its number. Past three alerts it names the first
-    /// three and counts the rest, as `atlas security#384,397,401 +4: discuss`.
-    ///
-    /// # Panics
-    /// If `alerts` is empty. A vulnerable package always has at least one alert.
-    pub(crate) fn security(project: &ProjectShortName, alerts: &[AlertNumber]) -> Self {
-        assert!(
-            !alerts.is_empty(),
-            "a security tab names at least one alert"
-        );
-        let shown: Vec<String> = alerts
-            .iter()
-            .take(ALERTS_SHOWN)
-            .map(|alert| alert.get().to_string())
-            .collect();
-        let rest = match alerts.len().saturating_sub(ALERTS_SHOWN) {
-            0 => String::new(),
-            hidden => format!(" +{hidden}"),
-        };
+    /// `<project> security <ecosystem>/<package>: discuss`, such as
+    /// `hub security npm/cross-spawn: discuss`. The ecosystem and name stay the same while any of
+    /// the package's alerts is open, so a later launch finds the tab whichever alerts have opened
+    /// or closed since.
+    pub(crate) fn security(project: &ProjectShortName, package: &VulnerablePackageName) -> Self {
+        let full = format!("{}/{}", package.ecosystem(), package.name());
+        let identity = format!("{}\u{1}{}", package.ecosystem(), package.name());
         Self::new(format!(
-            "{project} security#{}{rest}: discuss",
-            shown.join(",")
+            "{project} security {}: discuss",
+            excerpt(&full, &identity)
         ))
     }
 

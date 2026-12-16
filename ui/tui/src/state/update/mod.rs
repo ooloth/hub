@@ -572,15 +572,16 @@ mod tests {
     }
 
     #[test]
-    fn investigating_a_vulnerable_package_discusses_each_of_its_alerts() {
+    fn investigating_a_security_row_launches_with_the_whole_row() {
         let app = app_with_items(vec![DisplayItem::Single(
             crate::test_support::cross_spawn_security(),
         )]);
         assert_eq!(
             selected_launch(&app),
             Some(Launch::Security {
-                repo: domain::RepoSlug::new("owner", "repo"),
-                alerts: vec![domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
+                package: crate::test_support::cross_spawn_package(&domain::RepoSlug::new(
+                    "owner", "repo"
+                )),
             })
         );
     }
