@@ -82,6 +82,9 @@ A launch that fails after its row is written is not tried again on its own, so i
 `v`, which writes over a failed or interrupted row. The row keeps the error, and the pull request's
 row and detail pane show it.
 
+A session is found by its window label, so a later session under the same label, such as a second
+review-code tab on the same pull request, is read as the recorded one until it closes.
+
 ## Revisit when
 
 A second agent tool carries a step, or a kind of signal arrives whose trigger has no stable id.

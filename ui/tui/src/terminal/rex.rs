@@ -5,6 +5,7 @@
 //! session holds the pane, lists that session's tabs, and a new tab names
 //! the session by the id the listing printed, so the tab opens where hub looked.
 
+use super::process::output_within;
 use super::window::OpenWindow;
 use anyhow::{bail, Context, Result};
 use domain::{AgentStatus, RexPane, RexSessionId};
@@ -111,23 +112,24 @@ fn show_window_args(
     ]
 }
 
-/// Every labelled tab open in the session that holds `pane`, with what its agent is doing for each
-/// tab labelled in `wanted`.
+/// Every tab in every Rex session, with the session that holds it, and what its agent is doing
+/// for each tab labelled in `wanted`.
+///
+/// Rex lists one session's windows per call, so the sessions are read first, then each one's
+/// windows: a session hub started stays counted and tracked after the TUI's tab moves to another
+/// session.
 ///
 /// A tab's state comes from the `program_status` of the pane it has focused, which Claude Code
 /// reports to Rex. Rex's schema lists five states, `idle`, `working`, `done`, `blocked` and
 /// `error`; only `working` and `done` map to labels of their own, and the rest, or none, read as
 /// waiting on me ([`AgentStatus::of_rex_state`]). A tab whose status call fails has no status,
 /// rather than failing the whole listing, and a tab not in `wanted` is not asked.
-pub(super) fn tabs(
-    pane: &RexPane,
-    wanted: &[String],
-) -> Result<Vec<(String, Option<AgentStatus>)>> {
-    let session = pane_session(pane)?;
-    let listing = run(&window_listing_args(&session)).context("rex window ls failed")?;
-    Ok(parse_tab_blocks(&listing)?
-        .into_iter()
-        .map(|(label, block)| {
+pub(super) fn every_tab(wanted: &[String]) -> Result<Vec<SessionTab>> {
+    let sessions = parse_sessions(&run(&["ls".into(), "--json".into()]).context("rex ls failed")?)?;
+    let mut tabs = Vec::new();
+    for (session, session_label) in sessions {
+        let listing = run(&window_listing_args(&session)).context("rex window ls failed")?;
+        for (label, block) in parse_tab_blocks(&listing)? {
             let status = match (wanted.contains(&label), block) {
                 (true, Some(block)) => run(&program_status_args(&session, &block))
                     .and_then(|answer| parse_program_state(&answer))
@@ -135,7 +137,46 @@ pub(super) fn tabs(
                     .map(|state| AgentStatus::of_rex_state(state.as_deref())),
                 (false, _) | (true, None) => None,
             };
-            (label, status)
+            tabs.push(SessionTab {
+                session_label: session_label.clone(),
+                label,
+                status,
+            });
+        }
+    }
+    Ok(tabs)
+}
+
+/// One tab, as [`every_tab`] lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct SessionTab {
+    /// The label of the session that holds it.
+    pub(super) session_label: String,
+    /// The tab's label.
+    pub(super) label: String,
+    /// What its agent is doing, when it was asked and said.
+    pub(super) status: Option<AgentStatus>,
+}
+
+/// Each session in a `rex ls --json` listing, with its label.
+///
+/// Returns an error when the output is not a listing of sessions.
+fn parse_sessions(listing: &str) -> Result<Vec<(RexSessionId, String)>> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(listing).context("rex ls printed something other than JSON")?;
+    let Some(sessions) = parsed.get("sessions").and_then(serde_json::Value::as_array) else {
+        bail!("rex ls printed no sessions array");
+    };
+    Ok(sessions
+        .iter()
+        .filter_map(|session| {
+            let id = RexSessionId::parse(session.get("session_id")?.as_str()?)?;
+            let label = session
+                .get("label")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Some((id, label))
         })
         .collect())
 }
@@ -245,9 +286,7 @@ pub(super) fn new_window(
 /// and anything `rex` printed would land on top of it. A failure carries
 /// `rex`'s stderr and never `args`, which hold the prompts and MCP config.
 fn run(args: &[OsString]) -> Result<String> {
-    let out = Command::new("rex")
-        .args(invocation(args))
-        .output()
+    let out = output_within(Command::new("rex").args(invocation(args)), RUN_TIMEOUT)
         .context("failed to run rex")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -265,6 +304,11 @@ fn run(args: &[OsString]) -> Result<String> {
 /// 2026-11-30 (Rex `0.1.0-preview.16`). `--autostart=false` stops a call from
 /// starting a server, because hub only ever talks to the Rex that encloses it.
 const OPTIONS: [&str; 3] = ["--timeout", "2s", "--autostart=false"];
+
+/// How long hub lets one `rex` run, whatever its own `--timeout` does, so a `rex` that never
+/// returns cannot hold the poll, or a start, forever. Above `--timeout`, which covers the
+/// connection and the request each, so a working call never meets it.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// `args` behind the options every `rex` call takes.
 fn invocation(args: &[OsString]) -> Vec<OsString> {
@@ -404,8 +448,8 @@ fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
 mod tests {
     use super::{
         invocation, new_window_args, parse_app_client, parse_pane_session, parse_program_state,
-        parse_tab_blocks, parse_window_listing, show_window_args, window_listing_args, RexClientId,
-        ENV, SHELL,
+        parse_sessions, parse_tab_blocks, parse_window_listing, show_window_args,
+        window_listing_args, RexClientId, ENV, SHELL,
     };
     use domain::RexSessionId;
     use proptest::prelude::*;
@@ -851,5 +895,37 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// `rex ls --json` as Rex printed it on 2026-12-16, with an escaped `&` in one label.
+    const SESSIONS: &str = r#"{
+  "sessions": [
+    {"session_id": "session:01a22d22-b030-7ad5-8ff5-ff34fb1df464", "label": "PRs"},
+    {"session_id": "session:01a25cba-a6e1-7d6d-a038-e5b2234f5377", "label": "Research \u0026 Design"}
+  ]
+}"#;
+
+    #[test]
+    fn every_session_rex_lists_is_read_with_its_label() {
+        let sessions = parse_sessions(SESSIONS).unwrap();
+        let read: Vec<(&str, &str)> = sessions
+            .iter()
+            .map(|(id, label)| (id.as_str(), label.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("session:01a22d22-b030-7ad5-8ff5-ff34fb1df464", "PRs"),
+                (
+                    "session:01a25cba-a6e1-7d6d-a038-e5b2234f5377",
+                    "Research & Design"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_listing_without_sessions_is_refused() {
+        assert!(parse_sessions("{}").is_err());
     }
 }

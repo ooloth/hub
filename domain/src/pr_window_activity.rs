@@ -20,12 +20,14 @@ pub enum PrWindowActivity {
 impl PrWindowActivity {
     /// The kind segment of the tmux name.
     ///
-    /// An investigation and every review share `pr`, so in tmux they share one window. Rex gives
-    /// each its own tab through [`Self::label`].
+    /// An investigation and a review open separate windows, so a review starts while an
+    /// investigation is open and neither is read as the other's session. Every review skill shares
+    /// `review`; Rex tells them apart through [`Self::label`].
     #[must_use]
     pub(crate) const fn tmux_kind(self) -> &'static str {
         match self {
-            Self::Investigate | Self::Review(_) => "pr",
+            Self::Investigate => "pr",
+            Self::Review(_) => "review",
             Self::Lazygit => "git",
             Self::Octo => "octo",
             Self::Diff => "diff",

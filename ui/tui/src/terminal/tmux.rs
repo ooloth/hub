@@ -1,11 +1,12 @@
 //! Every tmux invocation hub makes.
 
-use super::window::{Focus, OpenWindow};
+use super::process::output_within;
+use super::window::{Focus, ListedWindow, OpenWindow};
 use anyhow::{bail, Context, Result};
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 /// How long `tmux list-windows` may take. The TUI's poll asks every few seconds, and a tmux server
 /// that stops answering would otherwise hold the poll, and every automatic start, forever. A
@@ -31,6 +32,39 @@ pub(super) fn open_windows() -> Result<Vec<OpenWindow>> {
     Ok(parse_open_windows(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// The arguments to `tmux` that list every window on the server, in every session, each with
+/// its session's name: `<session>\t<window name>`.
+const fn every_window_args() -> [&'static str; 4] {
+    ["list-windows", "-a", "-F", "#{session_name}\t#W"]
+}
+
+/// Every window on the tmux server, in whichever session holds it, so a session hub started
+/// stays counted and tracked after the TUI moves to another session.
+pub(super) fn every_window() -> Result<Vec<ListedWindow>> {
+    let out = output_within(Command::new("tmux").args(every_window_args()), LIST_TIMEOUT)
+        .context("failed to run tmux list-windows -a")?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        bail!("tmux list-windows -a failed: {stderr}");
+    }
+    Ok(parse_every_window(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Reads `tmux list-windows -a -F '#{session_name}\t#W'` output. A line without a tab is not a
+/// window and is skipped.
+fn parse_every_window(listing: &str) -> Vec<ListedWindow> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (session, name) = line.split_once('\t')?;
+            Some(ListedWindow {
+                session: session.to_string(),
+                name: name.to_string(),
+            })
+        })
+        .collect()
+}
+
 /// Moves the session to the window with this id.
 ///
 /// Selected by id rather than by name. Window names are
@@ -47,31 +81,6 @@ pub(super) fn select_window(id: &str) -> Result<()> {
         bail!("tmux select-window failed for {id} with {status}");
     }
     Ok(())
-}
-
-/// Runs `command` to the end, or kills it and fails once `limit` has passed.
-///
-/// Its output is read after it exits, which holds for a listing far smaller than a pipe's buffer.
-/// Blocking, since the poll runs on a blocking thread; the async twin for `git fetch` is
-/// `output_within` in `workflows/src/fetch.rs`.
-fn output_within(command: &mut Command, limit: Duration) -> Result<Output> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let deadline = Instant::now() + limit;
-    loop {
-        if child.try_wait()?.is_some() {
-            return Ok(child.wait_with_output()?);
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("timed out after {}s", limit.as_secs_f32());
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// Opens a window named `name` running `command`, moving the session to it when `focus` is
@@ -140,8 +149,9 @@ fn parse_open_windows(listing: &str) -> Vec<OpenWindow> {
 
 #[cfg(test)]
 mod tests {
-    use super::{new_window_args, output_within, parse_open_windows};
+    use super::{every_window_args, new_window_args, parse_every_window, parse_open_windows};
     use crate::terminal::window::Focus;
+    use crate::terminal::window::ListedWindow;
     use std::ffi::OsString;
     use std::path::Path;
 
@@ -182,18 +192,6 @@ mod tests {
     }
 
     #[test]
-    fn a_command_that_outlives_its_time_is_stopped_with_an_error() {
-        let started = std::time::Instant::now();
-        let result = output_within(
-            std::process::Command::new("sleep").arg("10"),
-            std::time::Duration::from_millis(100),
-        );
-        let message = format!("{:#}", result.unwrap_err());
-        assert!(message.contains("timed out"), "{message}");
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
-    }
-
-    #[test]
     fn a_listing_pairs_each_id_with_its_name() {
         let parsed = parse_open_windows("@0 nvim\n@7 hub:pr:330\n");
         let pairs: Vec<(String, String)> = parsed
@@ -219,6 +217,30 @@ mod tests {
     #[test]
     fn a_line_without_a_delimiter_is_not_a_window() {
         assert!(parse_open_windows("garbage\n").is_empty());
+    }
+
+    /// The every-session listing names each window's session, so a window open where the TUI is
+    /// not is still counted, and a name with spaces in either part survives.
+    #[test]
+    fn an_every_session_listing_names_each_windows_session() {
+        assert_eq!(
+            parse_every_window("work\thub:review:12\nhub qa\tmy long name\ngarbage\n"),
+            vec![
+                ListedWindow {
+                    session: "work".to_string(),
+                    name: "hub:review:12".to_string()
+                },
+                ListedWindow {
+                    session: "hub qa".to_string(),
+                    name: "my long name".to_string()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn every_session_is_listed() {
+        assert!(every_window_args().contains(&"-a"));
     }
 
     #[test]

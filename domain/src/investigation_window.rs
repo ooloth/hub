@@ -725,24 +725,31 @@ mod tests {
         );
     }
 
-    /// In Rex an investigation and each review have their own tab; in tmux they share
-    /// `hub:pr:12`.
+    /// In tmux a pull request's investigation and its reviews open separate windows, as their
+    /// Rex tabs already are, so a review started while the investigation is open starts (#425),
+    /// and an investigation window is never read as a recorded review session. Every review
+    /// skill shares `hub:review:12`, as hub starts only one review on a pull request at a time.
     #[test]
-    fn a_prs_investigation_and_reviews_share_a_tmux_name_but_not_a_label() {
-        let windows = [
+    fn a_prs_investigation_and_its_reviews_have_separate_tmux_windows() {
+        let investigation = on_pr(
+            &short("hub"),
+            &hub_repo(),
+            12,
             PrWindowActivity::Investigate,
-            PrWindowActivity::Review(ReviewSkill::ReviewCode),
-            PrWindowActivity::Review(ReviewSkill::ReviewConverge),
-            PrWindowActivity::Review(ReviewSkill::ReviewPrCommentsConverge),
-        ]
-        .map(|activity| on_pr(&short("hub"), &hub_repo(), 12, activity));
-        let labels: std::collections::HashSet<&str> = windows
-            .iter()
-            .map(|window| window.label().as_str())
-            .collect();
-        assert_eq!(labels.len(), 4);
-        for window in &windows {
-            assert_eq!(window.to_string(), "hub:pr:12");
+        );
+        assert_eq!(investigation.to_string(), "hub:pr:12");
+        for skill in [
+            ReviewSkill::ReviewCode,
+            ReviewSkill::ReviewConverge,
+            ReviewSkill::ReviewPrCommentsConverge,
+        ] {
+            let review = on_pr(
+                &short("hub"),
+                &hub_repo(),
+                12,
+                PrWindowActivity::Review(skill),
+            );
+            assert_eq!(review.to_string(), "hub:review:12");
         }
     }
 }

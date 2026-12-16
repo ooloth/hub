@@ -25,7 +25,8 @@ The event loop runs on tokio and multiplexes these sources with `tokio::select!`
   replace the list, and the daemon's record decides the status bar's warning
 - `mpsc::Receiver<Result<Refresh>>` — results from background fetches
 - `tokio::time::interval` (3 s) — an ask, on a blocking thread and one at a time, of every tab
-  open in the TUI's session, with each review tab's status
+  open in every session of the terminal, with each review tab's status, so a session hub
+  started still counts after the TUI moves to another session
 - `mpsc::Receiver` — the answer to that ask
 - `mpsc::Receiver` — what each automatic launch, run off the loop, reports back
 
