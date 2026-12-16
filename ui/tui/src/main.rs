@@ -430,11 +430,9 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
         }
-        Launch::Vulnerability {
-            repo,
-            package,
-            alerts,
-        } => handle_launch_vulnerability(app, config, &repo, &package, &alerts).await,
+        Launch::Vulnerability { repo, alerts } => {
+            handle_launch_vulnerability(app, config, &repo, &alerts).await;
+        }
         Launch::Pr {
             repo,
             number,
@@ -634,13 +632,12 @@ async fn handle_launch_vulnerability(
     app: &mut App,
     config: &config::Config,
     repo: &domain::RepoSlug,
-    package: &str,
     alerts: &[domain::AlertNumber],
 ) {
     let Some(project) = tracked_project(app, config, repo) else {
         return;
     };
-    let window = domain::InvestigationWindow::vulnerability(&project.window_project(), package);
+    let window = domain::InvestigationWindow::vulnerability(&project.window_project(), alerts);
     let result = investigations::launch(
         investigations::vulnerability::config(repo, alerts),
         &window,

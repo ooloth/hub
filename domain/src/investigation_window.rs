@@ -1,11 +1,13 @@
 //! What hub calls the windows it opens: a tmux window's name, and a Rex tab's label.
 
 use crate::window_segment::{clamp, segment, short_hash};
-use crate::{Authorship, PrWindowActivity, ProjectShortName, RexLabel, WindowProject};
+use crate::{AlertNumber, Authorship, PrWindowActivity, ProjectShortName, RexLabel, WindowProject};
 
 /// Longest tmux window name hub will produce. Beyond this the tmux status bar
-/// crowds out everything else.
-const MAX_LEN: usize = 40;
+/// crowds out everything else. It is 43 rather than 40 so that a kind of up to
+/// 8 characters, such as `security`, fits beside a full project name and
+/// discriminator.
+const MAX_LEN: usize = 43;
 
 /// Budgets for the three segments. They sum, with the two separators, to
 /// exactly `MAX_LEN`, which is what makes the length postcondition in `build`
@@ -15,7 +17,8 @@ const MAX_LEN: usize = 40;
 /// `michaeluloth-com` and `advent-of-code-2015` both fit, and shortening is
 /// the rare fallback rather than the common case.
 const MAX_PROJECT: usize = crate::ProjectShortName::MAX_LEN;
-const MAX_KIND: usize = 5;
+/// Long enough for every kind hub names, the longest being `security`.
+const MAX_KIND: usize = 8;
 const MAX_DISCRIMINATOR: usize = 13;
 
 /// Length of the hash that *is* an alert's identity. Every distinct alert
@@ -115,15 +118,31 @@ impl InvestigationWindow {
         })
     }
 
-    /// Window for a discussion of how to fix a vulnerable package.
+    /// Window for a discussion of how to fix a vulnerable package, given its alerts most severe
+    /// first.
     ///
-    /// Named by package, so a later launch on the same package finds the window already
-    /// discussing it.
+    /// Named by the most severe alert, the one the row's link opens, so a later launch on the
+    /// same row finds the window already discussing it. The package's name, which comes from
+    /// outside hub, reaches neither the window nor the tab.
+    ///
+    /// # Panics
+    /// If `alerts` is empty. A vulnerable package always has at least one alert.
     #[must_use]
-    pub fn vulnerability(project: &WindowProject, package: &str) -> Self {
-        Self::for_project(project, "vuln", &segment(package), |short| {
-            RexLabel::vulnerability(short, package)
-        })
+    pub fn vulnerability(project: &WindowProject, alerts: &[AlertNumber]) -> Self {
+        assert!(
+            !alerts.is_empty(),
+            "a vulnerability window names at least one alert"
+        );
+        let most_severe = match alerts.first() {
+            Some(alert) => *alert,
+            None => unreachable!("a vulnerability window names at least one alert"),
+        };
+        Self::for_project(
+            project,
+            "security",
+            &most_severe.get().to_string(),
+            |short| RexLabel::vulnerability(short, alerts),
+        )
     }
 
     /// Window for an investigation of a log alert.
@@ -238,6 +257,7 @@ impl std::fmt::Display for InvestigationWindow {
 #[cfg(test)]
 mod tests {
     use super::{AlertSource, InvestigationWindow, MAX_LEN};
+    use crate::AlertNumber;
     use crate::{
         Authorship, GitHubLogin, PrWindowActivity, ProjectShortName, RepoSlug, ReviewSkill,
         WindowProject,
@@ -289,9 +309,10 @@ mod tests {
     fn vulnerability(
         short: &ProjectShortName,
         repo: &RepoSlug,
-        package: &str,
+        alerts: &[u64],
     ) -> InvestigationWindow {
-        InvestigationWindow::vulnerability(&project(short, repo), package)
+        let alerts: Vec<AlertNumber> = alerts.iter().copied().map(AlertNumber::new).collect();
+        InvestigationWindow::vulnerability(&project(short, repo), &alerts)
     }
 
     fn alert(
@@ -443,7 +464,7 @@ mod tests {
     #[case(lazygit(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:git:330")]
     #[case(octo(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:octo:330")]
     #[case(diff(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:diff:330")]
-    #[case(vulnerability(&of("ooloth/hub"), &slug("ooloth/hub"), "cross-spawn"), "hub:vuln:cross-spawn")]
+    #[case(vulnerability(&of("ooloth/hub"), &slug("ooloth/hub"), &[384, 397]), "hub:security:384")]
     fn the_owner_is_dropped_and_the_kind_names_the_window(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
@@ -603,7 +624,7 @@ mod tests {
                 issue(&project, &hub_repo(), number),
                 ci(&project, &hub_repo(), &text),
                 alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
-                vulnerability(&project, &hub_repo(), &text),
+                vulnerability(&project, &hub_repo(), &[number]),
             ] {
                 let label = window.label().as_str();
                 let rest = label.strip_prefix(project.as_str());
@@ -622,6 +643,12 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "a vulnerability window names at least one alert")]
+    fn a_vulnerability_window_without_alerts_is_a_programmer_error() {
+        let _ = vulnerability(&short("hub"), &hub_repo(), &[]);
+    }
+
+    #[test]
     #[should_panic(expected = "signal number must be positive")]
     fn a_zero_signal_number_is_a_programmer_error() {
         let _ = pr(&of("ooloth/hub"), &slug("ooloth/hub"), 0);
@@ -635,7 +662,12 @@ mod tests {
     #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
     #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
     #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
-    #[case(vulnerability(&short("hub"), &hub_repo(), "cross-spawn"), "hub vuln cross-spawn: discuss")]
+    #[case(vulnerability(&short("hub"), &hub_repo(), &[384]), "hub security#384: discuss")]
+    #[case(vulnerability(&short("hub"), &hub_repo(), &[384, 397, 401]), "hub security#384,397,401: discuss")]
+    #[case(
+        vulnerability(&short("atlas"), &hub_repo(), &[384, 397, 401, 402, 410, 411, 412]),
+        "atlas security#384,397,401 +4: discuss"
+    )]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "hub GCP prod boom: investigate")]
     #[case(

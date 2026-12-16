@@ -449,7 +449,6 @@ pub(crate) enum Launch {
     },
     Vulnerability {
         repo: domain::RepoSlug,
-        package: String,
         alerts: Vec<domain::AlertNumber>,
     },
     #[cfg(feature = "private")]

@@ -1,7 +1,7 @@
 //! The label a Rex tab hub opens carries, such as `hub#205: investigate` (decision 035).
 
 use crate::window_segment::{segment, short_hash};
-use crate::{Authorship, ProjectShortName};
+use crate::{AlertNumber, Authorship, ProjectShortName};
 
 /// Longest label hub gives a tab.
 const MAX_LABEL: usize = 120;
@@ -15,6 +15,9 @@ const MAX_ENV: usize = 20;
 
 /// Length of the hash that keeps apart two texts whose excerpts would otherwise read the same.
 const HASH_LEN: usize = 6;
+
+/// Most alert numbers a vulnerability tab lists before it counts the rest.
+const ALERTS_SHOWN: usize = 3;
 
 /// Stands in for text that cleans to nothing.
 const EMPTY_TEXT: &str = "unnamed";
@@ -54,11 +57,29 @@ impl RexLabel {
         ))
     }
 
-    /// `<project> vuln <package>: discuss`, for the session that discusses how to fix it.
-    pub(crate) fn vulnerability(project: &ProjectShortName, package: &str) -> Self {
+    /// `<project> security#<n>,<n>: discuss`, naming every alert in the row most severe first,
+    /// as an issue or pull request tab names its number. Past three alerts it names the first
+    /// three and counts the rest, as `atlas security#384,397,401 +4: discuss`.
+    ///
+    /// # Panics
+    /// If `alerts` is empty. A vulnerable package always has at least one alert.
+    pub(crate) fn vulnerability(project: &ProjectShortName, alerts: &[AlertNumber]) -> Self {
+        assert!(
+            !alerts.is_empty(),
+            "a vulnerability tab names at least one alert"
+        );
+        let shown: Vec<String> = alerts
+            .iter()
+            .take(ALERTS_SHOWN)
+            .map(|alert| alert.get().to_string())
+            .collect();
+        let rest = match alerts.len().saturating_sub(ALERTS_SHOWN) {
+            0 => String::new(),
+            hidden => format!(" +{hidden}"),
+        };
         Self::new(format!(
-            "{project} vuln {}: discuss",
-            excerpt(package, package)
+            "{project} security#{}{rest}: discuss",
+            shown.join(",")
         ))
     }
 

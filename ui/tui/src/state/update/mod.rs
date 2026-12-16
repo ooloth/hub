@@ -580,7 +580,6 @@ mod tests {
             selected_launch(&app),
             Some(Launch::Vulnerability {
                 repo: domain::RepoSlug::new("owner", "repo"),
-                package: "cross-spawn".to_string(),
                 alerts: vec![domain::AlertNumber::new(200), domain::AlertNumber::new(196)],
             })
         );

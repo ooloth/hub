@@ -362,7 +362,6 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
         }),
         StatusItem::Vulnerability(v) => Some(Launch::Vulnerability {
             repo: v.repo().clone(),
-            package: v.package().name().to_string(),
             alerts: v.alerts().iter().map(|alert| alert.number).collect(),
         }),
         StatusItem::Linear(_) => None,
