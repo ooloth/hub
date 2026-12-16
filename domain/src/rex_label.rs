@@ -1,13 +1,13 @@
 //! The label a Rex tab hub opens carries, such as `hub#205: investigate` (decision 035).
 
 use crate::window_segment::{segment, short_hash};
-use crate::{Authorship, ProjectShortName};
+use crate::{Authorship, ProjectShortName, VulnerablePackageName};
 
 /// Longest label hub gives a tab.
 const MAX_LABEL: usize = 120;
 
-/// Longest piece of a signal's own text, such as an alert's excerpt, a CI workflow's name or a
-/// media item's title, that a label carries.
+/// Longest piece of a signal's own text, such as an alert's excerpt, a CI workflow's name, a
+/// package's ecosystem and name, or a media item's title, that a label carries.
 const MAX_TEXT: usize = 40;
 
 /// Longest environment name a label carries.
@@ -51,6 +51,19 @@ impl RexLabel {
         Self::new(format!(
             "{project} CI {}: investigate",
             excerpt(workflow, workflow)
+        ))
+    }
+
+    /// `<project> security <ecosystem>/<package>: discuss`, such as
+    /// `hub security npm/cross-spawn: discuss`. The ecosystem and name stay the same while any of
+    /// the package's alerts is open, so a later launch finds the tab whichever alerts have opened
+    /// or closed since.
+    pub(crate) fn security(project: &ProjectShortName, package: &VulnerablePackageName) -> Self {
+        let full = format!("{}/{}", package.ecosystem(), package.name());
+        let identity = format!("{}\u{1}{}", package.ecosystem(), package.name());
+        Self::new(format!(
+            "{project} security {}: discuss",
+            excerpt(&full, &identity)
         ))
     }
 

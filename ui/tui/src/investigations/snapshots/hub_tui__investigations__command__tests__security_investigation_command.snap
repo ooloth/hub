@@ -1,0 +1,12 @@
+---
+source: ui/tui/src/investigations/command.rs
+expression: "compose_for_snapshot(config, Some(CLEANUP), Some(DATA_PATH))"
+---
+cwd: /tmp/hub-test-worktree
+env:
+  HUB_LAUNCHER=claude
+  HUB_SYSTEM_PROMPT=<system prompt starting "Dependabot security alerts on ooloth/michaeluloth.com. Recommend how to fix them; make no changes until the user approves an approach.">
+  HUB_TASK_PROMPT=/discuss https://github.com/ooloth/michaeluloth.com/security/dependabot/200 https://github.com/ooloth/michaeluloth.com/security/dependabot/196
+What each alert's advisory says, read with the Read tool:
+/tmp/hub-supporting-data-000.json
+shell: "$HUB_LAUNCHER" --permission-mode auto --strict-mcp-config --model opus --allowedTools 'Bash,Read,Edit,Write,Glob,Grep' --append-system-prompt "$HUB_SYSTEM_PROMPT" "$HUB_TASK_PROMPT"; echo hub-test-cleanup

@@ -23,7 +23,7 @@ mod tests {
     use crate::investigations::LaunchConfig;
 
     /// The prompt as the agent receives it. Supplied with a path because the
-    /// Loki and GCP prompts carry a supporting-data segment.
+    /// Loki, GCP and security prompts carry a supporting-data segment.
     fn rendered(cfg: &LaunchConfig) -> String {
         cfg.prompt
             .render(Some(std::path::Path::new("/tmp/supporting-data.json")))

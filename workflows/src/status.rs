@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 25;
+pub const SCHEMA_VERSION: i32 = 28;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -52,6 +52,8 @@ pub enum StatusItem {
     Loki(domain::LokiEntry),
     /// A GCP log alert entry.
     Gcp(domain::GcpEntry),
+    /// A vulnerable package, with every open Dependabot alert about it in one repository.
+    Security(domain::VulnerablePackage),
     /// A blocked media download (private).
     #[cfg(feature = "private")]
     MediaBlocked(crate::private::status::BlockedItem),
@@ -80,6 +82,7 @@ impl StatusItem {
             Self::Linear(l) => l.urgency,
             Self::Loki(l) => l.urgency,
             Self::Gcp(g) => g.urgency,
+            Self::Security(v) => v.urgency(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.urgency,
             #[cfg(feature = "private")]
@@ -99,6 +102,7 @@ impl StatusItem {
             Self::Linear(l) => l.age,
             Self::Loki(l) => l.age,
             Self::Gcp(g) => g.age,
+            Self::Security(v) => v.age(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.age,
             #[cfg(feature = "private")]
@@ -165,6 +169,8 @@ pub struct StatusParams {
     pub issue_repos: Vec<String>,
     /// `(owner/repo, workflow_name)` pairs for CI failure fetching.
     pub ci_repos: Vec<(String, String)>,
+    /// GitHub repositories to fetch open Dependabot alerts from.
+    pub dependabot_alert_repos: Vec<domain::RepoSlug>,
     /// Linear API token, if Linear is configured.
     pub linear_token: Option<Secret<String>>,
     /// Names of private workflows to run.
@@ -240,6 +246,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         pr_authors_to_check,
         issue_repos,
         ci_repos,
+        dependabot_alert_repos,
         linear_token,
         private_workflow_names,
         loki_envs,
@@ -304,11 +311,12 @@ fn sources(params: StatusParams) -> Vec<Source> {
         }));
     }
 
-    let (token, repos) = (github_token, ci_repos);
+    let (token, repos) = (github_token.clone(), ci_repos);
     sources.push(Source::new("github ci failures", async move {
         let failures = clients::github::ci_failures(token.expose_secret(), &repos).await?;
         Ok(answer(failures.into_iter().map(StatusItem::Ci)))
     }));
+    sources.extend(dependabot_sources(&github_token, dependabot_alert_repos));
 
     // Without a token Linear is not configured, so it is not asked. Asking would count an empty
     // answer as Linear having answered, and an outage of every other source would then read as a
@@ -352,6 +360,23 @@ fn sources(params: StatusParams) -> Vec<Source> {
     sources
 }
 
+/// One source per repository, so a repository whose alerts are turned off is named as failed and
+/// the others' alerts still show. A project that lists none adds none.
+fn dependabot_sources(
+    github_token: &Secret<String>,
+    repos: Vec<domain::RepoSlug>,
+) -> impl Iterator<Item = Source> {
+    let github_token = github_token.clone();
+    repos.into_iter().map(move |repo| {
+        let token = github_token.clone();
+        Source::new(format!("github dependabot alerts ({repo})"), async move {
+            let alerts = clients::github::dependabot_alerts(token.expose_secret(), &repo).await?;
+            let packages = domain::vulnerable_packages(&repo, alerts, chrono::Utc::now());
+            Ok(answer(packages.into_iter().map(StatusItem::Security)))
+        })
+    })
+}
+
 /// A source's own answer, holding `items`.
 fn answer(items: impl IntoIterator<Item = StatusItem>) -> SourceAnswer {
     SourceAnswer::Own(items.into_iter().collect())
@@ -391,6 +416,7 @@ mod tests {
             pr_authors_to_check: vec![],
             issue_repos: vec![],
             ci_repos: vec![],
+            dependabot_alert_repos: vec![],
             linear_token: None,
             private_workflow_names: vec![],
             loki_envs: vec![loki_env(None)],
@@ -441,6 +467,42 @@ mod tests {
 
         assert!(
             names.iter().any(|name| name == "linear issues"),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn dependabot_alerts_are_asked_once_for_each_repo_that_lists_them() {
+        let names = source_names(StatusParams {
+            dependabot_alert_repos: vec![
+                domain::RepoSlug::new("ooloth", "hub"),
+                domain::RepoSlug::new("ooloth", "michaeluloth.com"),
+            ],
+            ..params()
+        });
+
+        let alert_sources: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|name| name.starts_with("github dependabot alerts"))
+            .collect();
+        assert_eq!(
+            alert_sources,
+            vec![
+                "github dependabot alerts (ooloth/hub)",
+                "github dependabot alerts (ooloth/michaeluloth.com)",
+            ]
+        );
+    }
+
+    #[test]
+    fn dependabot_alerts_are_not_asked_when_no_repo_lists_them() {
+        let names = source_names(params());
+
+        assert!(
+            !names
+                .iter()
+                .any(|name| name.starts_with("github dependabot alerts")),
             "{names:?}"
         );
     }
@@ -678,6 +740,44 @@ mod tests {
         })
     }
 
+    /// One vulnerable package with two alerts, one fixed and one development-only.
+    fn vulnerable_package(repo: &domain::RepoSlug) -> StatusItem {
+        let opened_at = chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .to_utc();
+        let alert = |number, severity, scope, fixed_in: Option<&str>| domain::DependabotAlert {
+            number: domain::AlertNumber::new(number),
+            package: domain::VulnerablePackageName::new("npm", "cross-spawn").unwrap(),
+            severity,
+            scope,
+            fixed_in: fixed_in.map(str::to_string),
+            opened_at,
+            advisory: domain::Advisory {
+                summary: domain::UntrustedText::new(format!("advisory {number}")),
+                description: domain::UntrustedText::new("What the advisory says."),
+            },
+        };
+        let rows = domain::vulnerable_packages(
+            repo,
+            vec![
+                alert(
+                    200,
+                    domain::AlertSeverity::High,
+                    domain::DependencyScope::Runtime,
+                    Some("7.1.1"),
+                ),
+                alert(
+                    196,
+                    domain::AlertSeverity::Critical,
+                    domain::DependencyScope::Development,
+                    None,
+                ),
+            ],
+            opened_at + chrono::Duration::days(14),
+        );
+        StatusItem::Security(rows.into_iter().next().unwrap())
+    }
+
     /// One signal of each public kind, with every optional field set and every list holding
     /// an entry.
     fn every_public_signal() -> Vec<StatusItem> {
@@ -728,7 +828,7 @@ mod tests {
             StatusItem::Gcp(domain::GcpEntry {
                 title: "worker errors".to_string(),
                 project: "myapp".to_string(),
-                repo,
+                repo: repo.clone(),
                 env: "staging".to_string(),
                 message: domain::UntrustedText::new("a gcp message"),
                 line: domain::UntrustedText::new("{\"message\":\"a gcp message\"}"),
@@ -738,6 +838,7 @@ mod tests {
                 url: "https://console.cloud.google.com/logs".to_string(),
                 gcp_project: "myapp-staging".to_string(),
             }),
+            vulnerable_package(&repo),
         ];
         // A compile error here means a public kind of signal was added: add one of it, with
         // every field filled, to the list above, then add its arm. The private kinds share the
@@ -749,7 +850,8 @@ mod tests {
                 | StatusItem::Ci(_)
                 | StatusItem::Linear(_)
                 | StatusItem::Loki(_)
-                | StatusItem::Gcp(_) => {}
+                | StatusItem::Gcp(_)
+                | StatusItem::Security(_) => {}
                 #[cfg(feature = "private")]
                 _ => {}
             }

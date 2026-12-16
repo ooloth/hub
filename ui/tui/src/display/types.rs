@@ -81,7 +81,7 @@ impl Category {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Prs => "PRs",
-            Self::Issues => "Issues",
+            Self::Issues => "Issues & security",
             Self::Errors => "Errors",
         }
     }

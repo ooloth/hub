@@ -186,6 +186,7 @@ mod tests {
     #[rstest]
     #[case("github-ci", WorkflowConfig::GithubCi { lookback: None })]
     #[case("github-issues", WorkflowConfig::GithubIssues {})]
+    #[case("github-dependabot-alerts", WorkflowConfig::GithubDependabotAlerts {})]
     #[case("github-prs", WorkflowConfig::GithubPrs { teammates_only: false, include_authors: vec![], exclude_authors: vec![] })]
     fn all_workflow_types_parse_with_name_only(
         #[case] name: &str,

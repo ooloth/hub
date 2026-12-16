@@ -1,12 +1,12 @@
 //! The workflows a `[[project.workflow]]` or `[[project.environment.workflow]]` entry names, and
 //! the keys each one reads.
-// `deny_unknown_fields` makes serde generate an empty field enum for `GithubIssues {}`, which has
-// no keys, and clippy's `empty_enums` refuses it inside the derive's output, where an attribute on
-// `WorkflowConfig` does not reach. Making `GithubIssues` a unit variant would silence the lint and
-// also let it accept any key, so the lint is allowed for this file alone, which holds nothing else.
+// `deny_unknown_fields` makes serde generate an empty field enum for each variant with no keys,
+// and clippy's `empty_enums` refuses it inside the derive's output, where an attribute on
+// `WorkflowConfig` does not reach. Making them unit variants would silence the lint and also let
+// them accept any key, so the lint is allowed for this file alone, which holds nothing else.
 #![allow(
     clippy::empty_enums,
-    reason = "serde's derive generates an empty field enum for the key-less GithubIssues"
+    reason = "serde's derive generates an empty field enum for each key-less variant"
 )]
 
 use serde::Deserialize;
@@ -42,6 +42,11 @@ pub enum WorkflowConfig {
     /// Poll open GitHub issues for a repo (`name = "github-issues"`).
     #[serde(rename = "github-issues")]
     GithubIssues {},
+    /// Poll open Dependabot security alerts for a repo (`name = "github-dependabot-alerts"`).
+    ///
+    /// These are the alerts on the repo's security tab, not Dependabot's pull requests.
+    #[serde(rename = "github-dependabot-alerts")]
+    GithubDependabotAlerts {},
     /// Query Google Cloud Logging (`name = "gcp-logs"`).
     #[serde(rename = "gcp-logs")]
     GcpLogs {

@@ -195,6 +195,7 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
         pr_authors_to_check: config.pr_authors_to_check(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
+        dependabot_alert_repos: config.github_dependabot_alert_repos(),
         linear_token: config.linear_token.clone(),
         private_workflow_names: config.private_monitor_workflow_names(),
         loki_envs: config.loki_envs(),
@@ -236,6 +237,7 @@ fn request_refresh(
             pr_authors_to_check: config.pr_authors_to_check(),
             issue_repos: config.github_issue_repos(),
             ci_repos: config.github_ci_repos(),
+            dependabot_alert_repos: config.github_dependabot_alert_repos(),
             linear_token: config.linear_token.clone(),
             private_workflow_names: config.private_monitor_workflow_names(),
             loki_envs: config.loki_envs(),
@@ -427,6 +429,9 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
             author,
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
+        }
+        Launch::Security { package } => {
+            handle_launch_security(app, config, &package).await;
         }
         Launch::Pr {
             repo,
@@ -623,6 +628,26 @@ async fn handle_launch_issue(
     report_launch(app, result);
 }
 
+async fn handle_launch_security(
+    app: &mut App,
+    config: &config::Config,
+    package: &domain::VulnerablePackage,
+) {
+    let Some(project) = tracked_project(app, config, package.repo()) else {
+        return;
+    };
+    let window =
+        domain::InvestigationWindow::security(&project.window_project(), package.package());
+    let result = investigations::launch(
+        investigations::security::config(package),
+        &window,
+        investigations::WorktreeSpec::EphemeralFresh { project },
+        config,
+    )
+    .await;
+    report_launch(app, result);
+}
+
 async fn handle_launch_pr(
     app: &mut App,
     config: &config::Config,
@@ -731,7 +756,7 @@ async fn handle_launch_gcp(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;
@@ -764,7 +789,7 @@ async fn handle_launch_loki(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;

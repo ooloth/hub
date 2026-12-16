@@ -160,6 +160,7 @@
       "oneOf": [
         { "$ref": "#/definitions/workflow_gcp_logs" },
         { "$ref": "#/definitions/workflow_github_ci" },
+        { "$ref": "#/definitions/workflow_github_dependabot_alerts" },
         { "$ref": "#/definitions/workflow_github_issues" },
         { "$ref": "#/definitions/workflow_github_prs" },
         { "$ref": "#/definitions/workflow_loki_logs" }
@@ -170,6 +171,7 @@
       "oneOf": [
         { "$ref": "#/definitions/workflow_gcp_logs" },
         { "$ref": "#/definitions/workflow_github_ci" },
+        { "$ref": "#/definitions/workflow_github_dependabot_alerts" },
         { "$ref": "#/definitions/workflow_github_issues" },
         { "$ref": "#/definitions/workflow_github_prs" },
         { "$ref": "#/definitions/workflow_loki_logs" },
@@ -208,6 +210,15 @@
           "type": "string",
           "description": "How far back to search for failures — e.g. '24h', '48h', '7d'. Default: '24h'."
         }
+      }
+    },
+    "workflow_github_dependabot_alerts": {
+      "type": "object",
+      "description": "Surfaces the repo's open Dependabot security alerts, one row per vulnerable package, grouped under the repo. These are the alerts on the security tab, not Dependabot's pull requests. Reads repo from parent project. Uses [credentials] github_token, which needs the classic repo or security_events scope, or the fine-grained Dependabot alerts read permission.",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "github-dependabot-alerts" }
       }
     },
     "workflow_github_issues": {
@@ -280,6 +291,7 @@
             "enum": [
               "gcp-logs",
               "github-ci",
+              "github-dependabot-alerts",
               "github-issues",
               "github-prs",
               "loki-logs"

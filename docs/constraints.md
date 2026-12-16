@@ -67,6 +67,23 @@ established, so a reader can tell how far to trust it and when to check it again
   branch creation with its time and the commit it left, newest first. It reached back to the
   creation of ooloth/hub (2026-04-16) when read on 2026-10-19. Once a branch is deleted, its newest
   activity leaves the all-zero commit. Nothing in hub reads it.
+- **The Dependabot alerts list pages only by cursor, refuses a repository whose alerts are off,
+  and serves one page in about a second.** `GET /repos/{owner}/{repo}/dependabot/alerts` answers
+  `400` "Pagination using the `page` parameter is not supported" to a `page` parameter, and its
+  `Link` header's `rel="next"` carries an `after` cursor instead. A repository with Dependabot
+  alerts turned off answers `403` "Dependabot alerts are disabled for this repository". Both were
+  seen on 2026-12-15 through the `gh` CLI. On the same day a page of 100 open alerts took about a
+  second, and the watched repository with the most open alerts had 531, six pages. The endpoint
+  accepts a classic token with `repo` or `security_events`, as its `X-Accepted-OAuth-Scopes`
+  header said. GitHub's REST reference for
+  [the endpoint](https://docs.github.com/en/rest/dependabot/alerts#list-dependabot-alerts-for-a-repository)
+  says a fine-grained token needs the "Dependabot alerts" repository permission (read).
+- **Each Dependabot alert carries its whole advisory, so pages are large, and GitHub compresses
+  them for a client that asks.** The five open alerts on ooloth/michaeluloth.com captured on
+  2026-12-15 (`clients/src/github/dependabot_alerts/michaeluloth_com_alerts.json`) take 56,625
+  bytes as JSON, from 3.4 KB to 36 KB each, and 17,501 bytes gzipped. On the same day
+  `api.github.com` answered a request sent with `Accept-Encoding: gzip` with
+  `content-encoding: gzip`.
 
 ## terminal-notifier
 

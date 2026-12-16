@@ -5,7 +5,8 @@
 //!
 //! A PR worktree is removed when its remote head branch is deleted. An
 //! investigation worktree is removed by its window's command when the agent
-//! exits, or by `remove_investigation_worktree` when the window never opened.
+//! exits and it holds no uncommitted or unpushed work, or by
+//! `remove_investigation_worktree` when the window never opened.
 //! See `docs/architecture/worktrees.md`.
 
 use anyhow::{Context, Result};
@@ -203,11 +204,13 @@ pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> 
 
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
 ///
-/// Returns the worktree path under `bare`. The caller is responsible for
-/// removing it when done, with [`remove_investigation_worktree`].
+/// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
+/// its agent exits, unless it holds work that is not pushed
+/// (`docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md`), or
+/// [`remove_investigation_worktree`] when that window never opened.
 ///
-/// Use this at investigation launch time (CI, Issue) where the agent needs a
-/// stable, isolated worktree starting from the latest trunk state. Prefer this over
+/// Every investigation that runs in a repository uses this at launch, because the agent
+/// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
 /// opening the default-branch worktree directly — that worktree is reset
 /// unconditionally by every TUI refresh, so it is not safe for any agent that runs
 /// longer than the refresh interval.
@@ -288,12 +291,12 @@ pub async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
 
 /// Creates a fresh detached-HEAD investigation worktree under `bare` at a timestamped path.
 ///
-/// Returns the worktree path. The caller is responsible for removing it
-/// when done, with [`remove_investigation_worktree`].
+/// Returns the worktree path, which the caller of
+/// [`fetch_and_create_investigation_worktree`] removes as that function says.
 ///
 /// # Errors
 /// Returns an error if a git operation fails.
-pub async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
+async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     let bare_str = bare.to_string_lossy().into_owned();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -322,10 +325,11 @@ pub async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     Ok(worktree)
 }
 
-/// Removes an investigation worktree from `bare`, as its window's cleanup would have.
+/// Removes an investigation worktree from `bare`, whatever it holds.
 ///
-/// For a launch that created the worktree and then could not open the window that was to
-/// remove it.
+/// Only for a launch that created the worktree and then could not open the window that was to
+/// remove it, since nothing could have been written there. A window that opened removes its
+/// worktree only when it holds no unpushed work.
 ///
 /// # Errors
 /// Returns an error if git cannot remove it, with git's stderr.

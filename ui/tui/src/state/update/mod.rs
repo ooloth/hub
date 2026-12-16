@@ -571,6 +571,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn investigating_a_security_row_launches_with_the_whole_row() {
+        let app = app_with_items(vec![DisplayItem::Single(
+            crate::test_support::cross_spawn_security(),
+        )]);
+        assert_eq!(
+            selected_launch(&app),
+            Some(Launch::Security {
+                package: crate::test_support::cross_spawn_package(&domain::RepoSlug::new(
+                    "owner", "repo"
+                )),
+            })
+        );
+    }
+
     /// `i` on a PR opens a session on that PR whatever its kind or the state of its review; the
     /// review picker is the only place a skill is chosen.
     #[rstest]

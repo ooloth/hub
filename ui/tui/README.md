@@ -154,6 +154,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_empty` | bare border with no position, no items, hints only in the status bar |
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
+| `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate hint, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
@@ -202,8 +203,8 @@ Investigation types live in `investigations/`, one file per type. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
-`include_str!` from `prompts/`, except a pull request's, which `pr.rs` writes
-itself. `launch.rs` holds the shared launch function, and
+`include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
+which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function, and
 `command.rs` builds the command it runs. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
@@ -212,15 +213,13 @@ Use the existing types in `investigations/` as templates when adding a new one.
 ### Worktree routing
 
 Each investigation's handler in `main.rs` passes `launch()` a `WorktreeSpec` variant that
-controls which git worktree the agent session opens in. The right choice depends on whether the agent
-needs a fresh fetch, whether it may run longer than 30 minutes, and whether the work
-is PR-specific.
+controls which git worktree the agent session opens in. The right choice depends on whether the
+work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Needs latest trunk state; session may exceed 30-min refresh    | CI, Issue      |
+| `EphemeralFresh`| Any investigation in a repository, since any of them can end in a fix | CI, Issue, Security, Loki, GCP |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
-| `Ephemeral`     | Read-only, stateless; recent background fetch is fresh enough  | GCP, Loki      |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
 **Do not route investigations to the default-branch worktree directly.**
@@ -232,10 +231,12 @@ when the daemon has stopped writing the cache.
 
 An agent working directly in that directory is reset mid-session whenever the refresh
 runs, silently discarding scratch changes, checked-out branches, or local commits that
-haven't been pushed yet. `EphemeralFresh` and `Ephemeral` are immune because each
+haven't been pushed yet. `EphemeralFresh` is immune because each
 investigation gets its own detached-HEAD worktree that the refresh loop never touches.
-Its window's command removes it once the agent exits, and the launch removes it when the
-window fails to open. Closing the tab or window before the agent exits skips that
+Its window's command removes it once the agent exits, unless it holds uncommitted or unpushed
+work, which it keeps and names
+([the invariant](../../docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+The launch removes it when the window fails to open. Closing the tab or window before the agent exits skips that
 command and leaves the worktree behind.
 
 ### PR sessions
@@ -317,7 +318,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | p          | filter to PRs                                   |
-| O          | filter to issues                                |
+| O          | filter to issues and security alerts            |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |
