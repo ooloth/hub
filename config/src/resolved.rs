@@ -38,6 +38,9 @@ pub struct Config {
     pub investigation_launcher: domain::InvestigationLauncher,
     /// Whose pull requests each `github-prs` repository shows, from `[prs]` and each project.
     pub pr_authors: crate::PrAuthors,
+    /// Where hub starts review sessions on its own, from each `github-prs` workflow's
+    /// `auto_review` and `[prs] auto_review_max_sessions`.
+    pub auto_review: domain::AutoReview,
 }
 
 impl Config {
@@ -319,6 +322,7 @@ mod tests {
             teammates_only: false,
             include_authors: vec![],
             exclude_authors: vec![],
+            auto_review: false,
         }
     }
 
@@ -336,6 +340,7 @@ mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors,
+            auto_review: domain::AutoReview::default(),
         }
     }
 

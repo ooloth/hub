@@ -23,6 +23,7 @@ use crate::state::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod auto_review;
 mod display;
 mod input;
 mod investigations;
@@ -156,6 +157,7 @@ async fn main() -> Result<()> {
             database_error: None,
             unknown_authors: initial_unknown_authors,
             agent_statuses: HashMap::new(),
+            agent_statuses_known: false,
             agent_sessions_table,
         },
         ui: UiState {
@@ -318,9 +320,14 @@ async fn run_loop(
             _ = refresh_interval.tick() => on_refresh_tick(app)?,
             // Also reads the database, so the daemon's record and signals are never more than a
             // minute behind it.
-            _ = display_interval.tick() => handle_msg(app, Msg::DatabaseRead(
-                store::snapshot::read(conn).map_err(|error| format!("{error:#}")),
-            ))?,
+            _ = display_interval.tick() => {
+                let mut effects = handle_msg(app, Msg::DatabaseRead(
+                    store::snapshot::read(conn).map_err(|error| format!("{error:#}")),
+                ))?;
+                // After each read, so a request the daemon wrote reaches a session within a minute.
+                effects.push(Effect::AutoReview);
+                effects
+            }
             Some(result) = rx.recv() => handle_msg(app, Msg::FetchResult(result))?,
             _ = agent_interval.tick(), if !agent_ask_running => {
                 agent_ask_running = true;
@@ -343,8 +350,9 @@ async fn run_loop(
     Ok(())
 }
 
-/// How often the TUI asks the terminal what each agent session is doing. One ask is a tab listing
-/// plus one status call per open review tab, about 30 ms each (Rex 1.0.1, 2026-12-15).
+/// How often the TUI asks the terminal what each agent session is doing. One ask in Rex is a lookup
+/// of the TUI's session, a tab listing and one status call per open review tab, about 30 ms each
+/// (Rex 1.0.1, 2026-12-15).
 const AGENT_STATUS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The window each pull request on screen would have its review session in, for pull requests in
@@ -378,15 +386,15 @@ fn review_windows(
 /// Asks the terminal, on a blocking thread, what the sessions in `wanted` are doing, and sends
 /// the answer to the loop.
 ///
-/// Not awaited: the answer, or an empty one when the terminal could not be asked, arrives on
-/// `answer`, and the loop asks again only once it has. An empty answer clears every row's status,
-/// so a terminal that stops answering never leaves a row claiming an agent is still working.
+/// Not awaited: the answer, or `None` when the terminal could not be asked, arrives on `answer`,
+/// and the loop asks again only once it has. `None` clears every row's status, so a terminal that
+/// stops answering never leaves a row claiming an agent is still working.
 fn ask_agent_statuses(
     wanted: Vec<(domain::pr_id::PrId, domain::InvestigationWindow)>,
-    answer: mpsc::Sender<HashMap<domain::pr_id::PrId, domain::AgentStatus>>,
+    answer: mpsc::Sender<Option<HashMap<domain::pr_id::PrId, domain::AgentStatus>>>,
 ) {
     drop(tokio::task::spawn_blocking(move || {
-        let statuses = terminal::agent_statuses(&wanted).unwrap_or_default();
+        let statuses = terminal::agent_statuses(&wanted).ok();
         let _ = answer.blocking_send(statuses);
     }));
 }
@@ -476,6 +484,7 @@ async fn handle_effect(
         }
         Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
         Effect::ShowSession(target) => handle_show_session(app, config, &target),
+        Effect::AutoReview => handle_auto_review(app, conn, config).await,
     }
     Ok(false)
 }
@@ -734,8 +743,9 @@ async fn handle_launch_pr(
 /// Brings a pull request's open agent session into view: its review, whichever skill runs it,
 /// or failing that its investigation (decision 038).
 ///
-/// The reviews come first because they are the sessions hub starts on its own (decision 036). In
-/// tmux every one of these shares the PR's window, so the order matters only in Rex.
+/// The reviews come first, `review-code` before the others, because `review-code` is the session
+/// hub starts on its own (decision 036). In tmux every one of these shares the PR's window, so
+/// the order matters only in Rex.
 fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReviewTarget) {
     let Some(authorship) = authorship(
         app,
@@ -775,16 +785,65 @@ async fn handle_review_pr(
     target: &PrReviewTarget,
     review: PrReview,
 ) {
+    match start_review(app, conn, config, target, review, domain::StartedBy::Manual).await {
+        ReviewStart::Launched { place, unrecorded } => {
+            let notice = terminal::launch_notice(place);
+            match (notice, unrecorded) {
+                (Some(notice), Some(unrecorded)) => {
+                    app.ui.flash = Some(format!("{notice} · {unrecorded}"));
+                }
+                (Some(notice), None) | (None, Some(notice)) => app.ui.flash = Some(notice),
+                (None, None) => {}
+            }
+        }
+        ReviewStart::NotStarted(notice) => app.ui.flash = Some(notice),
+        ReviewStart::AlreadyClaimed | ReviewStart::Refused => {}
+    }
+}
+
+/// What became of starting a review session.
+enum ReviewStart {
+    /// The launch ran: where its window is, or why it failed, and why the session is not
+    /// recorded, when it is not.
+    Launched {
+        place: Result<terminal::WindowPlace>,
+        unrecorded: Option<String>,
+    },
+    /// An automatic start whose request a recorded session already stands for. Nothing opened.
+    AlreadyClaimed,
+    /// An automatic start that could not be recorded, and so did not open, with why.
+    NotStarted(String),
+    /// The pull request cannot be reviewed here, and the status bar already says why.
+    Refused,
+}
+
+/// Starts a review session on `target`, recorded as started `by` a keypress or by hub.
+///
+/// The session is recorded before it opens, so it stands for its request and hub starts no second
+/// session on it (decision 037). The session id goes to Claude Code only when this start added
+/// the row, so every id a session starts under is one the record holds. A keypress always opens
+/// the window, recorded or not, and says when it is not. An automatic start opens only when it
+/// added the row, so a request already recorded, or a row that cannot be written, opens nothing
+/// and is never tried in a loop.
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
+async fn start_review(
+    app: &mut App,
+    conn: &rusqlite::Connection,
+    config: &config::Config,
+    target: &PrReviewTarget,
+    review: PrReview,
+    by: domain::StartedBy,
+) -> ReviewStart {
     let Some(authorship) = authorship(
         app,
         config,
         &target.author,
         &format!("PR #{}", target.number),
     ) else {
-        return;
+        return ReviewStart::Refused;
     };
     let Some(project) = tracked_project(app, config, &signal_repo(&target.repo)) else {
-        return;
+        return ReviewStart::Refused;
     };
     let window = domain::InvestigationWindow::pr(
         &project.window_project(),
@@ -792,16 +851,9 @@ async fn handle_review_pr(
         &authorship,
         domain::PrWindowActivity::Review(review.skill()),
     );
-    // A review started by hand is recorded before it opens, so it stands for its request and hub
-    // starts no second session on it (decision 037). It opens whether or not the row was added,
-    // because a keypress always asks for the window; a row that cannot be written leaves the
-    // session unrecorded and says so.
     let session = domain::AgentSessionId::from_uuid(uuid::Uuid::new_v4());
     let record =
-        investigations::pr::manual_review_record(target, review, session, window.label().as_str());
-    // The session id goes to Claude Code only when this launch added the row, so every id a
-    // session starts under is one the record holds. A row already there means an earlier session
-    // stands for this request, and this one opens unrecorded.
+        investigations::pr::review_record(target, review, by, session, window.label().as_str());
     let (recorded, unrecorded) = match (&record, app.data.agent_sessions_table) {
         (None, _) => (false, None),
         (Some(_), store::agent_sessions::TableShape::Other) => (
@@ -819,6 +871,13 @@ async fn handle_review_pr(
             }
         }
     };
+    match (by, recorded, &unrecorded) {
+        (domain::StartedBy::Auto, false, None) => return ReviewStart::AlreadyClaimed,
+        (domain::StartedBy::Auto, false, Some(reason)) => {
+            return ReviewStart::NotStarted(format!("didn't start review-code: {reason}"));
+        }
+        (domain::StartedBy::Auto, true, _) | (domain::StartedBy::Manual, _, _) => {}
+    }
     let config_for_launch = investigations::LaunchConfig {
         session_id: recorded.then_some(session),
         ..investigations::pr::review_config(target, review)
@@ -834,12 +893,150 @@ async fn handle_review_pr(
         config,
     )
     .await;
-    report_launch(app, result);
-    if let Some(unrecorded) = unrecorded {
-        app.ui.flash = Some(match app.ui.flash.take() {
-            Some(notice) => format!("{notice} · {unrecorded}"),
-            None => unrecorded,
-        });
+    ReviewStart::Launched {
+        place: result,
+        unrecorded,
+    }
+}
+
+/// Starts a review session for each new request for my review by name, in repositories that opt
+/// in, within the session limit (decision 036). Runs after each read of the database.
+///
+/// The first time automatic reviews run here, every request already waiting is skipped and
+/// recorded so, and the status bar says how many. A request already recorded starts nothing.
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
+async fn handle_auto_review(app: &mut App, conn: &rusqlite::Connection, config: &config::Config) {
+    let hub_auto_review = std::env::var("HUB_AUTO_REVIEW").ok();
+    if !auto_review::allowed(app.profile, hub_auto_review.as_deref())
+        || !config.auto_review.is_on_anywhere()
+        || !app.data.agent_statuses_known
+    {
+        return;
+    }
+    if app.data.agent_sessions_table == store::agent_sessions::TableShape::Other {
+        app.ui.flash = Some(
+            "automatic reviews are off: agent_sessions has another shape than this hub writes"
+                .to_string(),
+        );
+        return;
+    }
+    let prs: Vec<domain::PullRequest> = app
+        .data
+        .raw_items
+        .iter()
+        .filter_map(|item| match item {
+            workflows::status::StatusItem::Pr(pr) => Some(pr.clone()),
+            _ => None,
+        })
+        .collect();
+    let pending = domain::pending_reviews(&prs, &config.auto_review);
+    let recorded = match store::agent_sessions::recorded(conn) {
+        Ok(recorded) => recorded,
+        Err(err) => {
+            app.ui.flash = Some(format!("couldn't read the agent session record: {err:#}"));
+            return;
+        }
+    };
+    let open: HashSet<domain::pr_id::PrId> = app.data.agent_statuses.keys().cloned().collect();
+    let open_auto = domain::open_auto_sessions(&recorded, &open);
+    let pending = domain::without_open_tabs(pending, &open);
+    let max = config.auto_review.max_sessions();
+    match domain::plan(&pending, &recorded, open_auto, max) {
+        domain::AutoReviewPlan::FirstRun { skip } => skip_waiting_requests(app, conn, &skip),
+        domain::AutoReviewPlan::Start { start, held_back } => {
+            start_reviews(app, conn, config, &prs, &start, held_back, max.get()).await;
+        }
+    }
+}
+
+/// Records each request in `skip` as skipped, the first time automatic reviews run, and says in
+/// the status bar how many it skipped.
+fn skip_waiting_requests(
+    app: &mut App,
+    conn: &rusqlite::Connection,
+    skip: &[domain::PendingReview],
+) {
+    let mut written = 0;
+    for request in skip {
+        let baseline = domain::AgentSessionRecord {
+            key: request.key(),
+            origin: domain::SessionOrigin::Baseline,
+        };
+        // Only a row this run added counts: a request already started by hand is not skipped,
+        // and leaves nothing that marks the first run as done.
+        match store::agent_sessions::claim(conn, &baseline, Utc::now()) {
+            Ok(store::agent_sessions::Claim::Claimed) => written += 1,
+            Ok(store::agent_sessions::Claim::AlreadyClaimed) => {}
+            Err(err) => {
+                app.ui.flash = Some(format!("couldn't skip {}: {err:#}", request.pr));
+                return;
+            }
+        }
+    }
+    if let Some(notice) = auto_review::skipped_notice(written) {
+        app.ui.flash = Some(notice);
+    }
+}
+
+/// Starts a review session for each request in `start`, and says in the status bar which started,
+/// how many `held_back` wait on the limit `max`, and any that failed.
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
+async fn start_reviews(
+    app: &mut App,
+    conn: &rusqlite::Connection,
+    config: &config::Config,
+    prs: &[domain::PullRequest],
+    start: &[domain::PendingReview],
+    held_back: usize,
+    max: usize,
+) {
+    let mut started = Vec::new();
+    let mut problems = Vec::new();
+    for request in start {
+        let Some(pr) = prs
+            .iter()
+            .find(|pr| domain::pr_id::PrId::of(pr) == request.pr)
+        else {
+            unreachable!("a pending request names a pull request it was read from");
+        };
+        let target = PrReviewTarget::from_pr(pr);
+        let subject = format!(
+            "{}#{}",
+            config.projects.window_project_for(&pr.repo).short_name(),
+            pr.number
+        );
+        match start_review(
+            app,
+            conn,
+            config,
+            &target,
+            PrReview::ReviewPeer,
+            domain::StartedBy::Auto,
+        )
+        .await
+        {
+            ReviewStart::Launched {
+                place: Ok(terminal::WindowPlace::InView | terminal::WindowPlace::Opened(_)),
+                ..
+            } => started.push(subject),
+            // An earlier session's window is still open for this pull request, so it was left as
+            // it is and no new session opened.
+            ReviewStart::Launched {
+                place: Ok(terminal::WindowPlace::AlreadyOpen(_)),
+                ..
+            }
+            | ReviewStart::AlreadyClaimed
+            | ReviewStart::Refused => {}
+            ReviewStart::Launched {
+                place: Err(err), ..
+            } => problems.push(format!("{subject}: {err:#}")),
+            ReviewStart::NotStarted(reason) => problems.push(format!("{subject}: {reason}")),
+        }
+    }
+    let notice = auto_review::started_notice(&started, held_back, max);
+    let notices: Vec<String> = notice.into_iter().chain(problems).collect();
+    if !notices.is_empty() {
+        app.ui.flash = Some(notices.join(" · "));
     }
 }
 

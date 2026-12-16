@@ -50,6 +50,13 @@
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
           "description": "Authors whose pull requests are hidden in every repository whose own include_authors does not name them, unless they ask for your review by name. A bot is written with its suffix, as 'renovate[bot]'."
+        },
+        "auto_review_max_sessions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255,
+          "default": 3,
+          "description": "How many review sessions hub may have open at once that it started on its own, in repositories whose github-prs workflow sets auto_review. A request beyond the limit waits until one closes, and the status bar names this setting."
         }
       }
     },
@@ -235,6 +242,11 @@
           "type": "array",
           "items": { "$ref": "#/definitions/author_login" },
           "description": "Authors whose pull requests are hidden in this repository, teammates included, unless they ask for your review by name. A bot is written with its suffix, as 'dependabot[bot]'."
+        },
+        "auto_review": {
+          "type": "boolean",
+          "default": false,
+          "description": "While the TUI is open, start a review-code session beside it, without a keypress, for each new request for your review by name in this repository. Requests through a team start none, and requests already waiting when this first runs are skipped. At most [prs] auto_review_max_sessions run at once. Only the installed hub's default profile does this; a development TUI needs HUB_AUTO_REVIEW=1."
         }
       }
     },

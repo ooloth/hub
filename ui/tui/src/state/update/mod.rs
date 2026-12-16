@@ -273,8 +273,14 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             refresh::apply_database_read(app, read)?;
             Ok(vec![])
         }
-        Msg::AgentStatuses(statuses) => {
+        Msg::AgentStatuses(Some(statuses)) => {
             app.data.agent_statuses = statuses;
+            app.data.agent_statuses_known = true;
+            Ok(vec![])
+        }
+        Msg::AgentStatuses(None) => {
+            app.data.agent_statuses.clear();
+            app.data.agent_statuses_known = false;
             Ok(vec![])
         }
     }
@@ -577,7 +583,7 @@ mod tests {
     }
 
     /// `i` on a PR opens a session on that PR whatever its kind or the state of its review; the
-    /// review picker is the only place a skill is chosen.
+    /// review picker is the only place a person chooses a skill.
     #[rstest]
     #[case::someone_elses_asking_for_my_review(
         domain::PrKind::ToReview,
@@ -1839,6 +1845,35 @@ mod tests {
         let _ = armed_picker(&mut app);
         let _ = app.update(Action::MoveDown);
         assert_eq!(app.ui.submenu, SubmenuState::None);
+    }
+
+    // --- AgentStatuses ---
+
+    #[test]
+    fn an_answer_from_the_terminal_says_which_review_tabs_are_open() {
+        let mut app = App::default();
+        let pr = domain::pr_id::PrId {
+            repo: domain::RepoSlug::new("ooloth", "hub"),
+            number: 7,
+        };
+        let statuses = std::collections::HashMap::from([(pr, domain::AgentStatus::Reviewing)]);
+        let _ = handle_msg(&mut app, Msg::AgentStatuses(Some(statuses.clone()))).unwrap();
+        assert_eq!(app.data.agent_statuses, statuses);
+        assert!(app.data.agent_statuses_known);
+    }
+
+    #[test]
+    fn a_terminal_that_could_not_be_asked_leaves_the_open_tabs_unknown() {
+        let mut app = App::default();
+        let pr = domain::pr_id::PrId {
+            repo: domain::RepoSlug::new("ooloth", "hub"),
+            number: 7,
+        };
+        let statuses = std::collections::HashMap::from([(pr, domain::AgentStatus::Reviewing)]);
+        let _ = handle_msg(&mut app, Msg::AgentStatuses(Some(statuses))).unwrap();
+        let _ = handle_msg(&mut app, Msg::AgentStatuses(None)).unwrap();
+        assert_eq!(app.data.agent_statuses, std::collections::HashMap::new());
+        assert!(!app.data.agent_statuses_known);
     }
 
     // --- ShowSession ---

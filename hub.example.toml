@@ -24,6 +24,7 @@ github_username = "your-github-username"                      # the login that o
 # [prs]
 # teammates = ["alice", "bob"]           # who a teammates_only project shows
 # exclude_authors = ["renovate[bot]"]    # hidden in every project that does not include them
+# auto_review_max_sessions = 3           # automatic review sessions open at once (default 3)
 
 # ── Projects without deployments ──────────────────────────────────────────────
 # Use [[project.workflow]] for codebase-level observations (PRs, issues, CI).
@@ -57,6 +58,7 @@ name = "github-ci"
 # teammates_only = true                  # show only [prs] teammates (default false: everyone)
 # include_authors = ["dana"]             # also shown here, even when [prs] excludes them
 # exclude_authors = ["dependabot[bot]"]  # hidden here, teammates included
+# auto_review = true                     # while the installed TUI is open, a new request for my review by name starts a review session (default false)
 #
 # [[project.workflow]]
 # name = "github-issues"

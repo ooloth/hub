@@ -28,6 +28,8 @@ pub struct PrsToml {
     /// they ask for my review by name.
     #[serde(default)]
     pub exclude_authors: Vec<String>,
+    /// How many automatic review sessions may be open at once, 3 when unset (decision 036).
+    pub auto_review_max_sessions: Option<u64>,
 }
 
 /// Raw credential values from the `[credentials]` section of `hub.toml`.
@@ -186,7 +188,7 @@ mod tests {
     #[rstest]
     #[case("github-ci", WorkflowConfig::GithubCi { lookback: None })]
     #[case("github-issues", WorkflowConfig::GithubIssues {})]
-    #[case("github-prs", WorkflowConfig::GithubPrs { teammates_only: false, include_authors: vec![], exclude_authors: vec![] })]
+    #[case("github-prs", WorkflowConfig::GithubPrs { teammates_only: false, include_authors: vec![], exclude_authors: vec![], auto_review: false })]
     fn all_workflow_types_parse_with_name_only(
         #[case] name: &str,
         #[case] expected: WorkflowConfig,
@@ -249,6 +251,7 @@ mod tests {
                 teammates_only: true,
                 include_authors: vec!["dana".into()],
                 exclude_authors: vec!["dependabot".into(), "renovate".into()],
+                auto_review: false,
             }]
         );
     }
@@ -284,6 +287,7 @@ mod tests {
             PrsToml {
                 teammates: vec!["alice".into(), "bob".into()],
                 exclude_authors: vec!["renovate[bot]".into()],
+                auto_review_max_sessions: None,
             }
         );
     }

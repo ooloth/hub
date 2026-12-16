@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use domain::{AgentSessionRecord, SessionOrigin};
+use domain::{AgentSessionRecord, RecordedOrigin, SessionKey, SessionOrigin};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// The table's shape. A table of any other shape is left as it is, because it holds the history
@@ -129,9 +129,48 @@ pub fn claim(
     }
 }
 
+/// Every recorded session and skipped request this build can read, with where each came from.
+///
+/// A row this build cannot read, such as one a later build wrote for another kind of signal, is
+/// left out: it cannot stand for a request this build would start a session for.
+///
+/// # Errors
+/// Returns an error when the table cannot be read.
+pub fn recorded(conn: &Connection) -> Result<Vec<(SessionKey, RecordedOrigin)>> {
+    let mut statement = conn
+        .prepare("SELECT signal, step, trigger_kind, trigger_id, origin FROM agent_sessions")
+        .context("failed to read the agent_sessions table")?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .context("failed to read the agent_sessions table")?;
+    let mut recorded = Vec::new();
+    for row in rows {
+        let (signal, step, kind, id, origin) =
+            row.context("failed to read an agent_sessions row")?;
+        let origin = match origin.as_str() {
+            "baseline" => RecordedOrigin::Baseline,
+            "auto" => RecordedOrigin::Auto,
+            "manual" => RecordedOrigin::Manual,
+            other => unreachable!("the table's CHECK allows no origin {other:?}"),
+        };
+        if let Some(key) = SessionKey::from_stored(&signal, &step, &kind, &id) {
+            recorded.push((key, origin));
+        }
+    }
+    Ok(recorded)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{claim, ensure_table, Claim, TableShape};
+    use super::{claim, ensure_table, recorded, Claim, TableShape};
     use chrono::{TimeZone, Utc};
     use domain::pr_id::PrId;
     use domain::{
@@ -254,5 +293,27 @@ mod tests {
     fn a_table_this_build_created_is_ready_the_next_time() {
         let conn = ready();
         assert_eq!(ensure_table(&conn).unwrap(), TableShape::Ready);
+    }
+
+    #[test]
+    fn each_recorded_row_reads_back_with_its_key_and_origin() {
+        let conn = ready();
+        let manual = started(StartedBy::Manual, "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
+        let baseline = AgentSessionRecord {
+            key: SessionKey {
+                trigger: SessionTrigger::ReviewRequest(ReviewRequestId::parse("RRE_def").unwrap()),
+                ..key()
+            },
+            origin: SessionOrigin::Baseline,
+        };
+        let _ = claim(&conn, &manual, at()).unwrap();
+        let _ = claim(&conn, &baseline, at()).unwrap();
+        assert_eq!(
+            recorded(&conn).unwrap(),
+            vec![
+                (manual.key, domain::RecordedOrigin::Manual),
+                (baseline.key, domain::RecordedOrigin::Baseline),
+            ]
+        );
     }
 }

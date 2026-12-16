@@ -27,9 +27,14 @@ pub(crate) struct DataState {
     /// refresh shown. A refresh whose author check got no answer from GitHub names none here, and
     /// the check's failure shows among the failed sources instead.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
-    /// What each pull request's agent session is doing, as the terminal last reported it. A pull
-    /// request with no session open beside the TUI is absent.
+    /// What each pull request's review session is doing, as the terminal last reported it. A pull
+    /// request with no review session open beside the TUI is absent.
     pub(crate) agent_statuses: std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    /// Whether the last ask of the terminal was answered, so `agent_statuses` says which review
+    /// tabs are open. Hub starts no session on its own until it is, since an empty answer could
+    /// hide open sessions from the limit and from the rule that a new request waits for its pull
+    /// request's open tab to close.
+    pub(crate) agent_statuses_known: bool,
     /// Whether the record of agent sessions can be written. Another shape leaves sessions
     /// unrecorded rather than dropping the history (decision 037).
     pub(crate) agent_sessions_table: store::agent_sessions::TableShape,

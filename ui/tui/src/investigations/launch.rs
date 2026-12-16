@@ -46,7 +46,7 @@ pub(crate) struct LaunchConfig {
 
 /// Describes the git worktree context an **investigation** agent runs in.
 ///
-/// # This enum is for human-interactive investigation sessions only
+/// # This enum is for interactive sessions opened in a window only
 ///
 /// `WorktreeSpec` is consumed by `launch()`. `open_in_lazygit` and `open_in_octo`
 /// open the PR worktree themselves. See `docs/architecture/worktrees.md` for how
@@ -348,6 +348,7 @@ mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: launcher,
             pr_authors: config::PrAuthors::default(),
+            auto_review: domain::AutoReview::default(),
         }
     }
 

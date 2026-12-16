@@ -38,6 +38,10 @@ pub enum WorkflowConfig {
         /// by name.
         #[serde(default)]
         exclude_authors: Vec<String>,
+        /// Whether a request for my review by name here starts a review session without a
+        /// keypress while the TUI is open (decision 036). Defaults to `false`.
+        #[serde(default)]
+        auto_review: bool,
     },
     /// Poll open GitHub issues for a repo (`name = "github-issues"`).
     #[serde(rename = "github-issues")]

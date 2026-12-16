@@ -393,6 +393,9 @@ pub(crate) enum Effect {
     Launch(Launch),
     /// Bring this pull request's open agent session into view.
     ShowSession(PrReviewTarget),
+    /// Start a review session for each new request for my review in a repo that opts in
+    /// (decision 036).
+    AutoReview,
     OpenInOcto {
         repo: String,
         number: u64,
@@ -468,6 +471,7 @@ pub(crate) enum Msg {
     FetchResult(Result<Refresh>),
     /// What a read of the database found, or why it failed.
     DatabaseRead(Result<store::snapshot::Snapshot, String>),
-    /// What each pull request's open agent session is doing, as the terminal reported it.
-    AgentStatuses(std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>),
+    /// What each pull request's open review session is doing, as the terminal reported it, or
+    /// `None` when the terminal could not be asked.
+    AgentStatuses(Option<std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>>),
 }

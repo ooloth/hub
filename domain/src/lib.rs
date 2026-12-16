@@ -6,6 +6,8 @@ pub mod agent_session;
 pub mod agent_status;
 /// Whether a pull request or issue is mine or someone else's.
 pub mod authorship;
+/// Which requests for my review hub starts a session for on its own.
+pub mod auto_review;
 /// CI failure signals from GitHub Actions.
 pub mod ci;
 /// One failed attempt by the daemon to obtain its credentials.
@@ -104,6 +106,7 @@ pub use serde_helpers::duration_secs;
 pub use agent_session::*;
 pub use agent_status::*;
 pub use authorship::*;
+pub use auto_review::*;
 pub use ci::*;
 pub use file_patch::*;
 pub use gcp::*;

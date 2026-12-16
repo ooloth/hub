@@ -106,6 +106,35 @@ impl SessionKey {
     pub fn signal_text(&self) -> String {
         format!("pr:{}", self.signal)
     }
+
+    /// The key a stored row holds, or `None` for a row this build cannot read, such as one a
+    /// later build wrote for another kind of signal or step.
+    #[must_use]
+    pub fn from_stored(
+        signal: &str,
+        step: &str,
+        trigger_kind: &str,
+        trigger_id: &str,
+    ) -> Option<Self> {
+        let (repo, number) = signal.strip_prefix("pr:")?.rsplit_once('#')?;
+        let step = match step {
+            "review" => AgentStep::Review,
+            _ => return None,
+        };
+        let trigger = match trigger_kind {
+            "review_request" => SessionTrigger::ReviewRequest(ReviewRequestId::parse(trigger_id)?),
+            "keypress" => SessionTrigger::Keypress(AgentSessionId::parse(trigger_id)?),
+            _ => return None,
+        };
+        Some(Self {
+            signal: PrId {
+                repo: repo.parse().ok()?,
+                number: number.parse().ok()?,
+            },
+            step,
+            trigger,
+        })
+    }
 }
 
 /// The agent tool a session ran in.
@@ -221,5 +250,38 @@ mod tests {
             "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70"
         );
         assert_eq!(AgentSessionId::parse("not a uuid"), None);
+    }
+
+    #[test]
+    fn a_stored_key_reads_back_as_the_key_that_was_stored() {
+        let key = SessionKey {
+            signal: PrId {
+                repo: RepoSlug::new("ooloth", "hub"),
+                number: 12,
+            },
+            step: AgentStep::Review,
+            trigger: SessionTrigger::ReviewRequest(ReviewRequestId::parse("RRE_abc").unwrap()),
+        };
+        let read = SessionKey::from_stored(
+            &key.signal_text(),
+            key.step.as_str(),
+            key.trigger.kind(),
+            &key.trigger.id(),
+        );
+        assert_eq!(read, Some(key));
+    }
+
+    #[rstest::rstest]
+    #[case::another_kind_of_signal("ci:ooloth/hub#12", "review", "review_request", "RRE_abc")]
+    #[case::another_step("pr:ooloth/hub#12", "answer-feedback", "review_request", "RRE_abc")]
+    #[case::another_trigger("pr:ooloth/hub#12", "review", "schedule", "x")]
+    #[case::a_keypress_without_a_session_id("pr:ooloth/hub#12", "review", "keypress", "x")]
+    fn a_row_this_build_cannot_read_has_no_key(
+        #[case] signal: &str,
+        #[case] step: &str,
+        #[case] kind: &str,
+        #[case] id: &str,
+    ) {
+        assert_eq!(SessionKey::from_stored(signal, step, kind, id), None);
     }
 }

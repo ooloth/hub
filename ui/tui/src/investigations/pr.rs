@@ -7,7 +7,8 @@ use super::LaunchConfig;
 /// A session opened on a PR with no task prompt and no skill.
 ///
 /// `i` deliberately chooses nothing. Routing it by PR kind is too prescriptive, so
-/// the picker behind `v` is the only place a skill gets selected. An empty
+/// the picker behind `v` is the only place a person selects a skill; the review sessions hub
+/// starts on its own always run `review-code` (decision 036). An empty
 /// `prompt` is what makes `compose` omit the positional argument entirely, so the
 /// session opens ready for a question.
 pub(crate) fn ask_config(number: u64, repo: &str, ownership: PrOwnership) -> LaunchConfig {
@@ -49,15 +50,16 @@ pub(crate) fn review_config(target: &PrReviewTarget, review: PrReview) -> Launch
     }
 }
 
-/// The record a review started with a keypress leaves (decision 037), or `None` for a review hub
-/// does not record.
+/// The record a review started `by` a keypress or by hub leaves (decision 037), or `None` for a
+/// review hub does not record.
 ///
 /// Only `review-code` is recorded, because it is the review hub starts on its own
 /// (decision 036), so a review started by hand stands for the same request and keeps hub from
 /// starting a second.
-pub(crate) fn manual_review_record(
+pub(crate) fn review_record(
     target: &PrReviewTarget,
     review: PrReview,
+    by: domain::StartedBy,
     session: domain::AgentSessionId,
     window_label: &str,
 ) -> Option<domain::AgentSessionRecord> {
@@ -78,7 +80,7 @@ pub(crate) fn manual_review_record(
             trigger: domain::SessionTrigger::for_review(target.review_request.as_ref(), session),
         },
         origin: domain::SessionOrigin::Started {
-            by: domain::StartedBy::Manual,
+            by,
             session,
             agent: domain::AgentKind::ClaudeCode,
             instructions: format!("skill:{}", review.skill().name()),
@@ -223,9 +225,10 @@ mod tests {
             review_request: domain::ReviewRequestId::parse("RRE_abc"),
             ..target(PrOwnership::Peer)
         };
-        let record = super::manual_review_record(
+        let record = super::review_record(
             &target,
             PrReview::ReviewPeer,
+            domain::StartedBy::Manual,
             session(),
             "hub#7 (alice): review-code",
         )
@@ -248,9 +251,10 @@ mod tests {
 
     #[test]
     fn a_review_of_my_own_pull_request_is_recorded_against_its_keypress() {
-        let record = super::manual_review_record(
+        let record = super::review_record(
             &target(PrOwnership::Mine),
             PrReview::ReviewMine,
+            domain::StartedBy::Manual,
             session(),
             "hub#7: review-code",
         )
@@ -264,8 +268,37 @@ mod tests {
     #[case(PrReview::AnswerReviewers)]
     fn a_review_hub_never_starts_on_its_own_is_not_recorded(#[case] review: PrReview) {
         assert_eq!(
-            super::manual_review_record(&target(PrOwnership::Mine), review, session(), "hub#7: x"),
+            super::review_record(
+                &target(PrOwnership::Mine),
+                review,
+                domain::StartedBy::Manual,
+                session(),
+                "hub#7: x"
+            ),
             None
         );
+    }
+
+    #[test]
+    fn a_review_hub_starts_is_recorded_as_automatic() {
+        let target = PrReviewTarget {
+            review_request: domain::ReviewRequestId::parse("RRE_abc"),
+            ..target(PrOwnership::Peer)
+        };
+        let record = super::review_record(
+            &target,
+            PrReview::ReviewPeer,
+            domain::StartedBy::Auto,
+            session(),
+            "hub#7 (alice): review-code",
+        )
+        .unwrap();
+        assert!(matches!(
+            record.origin,
+            domain::SessionOrigin::Started {
+                by: domain::StartedBy::Auto,
+                ..
+            }
+        ));
     }
 }
