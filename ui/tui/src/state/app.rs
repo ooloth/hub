@@ -42,6 +42,9 @@ pub(crate) struct DataState {
     pub(crate) awaiting_listing: std::collections::HashMap<domain::SessionKey, u64>,
     /// How many listings of the terminal have started.
     pub(crate) polls_started: u64,
+    /// The last automatic start that could not check its window or write its row, which pauses
+    /// automatic reviews for `domain::START_TROUBLE_PAUSE`.
+    pub(crate) start_trouble: Option<domain::StartTrouble>,
     /// The window label of every recorded session, as the record was last read, so the terminal
     /// poll asks after a session whose pull request left the list.
     pub(crate) recorded_labels: Vec<String>,

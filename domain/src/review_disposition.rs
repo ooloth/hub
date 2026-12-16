@@ -51,8 +51,13 @@ pub enum Disposition {
         /// Who started the session, when it is this request's.
         by: Option<StartedBy>,
     },
-    /// Its session did not start, with why. `v` starts one.
-    Failed(String),
+    /// Its session did not start, with who started it and why. `v` starts one.
+    Failed {
+        /// Who started the session that failed.
+        by: StartedBy,
+        /// Why it did not start.
+        reason: String,
+    },
     /// Its session ran and its tab is closed.
     Closed {
         /// Who started it.
@@ -83,7 +88,7 @@ impl Disposition {
                 session: Some(status),
                 ..
             } => Some(status.label().to_string()),
-            Self::Failed(_) => Some("agent failed to start".to_string()),
+            Self::Failed { .. } => Some("agent failed to start".to_string()),
             Self::Closed { .. } => None,
         }
     }
@@ -118,7 +123,14 @@ impl Disposition {
             Self::Open { by: None, .. } => {
                 "automatic, waits for the open session to close".to_string()
             }
-            Self::Failed(reason) => format!("automatic, failed: {reason}"),
+            Self::Failed {
+                by: StartedBy::Auto,
+                reason,
+            } => format!("automatic, failed: {reason}"),
+            Self::Failed {
+                by: StartedBy::Manual,
+                reason,
+            } => format!("started with v, failed: {reason}"),
             Self::Closed {
                 by: StartedBy::Auto,
             } => "automatic, closed".to_string(),
@@ -158,7 +170,7 @@ mod tests {
     #[case(Disposition::Queued { position: 2 }, Some("agent queue #2"))]
     #[case(Disposition::Starting, Some("agent starting"))]
     #[case(Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }, Some("agent reviewing"))]
-    #[case(Disposition::Failed("x".to_string()), Some("agent failed to start"))]
+    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "x".to_string() }, Some("agent failed to start"))]
     #[case(
         Disposition::manual(ManualReason::Draft),
         Some("review requested · manual")
@@ -177,7 +189,8 @@ mod tests {
     #[case(Disposition::Starting, "automatic, starting")]
     #[case(Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }, "automatic, reviewing")]
     #[case(Disposition::Open { status: AgentStatus::NeedsYou, by: Some(StartedBy::Manual) }, "started with v")]
-    #[case(Disposition::Failed("rex window new failed".to_string()), "automatic, failed: rex window new failed")]
+    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "rex window new failed".to_string() }, "automatic, failed: rex window new failed")]
+    #[case(Disposition::Failed { by: StartedBy::Manual, reason: "no clone".to_string() }, "started with v, failed: no clone")]
     #[case(Disposition::Closed { by: StartedBy::Auto }, "automatic, closed")]
     #[case(Disposition::Closed { by: StartedBy::Manual }, "started with v")]
     #[case(Disposition::manual(ManualReason::Author("alice".to_string(), GitHubAssociation::Reported("CONTRIBUTOR".to_string()))), "manual (alice: contributor)")]

@@ -10,6 +10,6 @@ mod manual;
 mod poll;
 mod snapshot;
 
-pub(crate) use executor::{run, LaunchReport};
+pub(crate) use executor::{run, superseded_notice, LaunchReport, StartRefused, StartResult};
 pub(crate) use manual::start_by_hand;
 pub(crate) use poll::{spawn_poll, wanted_labels, POLL_INTERVAL};

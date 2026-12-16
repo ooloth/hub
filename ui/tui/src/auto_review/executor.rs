@@ -6,8 +6,8 @@ use std::sync::Arc;
 use chrono::Utc;
 use domain::pr_id::PrId;
 use domain::{
-    AutoReviewConfig, AutoReviewSnapshot, AutoStart, LaunchOutcome, PullRequest, RecordState,
-    ReviewCandidate, SessionKey, StartedBy,
+    AgentSessionId, AutoReviewConfig, AutoReviewSnapshot, AutoStart, LaunchOutcome, NewSession,
+    PullRequest, RecordState, ReviewCandidate, SessionKey, StartTrouble, StartedBy,
 };
 use tokio::sync::mpsc;
 
@@ -16,13 +16,36 @@ use crate::investigations;
 use crate::state::{App, PrReview, PrReviewTarget};
 use crate::terminal::{self, QuietClaim, WindowPlace};
 
-/// What a launch running off the loop reports back.
+/// What an automatic start running off the loop reports back.
 #[derive(Debug)]
 pub(crate) struct LaunchReport {
     /// The session's recorded key.
     pub(crate) key: SessionKey,
-    /// What became of its launch.
-    pub(crate) outcome: LaunchOutcome,
+    /// The id the start would record, which its outcome is written against.
+    pub(crate) session: AgentSessionId,
+    /// What became of the start.
+    pub(crate) result: StartResult,
+}
+
+/// What became of an automatic start.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StartResult {
+    /// Its row was written and its launch ran, opening its window or failing to.
+    Launched(LaunchOutcome),
+    /// It wrote no row, so nothing launched.
+    Refused(StartRefused),
+}
+
+/// Why an automatic start wrote no row.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StartRefused {
+    /// The window was already open, so the next listing shows it.
+    WindowOpen,
+    /// Another start had written the row, such as another TUI's.
+    AlreadyClaimed,
+    /// The window could not be checked or the row could not be written, with when and why, which
+    /// pauses automatic reviews for a minute.
+    Error(StartTrouble),
 }
 
 /// Reads the record, decides, keeps the view for the screen, and starts each session `decide`
@@ -59,6 +82,8 @@ pub(crate) fn run(
         terminal: app.data.terminal.clone(),
         record,
         in_flight: app.data.launches_in_flight(),
+        now: Utc::now(),
+        start_trouble: app.data.start_trouble.clone(),
     });
     // A pull request with a disposition shows its session through it, so its row reads one
     // source; the statuses cover only the rest, such as a `v` session in a repository without
@@ -69,19 +94,17 @@ pub(crate) fn run(
     let starts = view.starts.clone();
     app.data.auto_review = view;
     for start in starts {
-        start_one(app, conn, config, &prs, &start, finished);
+        start_one(app, config, &prs, &start, finished);
     }
 }
 
-/// Starts one session, in a fixed order: the window is checked vacant without
-/// changing what I see, the row is written `launching`, and the launch runs off the loop,
-/// reporting back once its window opened or failed to, so the start neither changes what I see nor holds up the loop.
-///
-/// A window found open, or a row that cannot be written, starts nothing: the next poll shows the
-/// tab, or the next read pauses with why.
+/// Starts one session. On the loop it builds the row and marks the start in flight, so the next
+/// decision hands it out no second time; everything that waits on another program runs off the
+/// loop, in a fixed order: the window is checked vacant without changing what I see, the row is
+/// written `launching`, and the launch runs, giving up at `domain::LAUNCH_GIVE_UP`. The start
+/// reports back however it ends.
 fn start_one(
     app: &mut App,
-    conn: &rusqlite::Connection,
     config: &Arc<config::Config>,
     prs: &[PullRequest],
     start: &AutoStart,
@@ -95,20 +118,12 @@ fn start_one(
     else {
         unreachable!("decide starts only a pull request hub names a window for");
     };
-    match terminal::claim_quietly(&window, "start an automatic review") {
-        Ok(QuietClaim::Vacant(vacant)) => assert_eq!(
-            vacant.name(),
-            start.window_label,
-            "the label a row records is the window that opens"
-        ),
-        Ok(QuietClaim::Occupied) | Err(_) => return,
-    }
     let target = PrReviewTarget::from_pr(pr);
     let Some(session) = investigations::pr::review_record(
         &target,
         PrReview::ReviewPeer,
         StartedBy::Auto,
-        domain::AgentSessionId::from_uuid(uuid::Uuid::new_v4()),
+        AgentSessionId::from_uuid(uuid::Uuid::new_v4()),
         &start.window_label,
     ) else {
         unreachable!("a review-code session on a listed pull request is always recorded");
@@ -118,15 +133,6 @@ fn start_one(
         start.key(),
         "the row an automatic start writes is the request decide chose"
     );
-    let claimed = match store::agent_sessions::claim(
-        conn,
-        &session,
-        Utc::now(),
-        store::agent_sessions::Replace::Nothing,
-    ) {
-        Ok(store::agent_sessions::Claim::Claimed(claimed)) => claimed,
-        Ok(store::agent_sessions::Claim::AlreadyClaimed) | Err(_) => return,
-    };
     let _ = app.data.in_flight.insert(session.key.clone());
 
     let launch_config = investigations::pr::review_config(&target, PrReview::ReviewPeer);
@@ -137,25 +143,133 @@ fn start_one(
     };
     let config = Arc::clone(config);
     let finished = finished.clone();
-    let key = session.key;
+    let profile = app.profile;
+    let key = session.key.clone();
+    let id = session.session;
     drop(tokio::spawn(async move {
-        let launching = tokio::spawn(async move {
-            investigations::launch(
-                launch_config,
-                investigations::LaunchedBy::Unattended(claimed),
-                &window,
-                spec,
-                &config,
-            )
-            .await
+        let starting = tokio::spawn(async move {
+            start_off_loop(session, window, launch_config, spec, profile, &config).await
         });
-        // A launch that panics still reports back, so its row does not read as starting forever.
-        let outcome = match launching.await {
-            Ok(result) => outcome_of(&result),
-            Err(err) => LaunchOutcome::Failed(format!("the launch stopped: {err}")),
+        // A start that panics still reports back, so its key leaves flight.
+        let result = match starting.await {
+            Ok(result) => result,
+            Err(err) => {
+                StartResult::Launched(LaunchOutcome::Failed(format!("the launch stopped: {err}")))
+            }
         };
-        let _ = finished.send(LaunchReport { key, outcome }).await;
+        let _ = finished
+            .send(LaunchReport {
+                key,
+                session: id,
+                result,
+            })
+            .await;
     }));
+}
+
+/// The part of a start that waits on other programs: tmux or Rex, the database and git.
+async fn start_off_loop(
+    session: NewSession,
+    window: domain::InvestigationWindow,
+    launch_config: investigations::LaunchConfig,
+    spec: investigations::WorktreeSpec,
+    profile: domain::profile::Profile,
+    config: &config::Config,
+) -> StartResult {
+    let trouble = |err: anyhow::Error| {
+        StartResult::Refused(StartRefused::Error(StartTrouble {
+            at: Utc::now(),
+            reason: format!("{err:#}"),
+        }))
+    };
+    let checked = {
+        let window = window.clone();
+        tokio::task::spawn_blocking(move || {
+            terminal::claim_quietly(&window, "start an automatic review").map(|claim| match claim {
+                QuietClaim::Vacant(vacant) => Some(vacant.name()),
+                QuietClaim::Occupied => None,
+            })
+        })
+        .await
+    };
+    match checked {
+        Ok(Ok(Some(name))) => assert_eq!(
+            name, session.window_label,
+            "the label a row records is the window that opens"
+        ),
+        Ok(Ok(None)) => return StartResult::Refused(StartRefused::WindowOpen),
+        Ok(Err(err)) => return trouble(err),
+        Err(err) => return trouble(anyhow::Error::new(err)),
+    }
+    let claimed = tokio::task::spawn_blocking(move || {
+        let conn = store::status_cache::connect(profile)?;
+        store::agent_sessions::claim(
+            &conn,
+            &session,
+            Utc::now(),
+            store::agent_sessions::Replace::Nothing,
+        )
+    })
+    .await;
+    let claimed = match claimed {
+        Ok(Ok(store::agent_sessions::Claim::Claimed(claimed))) => claimed,
+        Ok(Ok(store::agent_sessions::Claim::AlreadyClaimed)) => {
+            return StartResult::Refused(StartRefused::AlreadyClaimed);
+        }
+        Ok(Err(err)) => return trouble(err),
+        Err(err) => return trouble(anyhow::Error::new(err)),
+    };
+    let result = launch_within_give_up(
+        launch_config,
+        investigations::LaunchedBy::Unattended(claimed),
+        &window,
+        spec,
+        config,
+    )
+    .await;
+    StartResult::Launched(outcome_of(&result))
+}
+
+/// Runs a recorded launch, giving up at `domain::LAUNCH_GIVE_UP` so no launch is still running
+/// when another hub process stops counting its row as starting.
+pub(super) async fn launch_within_give_up(
+    launch_config: investigations::LaunchConfig,
+    by: investigations::LaunchedBy,
+    window: &domain::InvestigationWindow,
+    spec: investigations::WorktreeSpec,
+    config: &config::Config,
+) -> anyhow::Result<WindowPlace> {
+    tokio::time::timeout(
+        domain::LAUNCH_GIVE_UP,
+        investigations::launch(launch_config, by, window, spec, config),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(anyhow::anyhow!(
+            "timed out after {} minutes",
+            domain::LAUNCH_GIVE_UP.as_secs() / 60
+        ))
+    })
+}
+
+/// What the status bar says when a launch's report found its row replaced by another start, such
+/// as a `v` press in another TUI after this launch outlived the launch deadline.
+pub(crate) fn superseded_notice(
+    conn: &rusqlite::Connection,
+    key: &SessionKey,
+    reported: AgentSessionId,
+) -> String {
+    let holder = match store::agent_sessions::sessions(conn)
+        .ok()
+        .and_then(|records| records.into_iter().find(|record| &record.key == key))
+    {
+        Some(record) => format!("session {}", record.session),
+        None => "another start".to_string(),
+    };
+    format!(
+        "session {reported} on {} reported back after {holder} replaced its record, so its outcome is not recorded",
+        key.signal
+    )
 }
 
 /// What a launch's result records: its window opened, or why no session started.

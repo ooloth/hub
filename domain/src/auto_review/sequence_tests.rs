@@ -1,5 +1,7 @@
 //! `decide` driven through random runs of events: requests, re-requests, pull requests leaving
-//! the list, tabs opening and closing, launches succeeding, failing or interrupted, and restarts.
+//! the list, tabs opening and closing, launches succeeding, failing or interrupted, restarts, a
+//! second TUI on the same record launching sessions of its own, and time passing beyond the launch
+//! deadline.
 //!
 //! The model plays the executor's part as `ui/tui/src/auto_review/executor.rs` does: each start's window is checked
 //! vacant, its row is written `launching`, and its launch is in flight until it reports back. After
@@ -8,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use chrono::{Duration, TimeZone, Utc};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use proptest::prelude::*;
 
 use super::{decide, AutoReviewSnapshot, ReviewCandidate};
@@ -42,6 +44,13 @@ enum Event {
     LaunchFinishes { opened: bool },
     /// The TUI stops and starts again, losing every launch in flight.
     Restart,
+    /// A second TUI on the same record claims the oldest unrecorded eligible request and starts
+    /// launching it. This TUI does not have that launch in flight.
+    OtherTuiClaims,
+    /// The second TUI's oldest launch reports back.
+    OtherTuiFinishes { opened: bool },
+    /// Time passes beyond the launch deadline.
+    TimePasses,
     /// The loop runs `decide` and starts what it says.
     Tick,
 }
@@ -55,6 +64,9 @@ fn event() -> impl Strategy<Value = Event> {
         1 => (1..=PRS).prop_map(|pr| Event::OpenByHand { pr }),
         2 => any::<bool>().prop_map(|opened| Event::LaunchFinishes { opened }),
         1 => Just(Event::Restart),
+        1 => Just(Event::OtherTuiClaims),
+        1 => any::<bool>().prop_map(|opened| Event::OtherTuiFinishes { opened }),
+        1 => Just(Event::TimePasses),
         4 => Just(Event::Tick),
     ]
 }
@@ -78,9 +90,47 @@ struct World {
     /// Each open tab, with the launch that opened it, `None` for one I opened by hand.
     tabs: BTreeMap<String, Option<SessionKey>>,
     in_flight: Vec<SessionKey>,
+    /// Launches the second TUI is running, which this TUI has no record of in flight.
+    other_in_flight: Vec<SessionKey>,
+}
+
+fn base() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 15, 0, 0, 0).unwrap()
 }
 
 impl World {
+    fn now(&self) -> DateTime<Utc> {
+        base() + Duration::minutes(self.clock)
+    }
+
+    /// Moves the clock on by `minutes`, failing each launch, in either TUI, that has run as long
+    /// as a launch may before its TUI gives up on it.
+    fn advance(&mut self, minutes: i64) {
+        self.clock += minutes;
+        let now = self.now();
+        let limit = Duration::from_std(crate::LAUNCH_GIVE_UP).unwrap();
+        for in_flight in [&mut self.in_flight, &mut self.other_in_flight] {
+            in_flight.retain(|key| {
+                let row = self
+                    .records
+                    .iter_mut()
+                    .find(|row| &row.key == key)
+                    .expect("a launch in flight has its row");
+                let expired =
+                    row.outcome == LaunchOutcome::Launching && now - row.started_at >= limit;
+                if expired {
+                    row.outcome = LaunchOutcome::Failed("timed out".to_string());
+                }
+                !expired
+            });
+        }
+    }
+
+    /// Whether `row`'s launch is still running in either TUI.
+    fn really_launching(&self, row: &SessionRecord) -> bool {
+        self.in_flight.contains(&row.key) || self.other_in_flight.contains(&row.key)
+    }
+
     fn snapshot(&self) -> AutoReviewSnapshot {
         AutoReviewSnapshot {
             candidates: self.listed.values().cloned().collect(),
@@ -98,6 +148,44 @@ impl World {
             )),
             record: RecordState::Readable(self.records.clone()),
             in_flight: self.in_flight.iter().cloned().collect(),
+            now: self.now(),
+            start_trouble: None,
+        }
+    }
+
+    /// Writes a row for `start` as a launch does, in this TUI or the other.
+    fn claim(&mut self, start: &super::AutoStart) {
+        self.records.push(SessionRecord {
+            key: start.key(),
+            by: StartedBy::Auto,
+            session: AgentSessionId::from_uuid(uuid::Uuid::nil()),
+            window_label: start.window_label.clone(),
+            outcome: LaunchOutcome::Launching,
+            started_at: self.now(),
+        });
+    }
+
+    /// Ends the oldest launch in `which`, as its report does.
+    fn finish(&mut self, other: bool, opened: bool) {
+        let in_flight = if other {
+            &mut self.other_in_flight
+        } else {
+            &mut self.in_flight
+        };
+        if in_flight.is_empty() {
+            return;
+        }
+        let key = in_flight.remove(0);
+        let row = self
+            .records
+            .iter_mut()
+            .find(|row| row.key == key)
+            .expect("a launch in flight has its row");
+        if opened {
+            row.outcome = LaunchOutcome::Opened;
+            let _ = self.tabs.insert(row.window_label.clone(), Some(key));
+        } else {
+            row.outcome = LaunchOutcome::Failed("rex window new failed".to_string());
         }
     }
 
@@ -109,7 +197,7 @@ impl World {
                 draft,
                 by_name,
             } => {
-                self.clock += 1;
+                self.advance(1);
                 self.next_request += 1;
                 let trust = if trusted {
                     AuthorTrust::Trusted(TrustedAuthor::Collaborator)
@@ -118,8 +206,7 @@ impl World {
                 };
                 let request = by_name.then(|| ReviewRequest {
                     id: ReviewRequestId::parse(&format!("RRE_{}", self.next_request)).unwrap(),
-                    requested_at: Utc.with_ymd_and_hms(2026, 12, 15, 0, 0, 0).unwrap()
-                        + Duration::minutes(self.clock),
+                    requested_at: base() + Duration::minutes(self.clock),
                 });
                 let _ = self.listed.insert(
                     pr,
@@ -148,23 +235,19 @@ impl World {
             &Event::OpenByHand { pr } => {
                 let _ = self.tabs.entry(label(pr)).or_insert(None);
             }
-            &Event::LaunchFinishes { opened } => {
-                if !self.in_flight.is_empty() {
-                    let key = self.in_flight.remove(0);
-                    let row = self
-                        .records
-                        .iter_mut()
-                        .find(|row| row.key == key)
-                        .expect("a launch in flight has its row");
-                    if opened {
-                        row.outcome = LaunchOutcome::Opened;
-                        let _ = self.tabs.insert(row.window_label.clone(), Some(key));
-                    } else {
-                        row.outcome = LaunchOutcome::Failed("rex window new failed".to_string());
-                    }
+            &Event::LaunchFinishes { opened } => self.finish(false, opened),
+            &Event::OtherTuiFinishes { opened } => self.finish(true, opened),
+            Event::TimePasses => self.advance(7),
+            Event::Restart => self.in_flight.clear(),
+            // The other TUI decides from the same record, so it claims what `decide` would start
+            // there; a claim only adds a row no other has.
+            Event::OtherTuiClaims => {
+                let view = decide(&self.snapshot());
+                if let Some(start) = view.starts.first().cloned() {
+                    self.claim(&start);
+                    self.other_in_flight.push(start.key());
                 }
             }
-            Event::Restart => self.in_flight.clear(),
             Event::Tick => self.tick()?,
         }
         Ok(())
@@ -191,13 +274,7 @@ impl World {
                 self.records.iter().all(|row| row.key != start.key()),
                 "a request started twice"
             );
-            self.records.push(SessionRecord {
-                key: start.key(),
-                by: StartedBy::Auto,
-                session: AgentSessionId::from_uuid(uuid::Uuid::nil()),
-                window_label: start.window_label.clone(),
-                outcome: LaunchOutcome::Launching,
-            });
+            self.claim(start);
             self.in_flight.push(start.key());
         }
 
@@ -211,9 +288,9 @@ impl World {
 
         self.start_all(&view.starts)?;
 
-        // P4: automatic sessions open or starting never exceed the limit, counted from what really
-        // opened them, which hub cannot always tell apart from a tab I opened under the same name.
-        let in_flight: HashSet<&SessionKey> = self.in_flight.iter().collect();
+        // P4: automatic sessions open or starting never exceed the limit, in both TUIs together,
+        // counted from what really opened them, which hub cannot always tell apart from a tab I
+        // opened under the same name.
         let truly_open: BTreeSet<&str> = self
             .tabs
             .iter()
@@ -222,7 +299,7 @@ impl World {
             .chain(
                 self.records
                     .iter()
-                    .filter(|row| in_flight.contains(&row.key))
+                    .filter(|row| self.really_launching(row))
                     .map(|row| row.window_label.as_str()),
             )
             .collect();
@@ -232,19 +309,45 @@ impl World {
             truly_open.len(),
             self.max
         );
+        // A launch that may still be running in some TUI: in flight in this one, or `launching`
+        // and younger than the launch deadline.
+        let now = self.now();
+        let starting = |row: &SessionRecord| {
+            !matches!(row.outcome, LaunchOutcome::Failed(_))
+                && (self.in_flight.contains(&row.key) || row.may_still_be_launching(now))
+        };
         // What hub counts: an automatic session that did not fail, with its tab open or its launch
-        // in flight. Never fewer than really opened.
+        // starting. Never fewer than really opened.
         let occupied: BTreeSet<&str> = self
             .records
             .iter()
             .filter(|row| row.by == StartedBy::Auto)
             .filter(|row| !matches!(row.outcome, LaunchOutcome::Failed(_)))
-            .filter(|row| {
-                self.tabs.contains_key(&row.window_label)
-                    || (row.outcome == LaunchOutcome::Launching && in_flight.contains(&row.key))
-            })
+            .filter(|row| self.tabs.contains_key(&row.window_label) || starting(row))
             .map(|row| row.window_label.as_str())
             .collect();
+
+        // A launching row reads starting only while it is younger than the launch deadline, or
+        // this TUI has it in flight.
+        for row in &self.records {
+            let shows_starting = matches!(
+                view.dispositions.get(&row.key.signal),
+                Some(Disposition::Starting)
+            ) && self.listed.values().any(|candidate| {
+                candidate.pr == row.key.signal
+                    && candidate
+                        .request
+                        .as_ref()
+                        .map(|r| super::request_key(&candidate.pr, r))
+                        == Some(row.key.clone())
+            });
+            if shows_starting && row.outcome == LaunchOutcome::Launching {
+                prop_assert!(
+                    starting(row) || view.starts.iter().any(|start| start.key() == row.key),
+                    "a launching row past the deadline read as starting"
+                );
+            }
+        }
 
         // An eligible request starts before any newer one.
         let queued: Vec<&ReviewCandidate> = self
@@ -275,11 +378,12 @@ impl World {
             .values()
             .filter(|candidate| candidate.trust.is_trusted() && !candidate.draft)
             .filter(|candidate| !self.tabs.contains_key(&label(candidate.pr.number)))
-            // A window an earlier launch is still opening holds a new request back.
+            // A window an earlier launch may still be opening holds a new request back.
             .filter(|candidate| {
-                !self.records.iter().any(|row| {
-                    row.window_label == label(candidate.pr.number) && in_flight.contains(&row.key)
-                })
+                !self
+                    .records
+                    .iter()
+                    .any(|row| row.window_label == label(candidate.pr.number) && starting(row))
             })
             .filter(|candidate| match &candidate.request {
                 Some(request) => !recorded.contains(&super::request_key(&candidate.pr, request)),

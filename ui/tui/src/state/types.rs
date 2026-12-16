@@ -398,9 +398,10 @@ pub(crate) enum Effect {
     ShowSession(PrReviewTarget),
     /// Decide what automatic reviews do now, and start what they say to (decision 036).
     AutoReview,
-    /// Record what became of a launch that ran off the loop.
+    /// Record what became of a launch that ran off the loop, against the session it recorded.
     RecordOutcome {
         key: domain::SessionKey,
+        session: domain::AgentSessionId,
         outcome: domain::LaunchOutcome,
     },
     OpenInOcto {
@@ -487,11 +488,8 @@ pub(crate) enum Msg {
         poll: u64,
         view: domain::TerminalView,
     },
-    /// A launch that ran off the loop reported back.
-    LaunchFinished {
-        key: domain::SessionKey,
-        outcome: domain::LaunchOutcome,
-    },
+    /// An automatic start that ran off the loop reported back.
+    LaunchFinished(crate::auto_review::LaunchReport),
 }
 
 #[cfg(test)]

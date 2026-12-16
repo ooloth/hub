@@ -25,7 +25,7 @@ Local SQLite access. Reads and writes domain entities to the local database.
   `failed` with why), the one fact about a session nothing but the record knows. The TUI writes
   it, and a row is written `launching` before its session opens, so two writers cannot start one
   trigger twice. A failed row is kept, so an automatic start is never retried in a loop, and only
-  a `v` press writes over it. A table of another shape is left as it is and nothing is recorded,
+  a `v` press writes over it, or over a `launching` row older than `domain::LAUNCH_DEADLINE`. A table of another shape is left as it is and nothing is recorded,
   because the rows are the history that stops a closed session from starting again: its shape
   changes only with a migration. See [Decision 037](../docs/decisions/037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md).
 

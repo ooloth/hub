@@ -1255,7 +1255,13 @@ mod tests {
                     by: Some(domain::StartedBy::Auto),
                 },
             ),
-            (on(372), domain::Disposition::Failed("no clone".to_string())),
+            (
+                on(372),
+                domain::Disposition::Failed {
+                    by: domain::StartedBy::Auto,
+                    reason: "no clone".to_string(),
+                },
+            ),
             (
                 on(373),
                 domain::Disposition::manual(domain::ManualReason::Draft),
@@ -1290,10 +1296,11 @@ mod tests {
         let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
         app.data.auto_review.dispositions = std::collections::HashMap::from([(
             domain::pr_id::PrId::of(&review_request()),
-            domain::Disposition::Failed(
-                "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit"
+            domain::Disposition::Failed {
+                by: domain::StartedBy::Auto,
+                reason: "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit"
                     .to_string(),
-            ),
+            },
         )]);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));

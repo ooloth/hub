@@ -63,9 +63,10 @@ pub(crate) fn review_config(target: &PrReviewTarget, review: PrReview) -> Launch
 /// The row a review started `by` a keypress or by hub writes (decision 037), or `None` for a
 /// review hub does not record.
 ///
-/// Only `review-code` is recorded, because it is the review hub starts on its own
-/// (decision 036), so a review started by hand stands for the same request and keeps hub from
-/// starting a second. `window_label` is what the terminal calls the session's window.
+/// Only a `review-code` session on a pending request for my review is recorded, because that is
+/// the review hub starts on its own (decision 036), so a review started by hand stands for the
+/// same request and keeps hub from starting a second. `window_label` is what the terminal calls
+/// the session's window.
 pub(crate) fn review_record(
     target: &PrReviewTarget,
     review: PrReview,
@@ -80,6 +81,8 @@ pub(crate) fn review_record(
         }
     }
     let repo: domain::RepoSlug = target.repo.parse().ok()?;
+    // A press with no pending request has nothing to stand for, so it opens unrecorded.
+    let request = target.review_request.clone()?;
     Some(domain::NewSession {
         key: domain::SessionKey {
             signal: domain::pr_id::PrId {
@@ -87,7 +90,7 @@ pub(crate) fn review_record(
                 number: target.number,
             },
             step: domain::AgentStep::Review,
-            trigger: domain::SessionTrigger::for_review(target.review_request.as_ref(), session),
+            trigger: domain::SessionTrigger::ReviewRequest(request),
         },
         by,
         session,
@@ -207,18 +210,20 @@ mod tests {
         assert_eq!(record.window_label, "hub#7 (alice): review-code");
     }
 
+    /// A review with no pending request for my review, such as one of my own pull request, has
+    /// nothing to stand for, so it opens unrecorded (decision 037).
     #[test]
-    fn a_review_of_my_own_pull_request_is_recorded_against_its_keypress() {
-        let record = super::review_record(
-            &target(PrOwnership::Mine),
-            PrReview::ReviewMine,
-            domain::StartedBy::Manual,
-            session(),
-            "hub#7: review-code",
-        )
-        .unwrap();
-        assert_eq!(record.key.trigger.kind(), "keypress");
-        assert_eq!(record.key.trigger.id(), session().to_string());
+    fn a_review_with_no_pending_request_is_not_recorded() {
+        assert_eq!(
+            super::review_record(
+                &target(PrOwnership::Mine),
+                PrReview::ReviewMine,
+                domain::StartedBy::Manual,
+                session(),
+                "hub#7: review-code",
+            ),
+            None
+        );
     }
 
     #[rstest::rstest]

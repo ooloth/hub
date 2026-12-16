@@ -1,19 +1,20 @@
 //! The record of every `review-code` session hub starts, by hand or on its own (decision 037).
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use domain::{AgentSessionId, LaunchOutcome, NewSession, SessionKey, SessionRecord, StartedBy};
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// The table's shape. A table of any other shape is left as it is, because it holds the history
-/// that stops a closed session from starting again; a change to a shipped shape comes with a
-/// migration keyed by the old text. No earlier shape of this table shipped: the ones before this
-/// existed only on the branch that built it, so none needs a migration.
+/// The table's shape, pinned by `the_tables_shape_is_the_one_shipped`. A table of any other shape
+/// is left as it is, because it holds the history that stops a closed session from starting
+/// again; a change to a shipped shape comes with a migration keyed by the old text. No earlier
+/// shape of this table shipped: the ones before this existed only on the branch that built it, so
+/// none needs a migration.
 const CREATE_TABLE: &str = "CREATE TABLE agent_sessions (
     id INTEGER PRIMARY KEY,
     signal TEXT NOT NULL,
     step TEXT NOT NULL CHECK (step IN ('review')),
-    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('review_request', 'keypress')),
+    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('review_request')),
     trigger_id TEXT NOT NULL CHECK (trigger_id <> ''),
     origin TEXT NOT NULL CHECK (origin IN ('auto', 'manual')),
     session_id TEXT NOT NULL,
@@ -45,8 +46,9 @@ pub const OTHER_SHAPE: &str = "agent_sessions has another shape than this hub wr
 ///
 /// Only [`claim`] makes one, since its field is private, so a session can be given its id, or an
 /// automatic session be launched at all, only after its row was written by that same start, and
-/// only under the id the row holds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// only under the id the row holds. It is neither `Clone` nor `Copy`, so one claim starts one
+/// launch.
+#[derive(Debug, Eq, PartialEq)]
 pub struct ClaimedSession {
     session: AgentSessionId,
 }
@@ -54,13 +56,13 @@ pub struct ClaimedSession {
 impl ClaimedSession {
     /// The session id the claimed row records, which the session starts under.
     #[must_use]
-    pub const fn session(self) -> AgentSessionId {
+    pub const fn session(&self) -> AgentSessionId {
         self.session
     }
 }
 
 /// What became of a claim on a record's key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub enum Claim {
     /// This write added the row, or replaced one it was allowed to.
     Claimed(ClaimedSession),
@@ -74,9 +76,22 @@ pub enum Replace {
     /// None: a request already recorded starts nothing. Automatic starts claim this way, so a
     /// failure is never retried in a loop.
     Nothing,
-    /// A row whose launch failed or never reported back, which a `v` press retries. The
-    /// caller passes this only for a key it has no launch in flight for.
-    FailedOrInterrupted,
+    /// A row whose launch failed, or whose `launching` row was written before `older_than`, which
+    /// a `v` press retries. The caller passes now less `domain::LAUNCH_DEADLINE`, so a launch any
+    /// hub process may still be running keeps its row.
+    FailedOrInterrupted {
+        /// The time before which a `launching` row counts as interrupted.
+        older_than: DateTime<Utc>,
+    },
+}
+
+/// What a launch's report did to the record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Recorded {
+    /// The row still held this session, and now holds its outcome.
+    Written,
+    /// Another start replaced the row since, so the report changed nothing.
+    Superseded,
 }
 
 /// Creates the table when it is missing, and says whether it has the shape this build writes.
@@ -118,23 +133,23 @@ pub fn claim(
     replace: Replace,
 ) -> Result<Claim> {
     let key = &session.key;
-    let replaceable = match replace {
-        Replace::Nothing => "0",
-        Replace::FailedOrInterrupted => "agent_sessions.outcome IN ('failed', 'launching')",
+    let (may_replace, older_than) = match replace {
+        Replace::Nothing => (false, String::new()),
+        Replace::FailedOrInterrupted { older_than } => (true, stored_time(older_than)),
     };
+    // `started_at` holds `stored_time` text, which sorts as the times do.
     let written = conn
         .execute(
-            &format!(
-                "INSERT INTO agent_sessions
-                    (signal, step, trigger_kind, trigger_id, origin, session_id, window_label,
-                     started_at, outcome, failure)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'launching', NULL)
-                 ON CONFLICT (signal, step, trigger_kind, trigger_id) DO UPDATE SET
-                    origin = excluded.origin, session_id = excluded.session_id,
-                    window_label = excluded.window_label, started_at = excluded.started_at,
-                    outcome = 'launching', failure = NULL
-                 WHERE {replaceable}"
-            ),
+            "INSERT INTO agent_sessions
+                (signal, step, trigger_kind, trigger_id, origin, session_id, window_label,
+                 started_at, outcome, failure)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'launching', NULL)
+             ON CONFLICT (signal, step, trigger_kind, trigger_id) DO UPDATE SET
+                origin = excluded.origin, session_id = excluded.session_id,
+                window_label = excluded.window_label, started_at = excluded.started_at,
+                outcome = 'launching', failure = NULL
+             WHERE ?9 AND (agent_sessions.outcome = 'failed'
+                OR (agent_sessions.outcome = 'launching' AND agent_sessions.started_at < ?10))",
             params![
                 key.signal_text(),
                 key.step.as_str(),
@@ -143,7 +158,9 @@ pub fn claim(
                 session.by.as_str(),
                 session.session.to_string(),
                 session.window_label,
-                started_at.to_rfc3339(),
+                stored_time(started_at),
+                may_replace,
+                older_than,
             ],
         )
         .context("failed to record the agent session")?;
@@ -156,39 +173,60 @@ pub fn claim(
     }
 }
 
-/// Records what became of the launch of the session under `key`: `Opened`, or `Failed` with why.
+/// A time as the record stores it: RFC 3339 in UTC to the microsecond, every value the same width,
+/// so comparing the text compares the times.
+fn stored_time(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Micros, true)
+}
+
+/// Records what became of the launch of `session`: `Opened`, or `Failed` with why.
+///
+/// Only the row under `key` still holding `session` changes, so a report from a launch whose row
+/// another start replaced since changes nothing and says so.
 ///
 /// # Errors
 /// Returns an error when the row cannot be written.
 ///
 /// # Panics
 /// Panics if `outcome` is `Launching`, which only a claim writes.
-pub fn record_outcome(conn: &Connection, key: &SessionKey, outcome: &LaunchOutcome) -> Result<()> {
+pub fn record_outcome(
+    conn: &Connection,
+    key: &SessionKey,
+    session: AgentSessionId,
+    outcome: &LaunchOutcome,
+) -> Result<Recorded> {
     assert!(
         *outcome != LaunchOutcome::Launching,
         "only a claim records a launch as launching"
     );
-    let _ = conn
+    let written = conn
         .execute(
-            "UPDATE agent_sessions SET outcome = ?5, failure = ?6
-             WHERE signal = ?1 AND step = ?2 AND trigger_kind = ?3 AND trigger_id = ?4",
+            "UPDATE agent_sessions SET outcome = ?6, failure = ?7
+             WHERE signal = ?1 AND step = ?2 AND trigger_kind = ?3 AND trigger_id = ?4
+               AND session_id = ?5",
             params![
                 key.signal_text(),
                 key.step.as_str(),
                 key.trigger.kind(),
                 key.trigger.id(),
+                session.to_string(),
                 outcome.as_str(),
                 outcome.failure(),
             ],
         )
         .context("failed to record what became of the agent session's launch")?;
-    Ok(())
+    match written {
+        1 => Ok(Recorded::Written),
+        0 => Ok(Recorded::Superseded),
+        other => unreachable!("the key is unique, yet {other} rows held it"),
+    }
 }
 
 /// Every recorded session this build can read.
 ///
-/// A row this build cannot read, such as one a later build wrote for another kind of signal, is
-/// left out: it cannot stand for a request this build would start a session for.
+/// A row this build cannot read, such as one a later build wrote for another kind of signal or
+/// with an origin or outcome this build does not know, is left out: it cannot stand for a request
+/// this build would start a session for, and a later build writing one is no reason to stop.
 ///
 /// # Errors
 /// Returns an error when the table cannot be read.
@@ -196,7 +234,7 @@ pub fn sessions(conn: &Connection) -> Result<Vec<SessionRecord>> {
     let mut statement = conn
         .prepare(
             "SELECT signal, step, trigger_kind, trigger_id, origin, session_id, window_label,
-                    outcome, failure
+                    outcome, failure, started_at
              FROM agent_sessions ORDER BY id",
         )
         .context("failed to read the agent_sessions table")?;
@@ -212,29 +250,29 @@ pub fn sessions(conn: &Connection) -> Result<Vec<SessionRecord>> {
                 row.get::<_, String>(6)?,
                 row.get::<_, String>(7)?,
                 row.get::<_, Option<String>>(8)?,
+                row.get::<_, String>(9)?,
             ))
         })
         .context("failed to read the agent_sessions table")?;
     let mut records = Vec::new();
     for row in rows {
-        let (signal, step, kind, id, origin, session, window_label, outcome, failure) =
+        let (signal, step, kind, id, origin, session, window_label, outcome, failure, started) =
             row.context("failed to read an agent_sessions row")?;
         let by = match origin.as_str() {
             "auto" => StartedBy::Auto,
             "manual" => StartedBy::Manual,
-            other => unreachable!("the table's CHECK allows no origin {other:?}"),
+            _ => continue,
         };
         let outcome = match (outcome.as_str(), failure) {
             ("launching", _) => LaunchOutcome::Launching,
             ("opened", _) => LaunchOutcome::Opened,
             ("failed", Some(reason)) => LaunchOutcome::Failed(reason),
-            (other, failure) => {
-                unreachable!("the table's CHECKs allow no outcome {other:?} with {failure:?}")
-            }
+            _ => continue,
         };
-        let (Some(key), Some(session)) = (
+        let (Some(key), Some(session), Ok(started_at)) = (
             SessionKey::from_stored(&signal, &step, &kind, &id),
             AgentSessionId::parse(&session),
+            DateTime::parse_from_rfc3339(&started),
         ) else {
             continue;
         };
@@ -244,6 +282,7 @@ pub fn sessions(conn: &Connection) -> Result<Vec<SessionRecord>> {
             session,
             window_label,
             outcome,
+            started_at: started_at.with_timezone(&Utc),
         });
     }
     Ok(records)
@@ -291,6 +330,10 @@ mod tests {
 
     fn at() -> chrono::DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap()
+    }
+
+    fn session(raw: &str) -> AgentSessionId {
+        AgentSessionId::parse(raw).unwrap()
     }
 
     fn outcomes(conn: &Connection) -> Vec<LaunchOutcome> {
@@ -377,9 +420,10 @@ mod tests {
             Replace::Nothing,
         )
         .unwrap();
-        record_outcome(
+        let _ = record_outcome(
             &conn,
             &key("RRE_def"),
+            session(SECOND),
             &LaunchOutcome::Failed("rex window new failed".to_string()),
         )
         .unwrap();
@@ -390,7 +434,13 @@ mod tests {
                 LaunchOutcome::Failed("rex window new failed".to_string())
             ]
         );
-        record_outcome(&conn, &key("RRE_abc"), &LaunchOutcome::Opened).unwrap();
+        let _ = record_outcome(
+            &conn,
+            &key("RRE_abc"),
+            session(FIRST),
+            &LaunchOutcome::Opened,
+        )
+        .unwrap();
         assert_eq!(
             outcomes(&conn),
             vec![
@@ -453,9 +503,10 @@ mod tests {
             Replace::Nothing,
         )
         .unwrap();
-        record_outcome(
+        let _ = record_outcome(
             &conn,
             &key("RRE_abc"),
+            session(FIRST),
             &LaunchOutcome::Failed("no clone".to_string()),
         )
         .unwrap();
@@ -471,7 +522,13 @@ mod tests {
         );
         let retry = new("RRE_abc", StartedBy::Manual, SECOND);
         assert_eq!(
-            claim(&conn, &retry, at(), Replace::FailedOrInterrupted).unwrap(),
+            claim(
+                &conn,
+                &retry,
+                at(),
+                Replace::FailedOrInterrupted { older_than: at() }
+            )
+            .unwrap(),
             Claim::Claimed(super::ClaimedSession {
                 session: retry.session
             })
@@ -493,13 +550,19 @@ mod tests {
             Replace::Nothing,
         )
         .unwrap();
-        record_outcome(&conn, &key("RRE_abc"), &LaunchOutcome::Opened).unwrap();
+        let _ = record_outcome(
+            &conn,
+            &key("RRE_abc"),
+            session(FIRST),
+            &LaunchOutcome::Opened,
+        )
+        .unwrap();
         assert_eq!(
             claim(
                 &conn,
                 &new("RRE_abc", StartedBy::Manual, SECOND),
                 at(),
-                Replace::FailedOrInterrupted
+                Replace::FailedOrInterrupted { older_than: at() }
             )
             .unwrap(),
             Claim::AlreadyClaimed
@@ -549,5 +612,217 @@ mod tests {
             })
             .unwrap();
         assert_eq!(stored, claimed.session().to_string());
+    }
+}
+
+#[cfg(test)]
+mod liveness_tests {
+    use super::{
+        claim, ensure_table, record_outcome, sessions, Claim, Recorded, Replace, TableShape,
+        CREATE_TABLE,
+    };
+    use chrono::{Duration, TimeZone, Utc};
+    use domain::pr_id::PrId;
+    use domain::{
+        AgentSessionId, AgentStep, LaunchOutcome, NewSession, RepoSlug, ReviewRequestId,
+        SessionKey, SessionTrigger, StartedBy,
+    };
+    use rusqlite::Connection;
+
+    const FIRST: &str = "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70";
+    const SECOND: &str = "0b0a8f53-6a3c-4a61-8f86-1a2a7c8d5e11";
+
+    fn ready() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        assert_eq!(ensure_table(&conn).unwrap(), TableShape::Ready);
+        conn
+    }
+
+    fn key() -> SessionKey {
+        SessionKey {
+            signal: PrId {
+                repo: RepoSlug::new("ooloth", "hub"),
+                number: 12,
+            },
+            step: AgentStep::Review,
+            trigger: SessionTrigger::ReviewRequest(ReviewRequestId::parse("RRE_abc").unwrap()),
+        }
+    }
+
+    fn new(by: StartedBy, session: &str) -> NewSession {
+        NewSession {
+            key: key(),
+            by,
+            session: AgentSessionId::parse(session).unwrap(),
+            window_label: "hub#12 (alice): review-code".to_string(),
+        }
+    }
+
+    fn now() -> chrono::DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap()
+    }
+
+    /// A `v` retry replaces only a row past the launch deadline (`older_than`), so a launch
+    /// another TUI is still running keeps its row.
+    #[rstest::rstest]
+    #[case::a_launching_row_five_minutes_old_is_kept(5, None, false)]
+    #[case::a_launching_row_seven_minutes_old_is_replaced(7, None, true)]
+    #[case::a_failed_row_is_replaced_however_young(0, Some("no clone"), true)]
+    fn a_retry_replaces_only_a_launch_past_the_deadline_or_a_failure(
+        #[case] minutes_old: i64,
+        #[case] failed: Option<&str>,
+        #[case] replaced: bool,
+    ) {
+        let conn = ready();
+        let written = now() - Duration::minutes(minutes_old);
+        let _ = claim(
+            &conn,
+            &new(StartedBy::Auto, FIRST),
+            written,
+            Replace::Nothing,
+        )
+        .unwrap();
+        if let Some(reason) = failed {
+            let _ = record_outcome(
+                &conn,
+                &key(),
+                AgentSessionId::parse(FIRST).unwrap(),
+                &LaunchOutcome::Failed(reason.to_string()),
+            )
+            .unwrap();
+        }
+        let retry = claim(
+            &conn,
+            &new(StartedBy::Manual, SECOND),
+            now(),
+            Replace::FailedOrInterrupted {
+                older_than: now() - Duration::minutes(6),
+            },
+        )
+        .unwrap();
+        assert_eq!(matches!(retry, Claim::Claimed(_)), replaced);
+    }
+
+    #[test]
+    fn a_report_from_a_launch_whose_row_was_replaced_changes_nothing() {
+        let conn = ready();
+        let _ = claim(
+            &conn,
+            &new(StartedBy::Auto, FIRST),
+            now() - Duration::minutes(10),
+            Replace::Nothing,
+        )
+        .unwrap();
+        let _ = claim(
+            &conn,
+            &new(StartedBy::Manual, SECOND),
+            now(),
+            Replace::FailedOrInterrupted {
+                older_than: now() - Duration::minutes(6),
+            },
+        )
+        .unwrap();
+        let late = record_outcome(
+            &conn,
+            &key(),
+            AgentSessionId::parse(FIRST).unwrap(),
+            &LaunchOutcome::Opened,
+        )
+        .unwrap();
+        assert_eq!(late, Recorded::Superseded);
+        let read = sessions(&conn).unwrap();
+        assert_eq!(read[0].session, AgentSessionId::parse(SECOND).unwrap());
+        assert_eq!(read[0].outcome, LaunchOutcome::Launching);
+    }
+
+    #[test]
+    fn a_rows_start_time_reads_back_as_written() {
+        let conn = ready();
+        let _ = claim(&conn, &new(StartedBy::Auto, FIRST), now(), Replace::Nothing).unwrap();
+        assert_eq!(sessions(&conn).unwrap()[0].started_at, now());
+    }
+
+    /// A row this build cannot read, such as one a later build wrote, is skipped rather than
+    /// stopping the TUI.
+    #[rstest::rstest]
+    #[case::another_kind_of_signal("ci:ooloth/hub#1", "auto", "launching")]
+    #[case::an_origin_this_build_does_not_know("pr:ooloth/hub#1", "daemon", "launching")]
+    #[case::an_outcome_this_build_does_not_know("pr:ooloth/hub#1", "auto", "abandoned")]
+    fn a_row_this_build_cannot_read_is_skipped(
+        #[case] signal: &str,
+        #[case] origin: &str,
+        #[case] outcome: &str,
+    ) {
+        let conn = Connection::open_in_memory().unwrap();
+        // The shape a later build might write: the same columns without this build's CHECKs.
+        conn.execute_batch(
+            "CREATE TABLE agent_sessions (id INTEGER PRIMARY KEY, signal TEXT, step TEXT,
+                trigger_kind TEXT, trigger_id TEXT, origin TEXT, session_id TEXT,
+                window_label TEXT, started_at TEXT, outcome TEXT, failure TEXT)",
+        )
+        .unwrap();
+        let insert = "INSERT INTO agent_sessions (signal, step, trigger_kind, trigger_id, origin,
+                session_id, window_label, started_at, outcome, failure)
+             VALUES (?1, 'review', 'review_request', ?2, ?3, ?4, 'w', ?5, ?6, NULL)";
+        let _ = conn
+            .execute(
+                insert,
+                rusqlite::params![signal, "RRE_x", origin, FIRST, now().to_rfc3339(), outcome],
+            )
+            .unwrap();
+        let _ = conn
+            .execute(
+                insert,
+                rusqlite::params![
+                    "pr:ooloth/hub#12",
+                    "RRE_abc",
+                    "auto",
+                    SECOND,
+                    now().to_rfc3339(),
+                    "opened"
+                ],
+            )
+            .unwrap();
+        let read = sessions(&conn).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].key, key());
+    }
+
+    #[test]
+    fn the_database_refuses_a_keypress_row() {
+        let conn = ready();
+        let refused = conn.execute(
+            "INSERT INTO agent_sessions
+                (signal, step, trigger_kind, trigger_id, origin, session_id, window_label,
+                 started_at, outcome, failure)
+             VALUES ('pr:ooloth/hub#12', 'review', 'keypress', 'x', 'manual', 'x',
+                     'hub#12: review-code', 't', 'launching', NULL)",
+            [],
+        );
+        assert!(refused.is_err());
+    }
+
+    /// The shape every database this build created holds. Changing it marks each existing table
+    /// as another shape, so a change here comes with a migration keyed by this text.
+    #[test]
+    fn the_tables_shape_is_the_one_shipped() {
+        assert_eq!(
+            CREATE_TABLE,
+            "CREATE TABLE agent_sessions (
+    id INTEGER PRIMARY KEY,
+    signal TEXT NOT NULL,
+    step TEXT NOT NULL CHECK (step IN ('review')),
+    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('review_request')),
+    trigger_id TEXT NOT NULL CHECK (trigger_id <> ''),
+    origin TEXT NOT NULL CHECK (origin IN ('auto', 'manual')),
+    session_id TEXT NOT NULL,
+    window_label TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('launching', 'opened', 'failed')),
+    failure TEXT,
+    UNIQUE (signal, step, trigger_kind, trigger_id),
+    CHECK ((outcome = 'failed') = (failure IS NOT NULL))
+)"
+        );
     }
 }

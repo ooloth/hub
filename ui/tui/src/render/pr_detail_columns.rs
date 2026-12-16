@@ -497,7 +497,14 @@ mod tests {
                 status: AgentStatus::NeedsYou,
                 by: None,
             },
-            Disposition::Failed("no clone of ooloth/hub".to_string()),
+            Disposition::Failed {
+                by: StartedBy::Auto,
+                reason: "no clone of ooloth/hub".to_string(),
+            },
+            Disposition::Failed {
+                by: StartedBy::Manual,
+                reason: "no clone of ooloth/hub".to_string(),
+            },
             Disposition::Closed {
                 by: StartedBy::Auto,
             },
@@ -533,7 +540,10 @@ mod tests {
     #[test]
     fn a_long_review_value_wraps_under_its_value() {
         let reason = "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit";
-        let review = domain::Disposition::Failed(reason.to_string());
+        let review = domain::Disposition::Failed {
+            by: domain::StartedBy::Auto,
+            reason: reason.to_string(),
+        };
         let lines: Vec<String> =
             pr_right_column_lines(&pr_with_all_fields(), Some(&review), W, H, dim())
                 .iter()

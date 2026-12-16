@@ -47,33 +47,20 @@ impl AgentStep {
     }
 }
 
-/// What started a session.
+/// What started a session. A session started with `v` on a pull request with no pending request
+/// for my review has no trigger and is not recorded (decision 037).
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum SessionTrigger {
     /// A request for my review, by GitHub's id for it.
     ReviewRequest(ReviewRequestId),
-    /// A keypress with no request behind it, by the session it started, so each one is its own.
-    Keypress(AgentSessionId),
 }
 
 impl SessionTrigger {
-    /// What starts a review session `session` on a pull request: its pending request for my
-    /// review when it has one, so a session started by hand stands for that request too, and
-    /// otherwise the keypress alone.
-    #[must_use]
-    pub fn for_review(request: Option<&ReviewRequestId>, session: AgentSessionId) -> Self {
-        match request {
-            Some(request) => Self::ReviewRequest(request.clone()),
-            None => Self::Keypress(session),
-        }
-    }
-
     /// The kind of trigger, as the record stores it.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::ReviewRequest(_) => "review_request",
-            Self::Keypress(_) => "keypress",
         }
     }
 
@@ -82,7 +69,6 @@ impl SessionTrigger {
     pub fn id(&self) -> String {
         match self {
             Self::ReviewRequest(request) => request.as_str().to_string(),
-            Self::Keypress(session) => session.to_string(),
         }
     }
 }
@@ -123,7 +109,6 @@ impl SessionKey {
         };
         let trigger = match trigger_kind {
             "review_request" => SessionTrigger::ReviewRequest(ReviewRequestId::parse(trigger_id)?),
-            "keypress" => SessionTrigger::Keypress(AgentSessionId::parse(trigger_id)?),
             _ => return None,
         };
         Some(Self {
@@ -168,18 +153,10 @@ mod tests {
     }
 
     #[test]
-    fn a_session_started_on_a_pending_request_stands_for_that_request() {
-        let request = ReviewRequestId::parse("RRE_abc").unwrap();
-        let trigger = SessionTrigger::for_review(Some(&request), session());
+    fn a_session_started_on_a_request_is_stored_under_that_request() {
+        let trigger = SessionTrigger::ReviewRequest(ReviewRequestId::parse("RRE_abc").unwrap());
         assert_eq!(trigger.kind(), "review_request");
         assert_eq!(trigger.id(), "RRE_abc");
-    }
-
-    #[test]
-    fn a_session_with_no_request_behind_it_is_its_own_trigger() {
-        let trigger = SessionTrigger::for_review(None, session());
-        assert_eq!(trigger.kind(), "keypress");
-        assert_eq!(trigger.id(), "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
     }
 
     #[test]
@@ -190,7 +167,7 @@ mod tests {
                 number: 12,
             },
             step: AgentStep::Review,
-            trigger: SessionTrigger::for_review(None, session()),
+            trigger: SessionTrigger::ReviewRequest(ReviewRequestId::parse("RRE_abc").unwrap()),
         };
         assert_eq!(key.signal_text(), "pr:ooloth/hub#12");
     }
@@ -227,7 +204,12 @@ mod tests {
     #[case::another_kind_of_signal("ci:ooloth/hub#12", "review", "review_request", "RRE_abc")]
     #[case::another_step("pr:ooloth/hub#12", "answer-feedback", "review_request", "RRE_abc")]
     #[case::another_trigger("pr:ooloth/hub#12", "review", "schedule", "x")]
-    #[case::a_keypress_without_a_session_id("pr:ooloth/hub#12", "review", "keypress", "x")]
+    #[case::a_keypress_row_an_earlier_build_wrote(
+        "pr:ooloth/hub#12",
+        "review",
+        "keypress",
+        "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70"
+    )]
     fn a_row_this_build_cannot_read_has_no_key(
         #[case] signal: &str,
         #[case] step: &str,

@@ -284,9 +284,11 @@ start none. The session opens in the background, a detached tmux window or a bac
 tab, so what you see and where your keys go stay as they were. A development TUI starts none
 unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `review-code`
 session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
-starts under the recorded session id (decision 037). One started with `v` is recorded the
-same way when it can be; it still opens, unrecorded, when its request's row is already taken
-by a session that opened, or the table has another shape.
+starts under the recorded session id (decision 037). One started with `v` on a pending
+request is recorded the same way when it can be; it opens unrecorded when there is no pending
+request, its row is already taken by a session that opened, or the table has another shape. A
+`v` press on a request whose session is starting, in this TUI or another, opens nothing and
+says so.
 
 Each such request's row says what hub does about it in place of its turn reason:
 `agent queue #N`, `agent starting`, `agent reviewing`, `agent needs you`,

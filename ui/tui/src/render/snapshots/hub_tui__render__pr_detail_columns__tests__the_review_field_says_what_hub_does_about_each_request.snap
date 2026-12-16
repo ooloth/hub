@@ -1,6 +1,5 @@
 ---
 source: ui/tui/src/render/pr_detail_columns.rs
-assertion_line: 509
 expression: "shown.join(\"\\n\")"
 ---
 review      automatic, 2nd in queue
@@ -8,6 +7,7 @@ review      automatic, starting
 review      automatic, reviewing
 review      automatic, waits for the open session to close
 review      automatic, failed: no clone of ooloth/hub
+review      started with v, failed: no clone of ooloth/hub
 review      automatic, closed
 review      started with v
 review      manual (alice: contributor)

@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 use chrono::{TimeZone, Utc};
 use rstest::rstest;
 
-use super::{decide, AutoReviewSnapshot, ReviewCandidate, INTERRUPTED};
+use super::{decide, AutoReviewSnapshot, ReviewCandidate, StartTrouble, INTERRUPTED};
 use crate::pr_id::PrId;
 use crate::{
     AgentSessionId, AgentStatus, AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMaxSessions,
@@ -61,14 +61,26 @@ fn key(number: u64) -> SessionKey {
     }
 }
 
-fn record(number: u64, by: StartedBy, outcome: LaunchOutcome) -> SessionRecord {
+/// When each snapshot's `decide` runs.
+fn now() -> chrono::DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 15, 13, 0, 0).unwrap()
+}
+
+/// A row written `minutes` before [`now`].
+fn record_aged(number: u64, by: StartedBy, outcome: LaunchOutcome, minutes: i64) -> SessionRecord {
     SessionRecord {
         key: key(number),
         by,
         session: AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap(),
         window_label: label(number),
         outcome,
+        started_at: now() - chrono::Duration::minutes(minutes),
     }
+}
+
+/// A row written long enough ago that a `launching` one is past the launch deadline.
+fn record(number: u64, by: StartedBy, outcome: LaunchOutcome) -> SessionRecord {
+    record_aged(number, by, outcome, 60)
 }
 
 fn config(max: u64) -> AutoReviewConfig {
@@ -100,6 +112,8 @@ fn snapshot(
         terminal,
         record: RecordState::Readable(records),
         in_flight: HashSet::new(),
+        now: now(),
+        start_trouble: None,
     }
 }
 
@@ -120,7 +134,7 @@ fn disposition_of(snapshot: &AutoReviewSnapshot, number: u64) -> Option<Disposit
     LaunchOutcome::Launching,
     false,
     &[],
-    Disposition::Failed(INTERRUPTED.to_string())
+    Disposition::Failed { by: StartedBy::Auto, reason: INTERRUPTED.to_string() }
 )]
 #[case::launching_in_flight_reads_starting(
     LaunchOutcome::Launching,
@@ -132,7 +146,7 @@ fn disposition_of(snapshot: &AutoReviewSnapshot, number: u64) -> Option<Disposit
     LaunchOutcome::Failed("rex window new failed".to_string()),
     false,
     &[],
-    Disposition::Failed("rex window new failed".to_string())
+    Disposition::Failed { by: StartedBy::Auto, reason: "rex window new failed".to_string() }
 )]
 #[case::a_tab_open_reads_open_whatever_the_outcome_says(
     LaunchOutcome::Failed("rex window new failed".to_string()),
@@ -460,6 +474,8 @@ fn the_mode_follows_the_switch_the_terminal_and_the_record(
         terminal,
         record,
         in_flight: HashSet::new(),
+        now: now(),
+        start_trouble: None,
     };
     let view = decide(&snapshot);
     assert_eq!(view.mode, expected);
@@ -508,8 +524,110 @@ fn while_paused_a_failed_start_keeps_its_reason() {
     );
     assert_eq!(
         disposition_of(&snapshot, 12),
-        Some(Disposition::Failed("no clone".to_string()))
+        Some(Disposition::Failed {
+            by: StartedBy::Auto,
+            reason: "no clone".to_string()
+        })
     );
+}
+
+// ── a launch another hub process runs, and starts that could not be written ──
+
+/// Another TUI's launch is in no in-flight set here, so its row's age is what says it may still be
+/// running: younger than the launch deadline reads starting, older reads interrupted.
+#[rstest]
+#[case::five_minutes_old_reads_starting(5, Disposition::Starting)]
+#[case::seven_minutes_old_reads_interrupted(
+    7,
+    Disposition::Failed { by: StartedBy::Auto, reason: INTERRUPTED.to_string() }
+)]
+fn a_launching_row_another_tui_wrote_reads_by_its_age(
+    #[case] minutes: i64,
+    #[case] expected: Disposition,
+) {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record_aged(
+            12,
+            StartedBy::Auto,
+            LaunchOutcome::Launching,
+            minutes,
+        )],
+        tabs(&[]),
+    );
+    assert_eq!(disposition_of(&snapshot, 12), Some(expected));
+}
+
+/// A young launching row another TUI wrote holds its place under the limit, so this TUI does not
+/// start a session in its place.
+#[test]
+fn another_tuis_launch_holds_its_place_under_the_limit() {
+    let mut snapshot = snapshot(
+        vec![asked(12, 0), asked(13, 1)],
+        vec![record_aged(
+            12,
+            StartedBy::Auto,
+            LaunchOutcome::Launching,
+            1,
+        )],
+        tabs(&[]),
+    );
+    snapshot.config = config(1);
+    let view = decide(&snapshot);
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(
+        view.dispositions.get(&pr(13)),
+        Some(&Disposition::Queued { position: 1 })
+    );
+}
+
+#[test]
+fn a_failed_start_from_v_says_it_was_started_with_v() {
+    let snapshot = snapshot(
+        vec![asked(12, 0)],
+        vec![record(
+            12,
+            StartedBy::Manual,
+            LaunchOutcome::Failed("no clone".to_string()),
+        )],
+        tabs(&[]),
+    );
+    assert_eq!(
+        disposition_of(&snapshot, 12),
+        Some(Disposition::Failed {
+            by: StartedBy::Manual,
+            reason: "no clone".to_string()
+        })
+    );
+}
+
+/// A start that could not check its window or write its row pauses automatic reviews with its
+/// reason for a minute, then starts resume.
+#[rstest]
+#[case::within_the_minute(30, false)]
+#[case::after_the_minute(61, true)]
+fn a_start_that_could_not_be_written_pauses_for_a_minute(
+    #[case] seconds_ago: i64,
+    #[case] resumed: bool,
+) {
+    let mut snapshot = snapshot(vec![asked(12, 0)], vec![], tabs(&[]));
+    snapshot.start_trouble = Some(StartTrouble {
+        at: now() - chrono::Duration::seconds(seconds_ago),
+        reason: "attempt to write a readonly database".to_string(),
+    });
+    let view = decide(&snapshot);
+    if resumed {
+        assert_eq!(view.mode, AutoReviewMode::On);
+        assert_eq!(view.starts.len(), 1);
+    } else {
+        assert_eq!(
+            view.mode,
+            AutoReviewMode::Paused(PauseReason::Start(
+                "attempt to write a readonly database".to_string()
+            ))
+        );
+        assert_eq!(view.starts, vec![]);
+    }
 }
 
 #[test]

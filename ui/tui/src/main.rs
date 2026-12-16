@@ -349,10 +349,7 @@ async fn run_loop(
                 poll_running = false;
                 handle_msg(app, Msg::TerminalPolled { poll, view })?
             }
-            Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished {
-                key: report.key,
-                outcome: report.outcome,
-            })?,
+            Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished(report))?,
         };
 
         for effect in effects {
@@ -453,14 +450,22 @@ async fn handle_effect(
         Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
         Effect::ShowSession(target) => handle_show_session(app, config, &target),
         Effect::AutoReview => auto_review::run(app, conn, shared_config, launch_tx),
-        Effect::RecordOutcome { key, outcome } => {
-            if let Err(err) = store::agent_sessions::record_outcome(conn, &key, &outcome) {
+        Effect::RecordOutcome {
+            key,
+            session,
+            outcome,
+        } => match store::agent_sessions::record_outcome(conn, &key, session, &outcome) {
+            Ok(store::agent_sessions::Recorded::Written) => {}
+            Ok(store::agent_sessions::Recorded::Superseded) => {
+                app.ui.flash = Some(auto_review::superseded_notice(conn, &key, session));
+            }
+            Err(err) => {
                 app.ui.flash = Some(format!(
                     "couldn't record how the session on {} started: {err:#}",
                     key.signal
                 ));
             }
-        }
+        },
     }
     Ok(false)
 }
