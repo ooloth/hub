@@ -6,6 +6,8 @@ date: 2026-11-04
 
 # 032 — hub's Rex tabs open in the background, in their repository's session
 
+> **⚠ Its rejection of Remote Control is reversed by [Decision 038](038-hub-brings-a-rex-tab-into-view-through-remote-control.md)** for bringing a tab into view.
+
 _Superseded by [035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md): tabs open
 in the TUI's session._
 

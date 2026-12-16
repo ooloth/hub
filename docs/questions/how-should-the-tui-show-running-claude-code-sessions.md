@@ -74,6 +74,11 @@ tmux session, with hub on a third screen.
 - **C. Show no sessions.** Strongest case: nothing depends on an undocumented file. Cost: tracking
   sessions stays in my head.
 
+- **D. Group signals by what their agent is doing.** Rows whose agent waits on me sit at the top,
+  and rows whose agent is working sit lower or in a group of their own. Strongest case: what waits
+  on me is found at a glance, with no second list. Cost: where a row sits depends on session state,
+  which the daemon that ranks signals does not know.
+
 Both A and B need an attach action to be useful, and hub has none yet.
 
 ## Findings
@@ -95,3 +100,12 @@ into a decision record._
 - *Sourced* (`ui/tui/src/terminal/tmux.rs`): hub lists and selects windows in its own tmux session only.
   Attaching to a session elsewhere needs `switch-client` on one of the other tmux clients, and hub
   has to choose which one.
+- *Measured* (2026-12-15, Rex `program_status`): a Claude Code tab reported `working`, or `done`
+  at the end of a turn; a shell tab reported no record. Each call took about 30 ms.
+- *Sourced* (the dotfiles `use-rex` notes): `program_status` also reports `blocked`, with a `kind`
+  of `question` or `permission`. That separates waiting for permission from idle through a Rex
+  call, not through `~/.claude/sessions/*.json`.
+- *Sourced* ([#468](https://github.com/ooloth/hub/issues/468)): sessions hub starts show their
+  state on their signal's row (`agent reviewing`, `agent needs you`, `agent review ready`) rather
+  than as rows of their own, and one key brings a session's window to the front, which is the
+  attach action options A and B need.

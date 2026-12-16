@@ -1,5 +1,7 @@
 # 009 — Hub drops scheduled runs; Tier 3 Execute is human-triggered
 
+> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** hub starts an agent session without a keypress in repos that opt in, within 036's limits. The rest of this record stands.
+
 > **⚠ Partially reversed by [Decision 012](012-task-model.md), then reversed
 > again by [Decision 019](019-drop-task-model-filesystem-sessions.md).** 012
 > deferred scheduled runs rather than abandoning them, routing their return

@@ -7,6 +7,8 @@ amended: 2026-10-18
 
 # 020 — Hub runs an unattended surface
 
+> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** hub starts an agent session without a keypress in repos that opt in, within 036's limits. The rest of this record stands.
+
 ## Forced by
 
 [Decision 009](009-no-scheduled-runs.md) removed every unattended path from hub, for two reasons it

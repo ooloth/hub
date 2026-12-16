@@ -215,7 +215,9 @@ This is the primary place to interact with hub.
 **Daemon (`hub-daemon`)** — the unattended surface. It polls on an interval
 with no one watching, owns the cache the TUI reads, and notifies when the ball
 lands in my court. It makes no Claude calls; it detects, and
-a keypress still starts every investigation. See
+a keypress starts every investigation, apart from the automatic sessions
+[Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
+allows. See
 [Decision 020](decisions/020-hub-runs-an-unattended-surface.md) and
 [Decision 021](decisions/021-daemon-owns-signal-refresh.md).
 

@@ -1,5 +1,7 @@
 # 019 — Drop the task model; filesystem-based session tracking
 
+> **Note (2026-12-15):** [Decision 037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) adds a record of the sessions hub starts. Window names still find the sessions that are open.
+
 _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 
 > **Status: accepted 2026-06-20; the removals and the named investigation window
