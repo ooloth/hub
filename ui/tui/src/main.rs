@@ -121,6 +121,15 @@ async fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some(investigations::unattended::HOOK_ARG) {
         return investigations::unattended::run_hook();
     }
+    // The command an investigation's window runs once its agent exits, to remove its worktree
+    // when nothing in it would be lost. It exits 1 when it kept the worktree, so the window waits.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((first, rest)) = args.split_first() {
+        if first == investigations::launch::REMOVE_WORKTREE_ARG {
+            let removed = investigations::launch::remove_worktree_if_unused(rest).await?;
+            std::process::exit(i32::from(!removed));
+        }
+    }
     // Before Config::load, which resolves credentials through `op read` and
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
     // immediately rather than after that wait.

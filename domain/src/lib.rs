@@ -44,6 +44,8 @@ pub mod investigation_prompt;
 pub mod investigation_window;
 /// GitHub and Linear issue types and label helpers.
 pub mod issue;
+/// Whether hub removes a worktree, from what its checks found.
+pub mod keep_or_remove;
 /// The credential values a failure reason must never contain.
 pub mod known_secrets;
 /// Loki query configuration and log entry types.
@@ -146,6 +148,7 @@ pub use investigation_mcp_servers::*;
 pub use investigation_prompt::*;
 pub use investigation_window::*;
 pub use issue::*;
+pub use keep_or_remove::*;
 pub use loki::*;
 pub use pr::*;
 pub use pr_authors::*;

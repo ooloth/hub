@@ -37,6 +37,7 @@ fn only_git_run_starts_git() {
                 .unwrap_or_default();
             name != "tests.rs" && !name.ends_with("_tests.rs")
         })
+        .filter(|file| !file.components().any(|part| part.as_os_str() == "tests"))
         .collect();
     assert!(
         files

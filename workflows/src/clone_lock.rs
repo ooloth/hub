@@ -110,8 +110,11 @@ impl LockedClone {
         args: &[&str],
         limit: Duration,
     ) -> Result<Output> {
+        // Compared as resolved paths too, since git reports worktrees through the resolved path
+        // and a clone's path can run through a symbolic link, such as macOS's `/var`.
+        let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         assert!(
-            dir.starts_with(&self.path),
+            dir.starts_with(&self.path) || resolved(dir).starts_with(resolved(&self.path)),
             "git runs in {}, outside the clone {} whose lock is held",
             dir.display(),
             self.path.display()

@@ -18,6 +18,8 @@ pub mod pr_turns;
 pub(crate) mod sources;
 /// Unified status fetch across all configured signal sources.
 pub mod status;
+/// Removing a worktree only when nothing in it would be lost.
+pub mod worktree_cleanup;
 
 /// Private feature workflows (optional integrations).
 #[cfg(feature = "private")]

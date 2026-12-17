@@ -1281,6 +1281,7 @@ dependencies = [
  "serde_json",
  "store",
  "syntect",
+ "tempfile",
  "tokio",
  "two-face",
  "uuid",

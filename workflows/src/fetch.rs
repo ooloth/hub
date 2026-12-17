@@ -104,6 +104,9 @@ async fn fetch_project(
     let clone = LockedClone::acquire(&dir, deadline.limit(LOCK_WAIT)).await?;
 
     if dir.exists() {
+        // Where each remote branch pointed before this fetch prunes the deleted ones, so a merged
+        // pull request's commits still count as pushed once its branch is gone.
+        let known_heads = remote_heads(&clone, deadline).await?;
         let out = clone
             .git(
                 &["fetch", "--prune", "origin"],
@@ -115,7 +118,7 @@ async fn fetch_project(
             let stderr = String::from_utf8_lossy(&out.stderr);
             anyhow::bail!("git fetch failed for {name}: {stderr}");
         }
-        clean_merged_worktrees(&clone, deadline).await?;
+        clean_merged_worktrees(&clone, &known_heads, deadline).await?;
     } else {
         clone
             .clone_from(
@@ -227,8 +230,8 @@ async fn ensure_pr_worktree_within(
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
 ///
 /// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
-/// its agent exits, unless it holds work that is not pushed
-/// (`docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md`), or
+/// its agent exits, unless something in it would be lost
+/// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`), or
 /// [`remove_investigation_worktree`] when that window never opened.
 ///
 /// Every investigation that runs in a repository uses this at launch, because the agent
@@ -351,42 +354,41 @@ async fn create_investigation_worktree(clone: &LockedClone, deadline: Deadline) 
     Ok(worktree)
 }
 
-/// Removes an investigation worktree from `bare`, whatever it holds.
-///
-/// Only for a launch that created the worktree and then could not open the window that was to
-/// remove it, since nothing could have been written there. A window that opened removes its
-/// worktree only when it holds no unpushed work.
-///
-/// Every wait stops in time for `deadline`.
-///
-/// # Errors
-/// Returns an error if git cannot remove it, with git's stderr.
-pub async fn remove_investigation_worktree(
-    bare: &Path,
-    worktree: &Path,
-    deadline: Deadline,
-) -> Result<()> {
-    let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
-    let worktree_str = worktree.to_string_lossy();
+pub use crate::worktree_cleanup::remove_investigation_worktree;
+
+/// The commit each `origin/*` branch points at, as the clone has it now.
+async fn remote_heads(clone: &LockedClone, deadline: Deadline) -> Result<Vec<String>> {
     let out = clone
         .git(
-            &["worktree", "remove", "--force", &worktree_str],
+            &[
+                "for-each-ref",
+                "--format=%(objectname)",
+                "refs/remotes/origin",
+            ],
             deadline.limit(GIT_LOCAL_TIMEOUT),
         )
         .await
-        .with_context(|| format!("git worktree remove failed for {}", worktree.display()))?;
+        .context("git for-each-ref failed")?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
         anyhow::bail!(
-            "git worktree remove failed for {}: {}",
-            worktree.display(),
-            stderr.trim()
+            "git for-each-ref failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(())
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect())
 }
 
-async fn clean_merged_worktrees(clone: &LockedClone, deadline: Deadline) -> Result<()> {
+/// Removes each worktree whose branch is gone from origin, when nothing in it would be lost.
+/// `known_heads` are commits origin held before the fetch pruned its deleted branches, which
+/// count as pushed.
+async fn clean_merged_worktrees(
+    clone: &LockedClone,
+    known_heads: &[String],
+    deadline: Deadline,
+) -> Result<()> {
     let local = || deadline.limit(GIT_LOCAL_TIMEOUT);
     let out = clone
         .git(&["worktree", "list", "--porcelain"], local())
@@ -439,10 +441,13 @@ async fn clean_merged_worktrees(clone: &LockedClone, deadline: Deadline) -> Resu
             .success();
 
         if ref_gone {
-            let _ = clone
-                .git(&["worktree", "remove", "--force", &wt_path], local())
-                .await
-                .context("git worktree remove failed")?;
+            let _ = crate::worktree_cleanup::remove_if_unused(
+                clone,
+                Path::new(&wt_path),
+                known_heads,
+                deadline,
+            )
+            .await?;
         }
     }
 
@@ -936,6 +941,7 @@ mod tests {
 
     #[tokio::test]
     async fn clean_merged_worktrees_preserves_pr_worktree_while_head_branch_alive() {
+        let known_heads: Vec<String> = Vec::new();
         let tmp = tempfile::tempdir().unwrap();
         let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
         let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
@@ -944,6 +950,7 @@ mod tests {
             &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
                 .await
                 .unwrap(),
+            &known_heads,
             Deadline::unbounded(),
         )
         .await
@@ -963,6 +970,7 @@ mod tests {
         let origin_str = origin.to_string_lossy().into_owned();
         let bare_str = bare.to_string_lossy().into_owned();
 
+        let known_heads = vec![git_rev_parse(&bare, "refs/remotes/origin/feat/my-pr").await];
         // Merge the PR: delete the head branch on origin and fetch --prune.
         run_git(&["-C", &origin_str, "checkout", "main"]).await;
         run_git(&["-C", &origin_str, "branch", "-D", "feat/my-pr"]).await;
@@ -972,6 +980,7 @@ mod tests {
             &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
                 .await
                 .unwrap(),
+            &known_heads,
             Deadline::unbounded(),
         )
         .await
@@ -981,5 +990,66 @@ mod tests {
             !wt.is_dir(),
             "pr worktree must be removed after head branch is deleted"
         );
+    }
+
+    /// A merged PR's worktree whose branch is gone, as the update finds it, with its lock held.
+    async fn merged_pr_worktree(tmp: &Path) -> (PathBuf, PathBuf, Vec<String>) {
+        let (origin, bare) = setup_origin_and_bare(tmp).await;
+        let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
+        let known_heads = vec![git_rev_parse(&bare, "refs/remotes/origin/feat/my-pr").await];
+        let origin_str = origin.to_string_lossy().into_owned();
+        run_git(&["-C", &origin_str, "checkout", "main"]).await;
+        run_git(&["-C", &origin_str, "branch", "-D", "feat/my-pr"]).await;
+        run_git(&["-C", &bare.to_string_lossy(), "fetch", "--prune", "origin"]).await;
+        (bare, wt, known_heads)
+    }
+
+    async fn clean(bare: &Path, known_heads: &[String]) {
+        let clone =
+            crate::clone_lock::LockedClone::acquire(bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap();
+        clean_merged_worktrees(&clone, known_heads, Deadline::unbounded())
+            .await
+            .unwrap();
+    }
+
+    /// A merged PR's worktree that still holds a change, or a commit no remote holds, is kept: a
+    /// session's fix in it would otherwise be lost.
+    #[rstest]
+    #[case::uncommitted_file(false)]
+    #[case::unpushed_commit(true)]
+    #[tokio::test]
+    async fn a_merged_prs_worktree_holding_work_is_kept(#[case] commit_it: bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bare, wt, known_heads) = merged_pr_worktree(tmp.path()).await;
+        std::fs::write(wt.join("fix.txt"), "a fix").unwrap();
+        if commit_it {
+            run_git_in(&wt, &["add", "fix.txt"]).await;
+            run_git_in(&wt, &["commit", "-q", "-m", "fix"]).await;
+        }
+        clean(&bare, &known_heads).await;
+        assert!(
+            wt.join("fix.txt").is_file(),
+            "the worktree holding work was removed"
+        );
+    }
+
+    /// A merged PR's worktree with a process working inside it, such as a session still running,
+    /// is kept.
+    #[tokio::test]
+    async fn a_merged_prs_worktree_a_process_works_in_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bare, wt, known_heads) = merged_pr_worktree(tmp.path()).await;
+        let mut inside = std::process::Command::new("sleep")
+            .arg("30")
+            .current_dir(&wt)
+            .spawn()
+            .unwrap();
+        clean(&bare, &known_heads).await;
+        let kept = wt.is_dir();
+        inside.kill().unwrap();
+        let _ = inside.wait();
+        assert!(kept, "the worktree a process works in was removed");
     }
 }

@@ -247,8 +247,8 @@ runs, silently discarding scratch changes, checked-out branches, or local commit
 haven't been pushed yet. `EphemeralFresh` is immune because each
 investigation gets its own detached-HEAD worktree that the refresh loop never touches.
 Its window's command removes it once the agent exits, unless it holds uncommitted or unpushed
-work, which it keeps and names
-([the invariant](../../docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+work or a process is still working in it, in which case the window says why it kept it
+([the invariant](../../docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
 The launch removes it when the window fails to open. Closing the tab or window before the agent exits skips that
 command and leaves the worktree behind.
 

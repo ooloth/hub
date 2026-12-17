@@ -163,7 +163,6 @@ pub(crate) async fn launch(
         None => None,
     };
 
-    let cleanup = ephemeral.as_ref().map(EphemeralWorktree::removal_command);
     let hub_tui = match std::env::current_exe()
         .context("hub-tui could not find its own path, which an automatic session's hook runs")
     {
@@ -178,6 +177,9 @@ pub(crate) async fn launch(
             .await)
         }
     };
+    let cleanup = ephemeral
+        .as_ref()
+        .map(|worktree| worktree.removal_command(&hub_tui));
     let command = compose(
         config,
         launched_by,
@@ -205,6 +207,34 @@ pub(crate) async fn launch(
         )
         .await),
     }
+}
+
+/// The argument the window's cleanup runs `hub-tui` with to remove its worktree when it is unused.
+pub(crate) const REMOVE_WORKTREE_ARG: &str = "remove-worktree-if-unused";
+
+/// Removes the worktree `path` from the clone `bare` when nothing in it would be lost and returns
+/// `true`, or prints why it was kept and returns `false`, as the window's cleanup command runs it once its agent exits.
+///
+/// # Errors
+/// Returns an error when the arguments are missing; a worktree that could not be checked or
+/// removed is kept and reported, not an error.
+#[allow(clippy::print_stdout)] // the window shows this line before it closes, and no TUI runs here
+pub(crate) async fn remove_worktree_if_unused(args: &[String]) -> Result<bool> {
+    let [bare, path] = args else {
+        anyhow::bail!("{REMOVE_WORKTREE_ARG} takes the bare clone and the worktree");
+    };
+    let why = match workflows::worktree_cleanup::remove_worktree_if_unused(
+        Path::new(bare),
+        Path::new(path),
+    )
+    .await
+    {
+        Ok(domain::KeepOrRemove::Remove) => return Ok(true),
+        Ok(domain::KeepOrRemove::Keep(why)) => why.to_string(),
+        Err(err) => format!("hub could not remove it: {err:#}"),
+    };
+    println!("hub kept {path}: {why}.");
+    Ok(false)
 }
 
 /// What checking a launch's window found: one already open, or a vacant one to open.
@@ -270,33 +300,27 @@ async fn discard(
     }
 }
 
-/// A worktree made for one investigation, removed when its window's command ends unless it holds
-/// uncommitted or unpushed work.
+/// A worktree made for one investigation, removed when its window's command ends unless something
+/// in it would be lost.
 struct EphemeralWorktree {
     bare: PathBuf,
     path: PathBuf,
 }
 
 impl EphemeralWorktree {
-    /// The shell command the window runs after the agent exits.
-    ///
-    /// It removes the worktree only when `git` shows nothing uncommitted and no commit that no
-    /// remote holds, and both checks succeed, because any investigation can end in a fix.
-    /// Otherwise it keeps the worktree, says where it is, and waits for Enter, since the window
-    /// closes as soon as this command ends. A launch whose window never opened removes the
-    /// worktree with `remove_investigation_worktree` instead, because nothing could have been
-    /// written to it.
-    fn removal_command(&self) -> String {
+    /// The command the window runs once its agent exits: `hub_tui` removes the worktree when
+    /// nothing in it would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`),
+    /// and otherwise says why it kept it and waits, so the message is read before the window
+    /// closes. A launch whose window never opened removes the worktree with
+    /// `remove_investigation_worktree` instead, because nothing could have been written to it.
+    fn removal_command(&self, hub_tui: &Path) -> String {
         let bare = self.bare.display();
         let path = self.path.display();
+        let hub_tui = hub_tui.display();
         format!(
             "cd ~ && if [ ! -d '{path}' ]; then :; \
-             elif changes=$(GIT_OPTIONAL_LOCKS=0 git -C '{path}' status --porcelain) \
-             && unpushed=$(git -C '{path}' rev-list HEAD --not --remotes) \
-             && [ -z \"$changes\" ] && [ -z \"$unpushed\" ]; \
-             then git -C '{bare}' worktree remove '{path}' 2>/dev/null || true; \
-             else printf '%s\\n' 'hub kept {path}: it holds work that is not pushed, or git could not tell.' \
-             'Press Enter to close.'; read -r hub_enter; fi"
+             elif '{hub_tui}' {REMOVE_WORKTREE_ARG} '{bare}' '{path}'; then :; \
+             else printf '%s\\n' 'Press Enter to close.'; read -r hub_enter; fi"
         )
     }
 }
@@ -545,161 +569,95 @@ mod tests {
         );
     }
 
-    /// A bare clone of a one-commit repository, as hub keeps one, with a detached worktree at
-    /// that commit, all under a fresh directory named for `test`.
-    struct ScratchWorktree {
-        root: PathBuf,
+    /// A scratch folder holding a worktree path and a stand-in for `hub-tui` that records how it
+    /// was called and exits with `code`, so `removal_command` can be run without git.
+    struct StubRemoval {
+        dir: tempfile::TempDir,
         worktree: EphemeralWorktree,
+        hub_tui: PathBuf,
     }
 
-    impl ScratchWorktree {
-        fn new(test: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("hub-{test}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            std::fs::create_dir_all(&root).unwrap();
-            let source = root.join("source");
-            let bare = root.join("bare.git");
-            let path = root.join("investigation-1");
-            git(&root, &["init", "-q", &source.to_string_lossy()]);
-            git(&source, &["commit", "-q", "--allow-empty", "-m", "first"]);
-            git(
-                &root,
-                &[
-                    "clone",
-                    "-q",
-                    "--bare",
-                    &source.to_string_lossy(),
-                    &bare.to_string_lossy(),
-                ],
-            );
-            git(
-                &bare,
-                &[
-                    "config",
-                    "remote.origin.fetch",
-                    "+refs/heads/*:refs/remotes/origin/*",
-                ],
-            );
-            git(&bare, &["fetch", "-q", "origin"]);
-            let head = git_stdout(&source, &["rev-parse", "HEAD"]);
-            git(
-                &bare,
-                &[
-                    "worktree",
-                    "add",
-                    "-q",
-                    "--detach",
-                    &path.to_string_lossy(),
-                    head.trim(),
-                ],
-            );
+    impl StubRemoval {
+        fn new(code: i32) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let hub_tui = dir.path().join("hub-tui");
+            std::fs::write(
+                &hub_tui,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\nexit {code}\n",
+                    dir.path().join("called").display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&hub_tui, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = dir.path().join("investigation-1");
+            std::fs::create_dir(&path).unwrap();
+            let worktree = EphemeralWorktree {
+                bare: dir.path().join("bare.git"),
+                path,
+            };
             Self {
-                root,
-                worktree: EphemeralWorktree { bare, path },
+                dir,
+                worktree,
+                hub_tui,
             }
         }
 
         /// Runs the window's cleanup with no terminal to answer it, returning what it printed.
-        fn clean_up(&self) -> String {
+        fn run(&self) -> String {
             let out = std::process::Command::new("sh")
-                .args(["-c", &self.worktree.removal_command()])
+                .args(["-c", &self.worktree.removal_command(&self.hub_tui)])
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
             String::from_utf8(out.stdout).unwrap()
         }
-    }
 
-    impl Drop for ScratchWorktree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
+        /// The arguments the stand-in was called with, if it was called.
+        fn called_with(&self) -> Option<String> {
+            std::fs::read_to_string(self.dir.path().join("called")).ok()
         }
     }
 
-    fn git(dir: &Path, args: &[&str]) {
-        drop(git_stdout(dir, args));
-    }
-
-    fn git_stdout(dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args([
-                "-c",
-                "user.name=hub test",
-                "-c",
-                "user.email=hub@example.com",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap()
-    }
-
-    /// A worktree holding nothing but what a remote already has is removed when the agent exits,
-    /// and the window closes without a word.
+    /// When `hub-tui` removes the worktree, the window closes without a word.
     #[test]
-    fn a_clean_pushed_worktree_is_removed_when_the_agent_exits() {
-        let scratch = ScratchWorktree::new("cleanup-clean");
+    fn a_removed_worktree_closes_the_window_silently() {
+        let stub = StubRemoval::new(0);
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
         assert_eq!(printed, "");
-        assert!(!scratch.worktree.path.exists());
-    }
-
-    /// Any investigation can end in a fix, so work the agent left uncommitted, an untracked file
-    /// included, keeps the worktree, and the window says where it is.
-    #[test]
-    fn a_worktree_with_uncommitted_work_is_kept_and_named() {
-        let scratch = ScratchWorktree::new("cleanup-uncommitted");
-        std::fs::write(scratch.worktree.path.join("fix.txt"), "a fix").unwrap();
-
-        let printed = scratch.clean_up();
-
-        assert!(scratch.worktree.path.join("fix.txt").exists());
         assert_eq!(
-            printed,
+            stub.called_with().unwrap(),
             format!(
-                "hub kept {}: it holds work that is not pushed, or git could not tell.\nPress Enter to close.\n",
-                scratch.worktree.path.display()
+                "{REMOVE_WORKTREE_ARG} {} {}\n",
+                stub.worktree.bare.display(),
+                stub.worktree.path.display()
             )
         );
     }
 
-    /// A commit no remote holds is kept as well, since removing the worktree would leave the
-    /// commit on a detached HEAD nothing points to.
+    /// When `hub-tui` keeps the worktree, the window waits, so its message is read before the
+    /// window closes.
     #[test]
-    fn a_worktree_with_an_unpushed_commit_is_kept_and_named() {
-        let scratch = ScratchWorktree::new("cleanup-unpushed");
-        git(
-            &scratch.worktree.path,
-            &["commit", "-q", "--allow-empty", "-m", "a fix"],
-        );
+    fn a_kept_worktree_holds_the_window_open() {
+        let stub = StubRemoval::new(1);
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
-        assert!(scratch.worktree.path.exists());
-        assert!(printed.starts_with("hub kept "), "{printed}");
+        assert_eq!(printed, "Press Enter to close.\n");
     }
 
-    /// When the checks themselves fail, nothing shows the worktree is safe to remove, so it is
-    /// kept.
+    /// A worktree already gone, such as one a refresh removed, needs no check.
     #[test]
-    fn a_worktree_git_cannot_read_is_kept() {
-        let scratch = ScratchWorktree::new("cleanup-unreadable");
-        std::fs::write(scratch.worktree.path.join(".git"), "not a gitdir").unwrap();
+    fn a_worktree_already_gone_is_not_checked() {
+        let stub = StubRemoval::new(1);
+        std::fs::remove_dir(&stub.worktree.path).unwrap();
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
-        assert!(scratch.worktree.path.exists());
-        assert!(printed.starts_with("hub kept "), "{printed}");
+        assert_eq!(printed, "");
+        assert_eq!(stub.called_with(), None);
     }
 }

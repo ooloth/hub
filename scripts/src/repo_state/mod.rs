@@ -24,3 +24,5 @@ mod snapshot_coverage;
 mod test_isolation;
 /// The workspace's members, as cargo sees them.
 mod workspace;
+/// Only the worktree cleanup removes a worktree in code that ships.
+mod worktree_removal;
