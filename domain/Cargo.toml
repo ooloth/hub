@@ -14,7 +14,7 @@
 
 [dev-dependencies]
   proptest = "1"
-  rstest = "0.25"
+  rstest = "0.29"
   serde_json = "1"
 
 [lints]
