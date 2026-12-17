@@ -26,7 +26,7 @@
 > cache, which is the access this record names as the line Claude Desktop
 > Routines cannot cross. What stays true is that agents are human-initiated:
 > the unattended surface detects and notifies, and a keypress still starts
-> every investigation.
+> every investigation. 036 later replaced that rule for `review-code` sessions in repos that opt in.
 
 ## Context
 

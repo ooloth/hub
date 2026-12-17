@@ -10,8 +10,8 @@ _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 > task-model code is gone: the `tasks`/`task_comments` tables, the dispatch
 > tick, fold-back and the `hub task *` CLI have all been removed. `i` opens a
 > named tmux window, built by `domain::InvestigationWindow`. 029 supersedes
-> 015's tmux section. In Rex, `i` opens its tab in the background (032, kept by 035). hub has
-> no attach action.
+> 015's tmux section. In Rex, `i` opens its tab in the background (032, kept by 035). `s` brings a
+> pull request's session into view (038).
 >
 > The session records are not yet implemented. Nothing writes `~/.hub/sessions/`,
 > `origin.toml`, `prompt.md`, `session-id.txt` or `report.md`, and those names
@@ -119,8 +119,8 @@ and the user finds it in the tmux status bar.
 **The window is attached.** `i` switches the user into the session it opens,
 because pressing `i` is a request to go and look at something. Concurrency does
 not require detaching: the other sessions keep running in their own windows, and
-the user moves between them with ordinary tmux keybindings. The `a` (attach)
-action in the signal detail pane is how the user returns to a specific session.
+the user moves between them with ordinary tmux keybindings. `s` on a pull
+request is how the user returns to its session (decision 038).
 
 **Concurrency is self-throttled, not queued.** There is no `ready` backlog, no
 dispatch tick claiming work, and no concurrency cap. The user runs as many sessions
