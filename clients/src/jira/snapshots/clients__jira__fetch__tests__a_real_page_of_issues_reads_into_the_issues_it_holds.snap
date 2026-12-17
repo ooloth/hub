@@ -1,0 +1,79 @@
+---
+source: clients/src/jira/fetch.rs
+expression: joined
+---
+[
+    JiraIssue {
+        key: JiraIssueKey {
+            project: JiraProjectKey(
+                "PROJ",
+            ),
+            number: 3,
+        },
+        summary: "Summary of issue 1",
+        url: "https://example.atlassian.net/browse/PROJ-3",
+        status: JiraStatus {
+            name: "In Progress",
+            category: InProgress,
+        },
+        issue_type: "Task",
+        priority: Some(
+            "Medium",
+        ),
+        labels: [],
+        parent: Some(
+            JiraParent {
+                key: JiraIssueKey {
+                    project: JiraProjectKey(
+                        "PROJ",
+                    ),
+                    number: 2,
+                },
+                summary: "Summary of the parent epic",
+            },
+        ),
+        due: None,
+        age: TimeDelta {
+            secs: 12613,
+            nanos: 719000000,
+        },
+        assignee: Someone(
+            "Teammate 1",
+        ),
+        team_order: Ranked(
+            1,
+        ),
+    },
+    JiraIssue {
+        key: JiraIssueKey {
+            project: JiraProjectKey(
+                "PROJ",
+            ),
+            number: 39,
+        },
+        summary: "Summary of issue 2",
+        url: "https://example.atlassian.net/browse/PROJ-39",
+        status: JiraStatus {
+            name: "In Progress",
+            category: InProgress,
+        },
+        issue_type: "Epic",
+        priority: Some(
+            "Critical",
+        ),
+        labels: [
+            "label-1",
+            "label-2",
+        ],
+        parent: None,
+        due: None,
+        age: TimeDelta {
+            secs: 4094676,
+            nanos: 122000000,
+        },
+        assignee: Nobody,
+        team_order: Ranked(
+            0,
+        ),
+    },
+]

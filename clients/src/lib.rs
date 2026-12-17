@@ -4,6 +4,8 @@
 pub mod gcp;
 /// GitHub REST and GraphQL clients.
 pub mod github;
+/// Jira Cloud REST client.
+pub mod jira;
 /// Linear GraphQL client.
 pub mod linear;
 /// Loki log query client.
