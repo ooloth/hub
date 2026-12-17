@@ -75,6 +75,29 @@ pub(crate) fn linear_issue() -> workflows::status::StatusItem {
     })
 }
 
+/// Jira issue `key`, Ready, a Medium-priority task assigned to nobody, created two days ago, first
+/// in its team's order.
+pub(crate) fn jira_issue(key: &str) -> domain::JiraIssue {
+    let key = domain::JiraIssueKey::parse(key).unwrap();
+    domain::JiraIssue {
+        url: format!("https://example.atlassian.net/browse/{key}"),
+        key,
+        summary: "Do the thing".to_string(),
+        status: domain::JiraStatus {
+            name: "Ready".to_string(),
+            category: domain::JiraStatusCategory::ToDo,
+        },
+        issue_type: "Task".to_string(),
+        priority: Some("Medium".to_string()),
+        labels: vec![],
+        parent: None,
+        due: None,
+        age: chrono::Duration::days(2),
+        assignee: domain::JiraAssignee::Nobody,
+        team_order: domain::JiraTeamOrder::Ranked(0),
+    }
+}
+
 /// A media item whose import is blocked.
 #[cfg(feature = "private")]
 pub(crate) fn media_blocked() -> workflows::status::StatusItem {

@@ -21,6 +21,11 @@ Not imported by anything.
 - `check-staged-terms`: the pre-commit check prek runs. Refuses a commit whose staged content
   holds a term from hub-private's list, naming each file and term. Reads the git index, not the
   working copy, and finds the list beside the main checkout, so it works in worktrees too.
+- `check-commit-msg <file>`: the commit-msg check prek runs. Refuses a commit whose message holds
+  a term from the same list, leaving out comment lines and the diff `git commit -v` adds. A list
+  line written `exact:TERM` matches only TERM in that case and as a whole word, for a term that is
+  also an ordinary word, such as a short project key; every other line matches anywhere, in any
+  case. `guard-gh-posts` and `check-staged-terms` read `exact:` lines the same way.
 - `check-prek-hooks`: what `just check` runs first. Fails when a git hook type that `prek.toml`
   declares in `default_install_hook_types` (only `pre-commit` when unset) is missing from this
   clone, not executable, or not written by prek, and says to run `prek install`. It reads the hooks
@@ -83,9 +88,10 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
   `test_isolation` (`just test` and `just test-update` clear git's hook variables first) and
   `workspace` (the member list, from `cargo metadata`).
   Run them alone with `cargo nextest run -p scripts -E 'test(repo_state)'`
-- `src/banned_terms.rs`, `src/scanned_text.rs`: the one matching rule the guard and the
-  pre-commit check share
+- `src/banned_terms.rs`, `src/scanned_text.rs`: the one matching rule the guard, the pre-commit
+  check and the commit-msg check share
 - `src/staged_terms.rs`: the pre-commit check
+- `src/commit_msg.rs`: the commit-msg check
 - `src/lint_configurations.rs`: the configuration lint
 - `src/repo_root.rs`: the checkout this binary was built from
 - `src/setup_private.rs`: the device setup

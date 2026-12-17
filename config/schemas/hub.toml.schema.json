@@ -5,10 +5,25 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["credentials"],
+  "if": { "required": ["jira"] },
+  "then": {
+    "properties": {
+      "credentials": { "required": ["jira_email", "jira_token"] }
+    }
+  },
+  "else": {
+    "properties": {
+      "credentials": {
+        "not": {
+          "anyOf": [{ "required": ["jira_email"] }, { "required": ["jira_token"] }]
+        }
+      }
+    }
+  },
   "properties": {
     "credentials": {
       "type": "object",
-      "description": "Runtime credentials resolved at startup. Values are 1Password references (op://...) or plain strings. Keys for hub-private workflows are permitted via additionalProperties.",
+      "description": "Runtime credentials resolved at startup. Values are 1Password references (op://...) or plain strings, except github_username and jira_email, which are plain text. Keys for hub-private workflows are permitted via additionalProperties.",
       "required": ["github_token", "github_username"],
       "additionalProperties": { "type": "string" },
       "properties": {
@@ -28,6 +43,36 @@
         "loki_token": {
           "type": "string",
           "description": "Loki bearer token. Optional — omit for VPN-only endpoints that require no auth."
+        },
+        "jira_email": {
+          "type": "string",
+          "description": "Email address of the Atlassian account jira_token belongs to, as plain text. Goes with a [jira] table.",
+          "pattern": "^[^@\\s]+@\\S+$"
+        },
+        "jira_token": {
+          "type": "string",
+          "description": "Jira API token, created as hub.example.toml says. Goes with a [jira] table.",
+          "minLength": 1
+        }
+      }
+    },
+    "jira": {
+      "type": "object",
+      "description": "Where hub reads Jira issues. Without this table hub never asks Jira. Each project is read as its own source.",
+      "additionalProperties": false,
+      "required": ["site", "projects"],
+      "properties": {
+        "site": {
+          "type": "string",
+          "description": "The Jira Cloud site, as <name>.atlassian.net with no scheme or path.",
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.[Aa][Tt][Ll][Aa][Ss][Ss][Ii][Aa][Nn]\\.[Nn][Ee][Tt]$"
+        },
+        "projects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 255 },
+          "description": "Keys of the projects whose not-done issues hub shows, in upper case as Jira shows them, such as PROJ."
         }
       }
     },

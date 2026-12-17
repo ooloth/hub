@@ -431,6 +431,7 @@ dependencies = [
  "domain",
  "futures",
  "humantime",
+ "insta",
  "proptest",
  "reqwest",
  "rstest",

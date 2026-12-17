@@ -23,6 +23,7 @@ pub struct ConfigFile {
     investigation_launcher: domain::InvestigationLauncher,
     pr_authors: crate::PrAuthors,
     auto_review: domain::AutoReviewRules,
+    jira: Option<crate::jira::JiraFile>,
 }
 
 impl ConfigFile {
@@ -31,8 +32,10 @@ impl ConfigFile {
     /// # Errors
     /// Returns an error if `hub.toml` is missing or malformed, lacks a required credential, has a
     /// `github_username` that is not a GitHub login, names an investigation launcher that is not
-    /// an absolute path, gives a project a `name` or `short_name` hub refuses, or has author lists
-    /// that name something other than a login or contradict themselves.
+    /// an absolute path, gives a project a `name` or `short_name` hub refuses, has author lists
+    /// that name something other than a login or contradict themselves, or has Jira settings hub
+    /// cannot use: a `[jira]` table with a missing or malformed setting, or Jira credentials
+    /// without one.
     pub fn read() -> Result<Self> {
         Self::read_from("hub.toml")
     }
@@ -49,6 +52,8 @@ impl ConfigFile {
             .context("hub.toml has pull request author lists hub cannot use")?;
         let auto_review = crate::auto_review::resolve(&hub_toml.prs, &projects)
             .context("hub.toml has automatic review settings hub cannot use")?;
+        let jira = crate::jira::read(hub_toml.jira.as_ref(), &hub_toml.credentials)
+            .context("hub.toml has Jira settings hub cannot use")?;
         Ok(Self {
             credentials: hub_toml.credentials,
             github_username,
@@ -58,6 +63,7 @@ impl ConfigFile {
             investigation_launcher,
             pr_authors,
             auto_review,
+            jira,
         })
     }
 
@@ -88,6 +94,15 @@ impl ConfigFile {
             Some(value) => Some(so_far.read(value).await?),
             None => None,
         };
+        let jira = match &self.jira {
+            Some(file) => Some(domain::JiraConfig {
+                site: file.site.clone(),
+                projects: file.projects.clone(),
+                email: file.email.clone(),
+                token: so_far.read(&file.token).await?,
+            }),
+            None => None,
+        };
         let mut extra_credentials = HashMap::new();
         for (name, value) in &creds.extra {
             let _ = extra_credentials.insert(name.clone(), so_far.read(value).await?);
@@ -104,6 +119,7 @@ impl ConfigFile {
             investigation_launcher: self.investigation_launcher.clone(),
             pr_authors: self.pr_authors.clone(),
             auto_review: self.auto_review.clone(),
+            jira,
         };
         Ok(Resolved {
             config,
@@ -138,6 +154,8 @@ pub(crate) mod tests {
             github_username: github_username.into(),
             linear_token: None,
             loki_token: None,
+            jira_email: None,
+            jira_token: None,
             extra: HashMap::new(),
         }
     }
@@ -157,6 +175,7 @@ pub(crate) mod tests {
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors: crate::PrAuthors::default(),
             auto_review: domain::AutoReviewRules::default(),
+            jira: None,
         };
 
         // A plain value never reaches a spawn, so either responsibility will do.
@@ -303,6 +322,64 @@ pub(crate) mod tests {
             result.unwrap().investigation_launcher().program(),
             "/nonexistent/cc.bash"
         );
+    }
+
+    #[tokio::test]
+    async fn a_jira_table_reaches_the_resolved_config_with_its_token() {
+        let (dir, path) = hub_toml_with(
+            "jira",
+            "[jira]\nsite = \"example.atlassian.net\"\nprojects = [\"PROJ\"]\n",
+        );
+        let body = std::fs::read_to_string(&path).unwrap().replacen(
+            "[credentials]\n",
+            "[credentials]\njira_email = \"me@example.com\"\njira_token = \"jira-tok\"\n",
+            1,
+        );
+        std::fs::write(&path, body).unwrap();
+
+        let file = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let resolved = file.unwrap().resolve(OpResponsibility::Inherited).await;
+        let jira = resolved.unwrap().config.jira.unwrap();
+        assert_eq!(jira.site.host(), "example.atlassian.net");
+        assert_eq!(
+            jira.projects
+                .iter()
+                .next()
+                .map(domain::JiraProjectKey::as_str),
+            Some("PROJ")
+        );
+        assert_eq!(jira.email.as_str(), "me@example.com");
+        assert_eq!(jira.token.expose_secret(), "jira-tok");
+    }
+
+    #[test]
+    fn a_jira_table_without_its_credentials_stops_the_read_naming_the_first_missing() {
+        let (dir, path) = hub_toml_with(
+            "jira-no-token",
+            "[jira]\nsite = \"example.atlassian.net\"\nprojects = [\"PROJ\"]\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("credentials.jira_email"), "{message}");
+    }
+
+    #[test]
+    fn a_misspelled_key_in_the_jira_table_stops_the_read() {
+        let (dir, path) = hub_toml_with(
+            "jira-typo",
+            "[jira]\nsite = \"example.atlassian.net\"\nproject = [\"PROJ\"]\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("unknown field `project`"), "{message}");
     }
 
     #[test]

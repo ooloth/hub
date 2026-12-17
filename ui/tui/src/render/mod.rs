@@ -437,6 +437,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status() {
+        // My issue is a row of its own; the rest of the project's Ready issues fold under one
+        // header naming the status.
+        let mut mine = crate::test_support::jira_issue("PROJ-12");
+        mine.assignee = domain::JiraAssignee::Me;
+        mine.summary = "Fix the login page".to_string();
+        mine.status.name = "In Review".to_string();
+        let mut first = crate::test_support::jira_issue("PROJ-3");
+        first.summary = "Ranked first".to_string();
+        let second = crate::test_support::jira_issue("PROJ-7");
+        let mut app = unified_list_app(vec![
+            DisplayItem::Single(StatusItem::Jira(mine)),
+            DisplayItem::Group {
+                label: GroupKey::new("jira · PROJ · Ready".to_string()),
+                items: vec![StatusItem::Jira(first), StatusItem::Jira(second)],
+            },
+        ]);
+        let buf = draw(&mut app, 80, 15);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
     fn pr() -> StatusItem {
         StatusItem::Pr(review_request())
     }
