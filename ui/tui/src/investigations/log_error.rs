@@ -56,7 +56,7 @@ pub(crate) fn config(kind: &LogErrorKind) -> LaunchConfig {
         ),
     };
     let lookback = &kind.lookback;
-    let last_at = kind.tally.last_at.to_rfc3339();
+    let last_at = kind.tally.last_occurred_at.to_rfc3339();
 
     LaunchConfig {
         system_prompt: service.system_prompt.to_string(),

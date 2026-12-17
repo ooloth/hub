@@ -7,7 +7,7 @@ expression: screen_text(&buf)
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ Exception while exporting Span. ─────────────────────────────────────────────────────────────────────────────────────╮
 │at least 3 occurrences in the last 7d, the latest 47m ago                                                             │
-│The query matched more entries than hub reads in a pass, so hub read only the newest, back to 2h ago.                 │
+│The query matched more entries than hub reads in a pass, so hub read only the newest, back to 3h ago.                 │
 │Seen 47m ago · 1h ago · 2h ago                                                                                        │
 │                                                                                                                      │
 │Newest occurrence, written as 5 log lines:                                                                            │

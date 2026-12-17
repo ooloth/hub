@@ -33,8 +33,8 @@ pure — no I/O, no imports from other hub crates.
 
 Each domain type that surfaces items in the status list needs two standard fields:
 `urgency: domain::Urgency` and `age: chrono::Duration`. These drive the
-unified sort order: `urgency` ascending, then within a tier an error a log query found, most
-recently seen first, then every other signal by `age`, oldest first.
+unified sort order: `urgency` ascending, then `TierRank` in `workflows/src/status.rs` within a
+tier.
 
 ## 3. Implement the workflow
 
@@ -69,8 +69,9 @@ Workflows that surface items plug into the unified status pipeline in
 2. Add a `Source` to `sources()` that calls your workflow and wraps its items in those
    variants. Its name is what `StatusReport::errors` reports when the source fails
 3. Add an arm for each new variant to the matches on `StatusItem` in `ui/tui/src/display/`:
-   `item_line`, `item_urgency` and `item_category` in `format.rs`, plus `item_url` and the
-   log detail functions where the item has a link or log lines. When `i` should open an
+   `item_line`, `item_urgency` and `item_category` in `format.rs`, plus `item_url` where the item
+   has a link, and `render_split_detail_pane` in `ui/tui/src/render/detail.rs` where it has a
+   detail pane. When `i` should open an
    investigation for it, also add an arm to `launch_for` in `ui/tui/src/state/update/signals.rs`
 
 The compiler reports the matches that lack an arm, except where a `_` arm hides them.

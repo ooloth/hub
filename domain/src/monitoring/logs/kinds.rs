@@ -226,7 +226,7 @@ mod tests {
         "Listening at: http://0.0.0.0:8000 (1)",
         "Listening at: http://0.0.0.0:8000 (1)"
     )]
-    #[case::a_plain_message("Map stats not found in cache", "Map stats not found in cache")]
+    #[case::a_plain_message("Report totals not found in cache", "Report totals not found in cache")]
     fn a_warning_drops_the_place_it_was_raised(#[case] line: &str, #[case] expected: &str) {
         assert_eq!(name_of(&[line]), expected);
     }
@@ -238,8 +238,8 @@ mod tests {
     #[rstest::rstest]
     #[case::a_pid("Worker exiting (pid: 7)", "Worker exiting (pid: 912)")]
     #[case::an_ip_and_port(
-        "Get \"http://10.130.129.240:8000/ready\"",
-        "Get \"http://10.2.0.17:8050/ready\""
+        "Get \"http://192.0.2.10:8000/ready\"",
+        "Get \"http://192.0.2.27:8050/ready\""
     )]
     #[case::a_uuid(
         "job 8517a84e-25f4-42f9-a490-88bdca5a90bf failed",
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::a_word("Reagent not found", "Reagent info not found")]
+    #[case::a_word("Product not found", "Product details not found")]
     #[case::a_hex_spelled_word("cache is dead", "cache is fed")]
     fn names_that_differ_in_a_word_are_different_kinds(#[case] a: &str, #[case] b: &str) {
         assert_ne!(signature(a), signature(b));

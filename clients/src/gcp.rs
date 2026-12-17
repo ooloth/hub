@@ -30,10 +30,9 @@ pub struct LogEntry {
 pub struct GcpRead {
     /// The entries read, newest first, at most the cap the read was given.
     pub entries: Vec<LogEntry>,
-    /// Whether they are every entry the filter matched in its lookback.
+    /// Whether they are every entry the filter matched in its lookback. Entries whose time
+    /// cannot be read are left out, because they cannot be placed among the others.
     pub coverage: Coverage,
-    /// Entries left out because their time could not be read.
-    pub unreadable: usize,
 }
 
 /// Reads at most `cap` of the newest entries `filter` matches in `lookback`.
@@ -95,7 +94,6 @@ pub fn parse_output(json: &str, cap: usize) -> Result<GcpRead> {
     let matched_more = values.len() > cap;
     let total_kept = values.len().min(cap);
     let entries: Vec<LogEntry> = values.iter().take(cap).filter_map(parse_entry).collect();
-    let unreadable = total_kept - entries.len();
     let coverage = match (matched_more, entries.iter().map(|e| e.timestamp).min()) {
         (false, _) => Coverage::Complete,
         (true, Some(oldest_read)) => Coverage::Capped { oldest_read },
@@ -103,11 +101,7 @@ pub fn parse_output(json: &str, cap: usize) -> Result<GcpRead> {
             anyhow::bail!("gcloud returned {total_kept} entries and none had a readable timestamp")
         }
     };
-    Ok(GcpRead {
-        entries,
-        coverage,
-        unreadable,
-    })
+    Ok(GcpRead { entries, coverage })
 }
 
 /// One entry, or nothing when its time cannot be read: an entry without a time cannot be placed
@@ -366,13 +360,16 @@ mod tests {
         assert!(e.json_payload.is_none());
     }
 
-    /// Giving such an entry the time of the read made an old error look new (#225).
+    /// Giving such an entry the time of the read would make an old error look new (#225).
     #[test]
-    fn an_entry_without_a_readable_timestamp_is_left_out_and_counted() {
+    fn an_entry_without_a_readable_timestamp_is_left_out() {
         let json = r#"[{"severity": "ERROR"}, {"timestamp": "yesterday"}, {"timestamp": "2024-01-15T10:30:00Z"}]"#;
         let read = parse_output(json, 10).unwrap();
         assert_eq!(read.entries.len(), 1);
-        assert_eq!(read.unreadable, 2);
+        assert_eq!(
+            read.entries[0].timestamp,
+            "2024-01-15T10:30:00Z".parse::<DateTime<Utc>>().unwrap()
+        );
     }
 
     #[test]

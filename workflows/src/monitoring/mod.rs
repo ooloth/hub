@@ -4,5 +4,5 @@
 pub mod gcp_detached_lines;
 /// Runs each `gcp-logs` query and tallies what it finds into kinds of error.
 pub mod gcp_logs;
-/// Runs each `loki-logs` query and turns each line it finds into a signal.
+/// Runs each `loki-logs` query and tallies what it finds into kinds of error.
 pub mod loki_logs;

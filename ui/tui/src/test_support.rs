@@ -233,7 +233,7 @@ pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSe
 }
 
 /// A kind of error a GCP query found in `web-app`'s `neuro` environment, last seen just now:
-/// `something broke`, written once as a two-line record.
+/// `something broke`, written once as a one-line record.
 pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
     let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:00Z".parse().unwrap_or_default();
     let occurrence = domain::monitoring::logs::occurrences::Occurrence {

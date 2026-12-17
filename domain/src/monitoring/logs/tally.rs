@@ -101,8 +101,8 @@ pub struct KindTally {
     pub signature: KindSignature,
     /// How many times it occurred.
     pub count: OccurrenceCount,
-    /// When it last occurred.
-    pub last_at: DateTime<Utc>,
+    /// When its newest occurrence happened.
+    pub last_occurred_at: DateTime<Utc>,
     /// When it occurred, newest first, at most [`MAX_RECENT_TIMES`] times.
     pub recent: Vec<DateTime<Utc>>,
     /// Its newest occurrences.
@@ -154,7 +154,7 @@ pub fn tally(occurrences: Vec<Occurrence>, coverage: Coverage) -> Vec<KindTally>
                 older: newest_first.take(MAX_EXAMPLES - 1).collect(),
             };
             let name = KindName::of(examples.newest());
-            let last_at = examples.newest().first_at;
+            let last_occurred_at = examples.newest().first_at;
 
             assert!(
                 count.counted() >= examples.all().count(),
@@ -172,13 +172,13 @@ pub fn tally(occurrences: Vec<Occurrence>, coverage: Coverage) -> Vec<KindTally>
                 name,
                 signature,
                 count,
-                last_at,
+                last_occurred_at,
                 recent,
                 examples,
             }
         })
         .collect();
-    kinds.sort_by_key(|kind| Reverse(kind.last_at));
+    kinds.sort_by_key(|kind| Reverse(kind.last_occurred_at));
     kinds
 }
 
@@ -214,7 +214,7 @@ mod tests {
             vec![
                 occurrence(1, "Worker exiting (pid: 7)"),
                 occurrence(2, "Worker exiting (pid: 9)"),
-                occurrence(3, "Map stats not found in cache"),
+                occurrence(3, "Report totals not found in cache"),
             ],
             Coverage::Complete,
         );
@@ -238,16 +238,16 @@ mod tests {
         );
 
         assert_eq!(names(&kinds), vec!["Worker exiting (pid: 9)"]);
-        assert_eq!(kinds[0].last_at, at(5));
+        assert_eq!(kinds[0].last_occurred_at, at(5));
     }
 
     #[test]
     fn the_most_recently_seen_kind_comes_first() {
         let kinds = tally(
             vec![
-                occurrence(9, "Reagent not found"),
-                occurrence(1, "Map stats not found in cache"),
-                occurrence(4, "Map stats not found in cache"),
+                occurrence(9, "Product not found"),
+                occurrence(1, "Report totals not found in cache"),
+                occurrence(4, "Report totals not found in cache"),
                 occurrence(6, "Gunicorn worker exited"),
             ],
             Coverage::Complete,
@@ -256,9 +256,9 @@ mod tests {
         assert_eq!(
             names(&kinds),
             vec![
-                "Reagent not found",
+                "Product not found",
                 "Gunicorn worker exited",
-                "Map stats not found in cache"
+                "Report totals not found in cache"
             ]
         );
     }
@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn a_count_from_a_capped_read_is_a_lower_bound() {
         let kinds = tally(
-            vec![occurrence(1, "Reagent not found")],
+            vec![occurrence(1, "Product not found")],
             Coverage::Capped { oldest_read: at(0) },
         );
 
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn a_kind_keeps_its_newest_times_and_examples() {
         let occurrences: Vec<Occurrence> = (0..15)
-            .map(|minute| occurrence(minute, "Reagent not found"))
+            .map(|minute| occurrence(minute, "Product not found"))
             .collect();
 
         let kinds = tally(occurrences, Coverage::Complete);

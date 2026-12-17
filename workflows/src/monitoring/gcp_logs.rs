@@ -12,8 +12,9 @@ use super::gcp_detached_lines;
 /// The most entries one GCP query reads in a pass.
 ///
 /// gcloud reads 1,000 entries a page, one page after another, at about 2.3 s a page (measured
-/// once, 2026-12-16: 18,659 entries in 43 s), so 10,000 entries take about 23 s of a source's
-/// 60 s.
+/// once, 2026-12-16: 18,659 entries in 43 s), so a capped query takes about 23 s. An environment's
+/// queries run one after another inside one 60 s source timeout (#445), so two capped queries in
+/// one environment fit and three do not.
 pub const READ_CAP: usize = 10_000;
 
 /// The most entries the read for detached lines takes. One example's few milliseconds hold about
@@ -97,7 +98,7 @@ fn kinds_found(
             lookback: query.lookback.clone(),
             url: url.to_string(),
             urgency: Urgency::High,
-            age: (now - kind.last_at).max(chrono::Duration::zero()),
+            age: (now - kind.last_occurred_at).max(chrono::Duration::zero()),
             tally: kind,
             coverage: read.coverage,
         })
@@ -262,7 +263,6 @@ mod tests {
         let read = GcpRead {
             entries,
             coverage: Coverage::Complete,
-            unreadable: 0,
         };
         kinds_found(
             &env(),
@@ -329,7 +329,7 @@ mod tests {
     ) {
         let entries = vec![
             LogEntry {
-                text_payload: Some("Map stats not found in cache".to_string()),
+                text_payload: Some("Report totals not found in cache".to_string()),
                 ..empty_entry()
             },
             LogEntry {
@@ -338,11 +338,7 @@ mod tests {
                 ..empty_entry()
             },
         ];
-        let read = GcpRead {
-            entries,
-            coverage,
-            unreadable: 0,
-        };
+        let read = GcpRead { entries, coverage };
 
         let kinds = kinds_found(
             &env(),

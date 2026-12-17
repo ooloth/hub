@@ -15,7 +15,9 @@ use crate::untrusted::UntrustedText;
 /// Whether an occurrence holds the lines naming its exception.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExceptionLines {
-    /// The query's read held every line the occurrence was written as, or it is not a traceback.
+    /// Hub fetched nothing apart from the query's read: the occurrence is not a traceback missing
+    /// its exception line, or it came from a service that does not log such lines apart, such as
+    /// Loki.
     InRead,
     /// They were logged apart from the traceback, and hub fetched them and put them back.
     Fetched,
@@ -170,7 +172,7 @@ mod tests {
         &["Traceback (most recent call last):", "ValueError: bad", "", "During handling of the above exception, another exception occurred:", "", "Traceback (most recent call last):", "  File \"b.py\", line 2"],
         true
     )]
-    #[case::not_a_traceback(&["Map stats not found in cache"], false)]
+    #[case::not_a_traceback(&["Report totals not found in cache"], false)]
     fn a_traceback_lacks_its_exception_when_no_plain_line_follows_its_last_section(
         #[case] lines: &[&str],
         #[case] lacks: bool,

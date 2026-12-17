@@ -33,10 +33,15 @@ pub struct LogEntry {
 
 impl LogEntry {
     /// The stream the entry was written to: its labels, sorted, so every line one stream wrote
-    /// has the same key.
+    /// has the same key. `detected_level` is left out, because Loki works it out for each line,
+    /// so lines one container wrote together can carry different values of it.
     #[must_use]
     pub fn stream(&self) -> String {
-        let sorted: BTreeMap<&String, &String> = self.labels.iter().collect();
+        let sorted: BTreeMap<&String, &String> = self
+            .labels
+            .iter()
+            .filter(|(key, _)| key.as_str() != "detected_level")
+            .collect();
         sorted
             .iter()
             .map(|(k, v)| format!("{k}={v}"))

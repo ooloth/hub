@@ -54,7 +54,7 @@ pub(crate) fn render_log_kind_detail(
 /// How long before the refresh `at` was. The kind's age is measured from the refresh to its last
 /// occurrence, so every other time is measured the same way, with no clock read here.
 fn ago(kind: &LogErrorKind, at: DateTime<Utc>) -> String {
-    let age = (kind.age + (kind.tally.last_at - at)).max(Duration::zero());
+    let age = (kind.age + (kind.tally.last_occurred_at - at)).max(Duration::zero());
     match format_age_short(age).as_str() {
         "now" => "now".to_string(),
         short => format!("{short} ago"),
@@ -82,7 +82,7 @@ fn log_kind_lines(kind: &LogErrorKind, width: usize) -> Vec<Line<'static>> {
     lines.push(Line::from(format!(
         "{count} in the last {}, the latest {}",
         kind.lookback,
-        ago(kind, kind.tally.last_at)
+        ago(kind, kind.tally.last_occurred_at)
     )));
     match kind.coverage {
         Coverage::Complete => {}

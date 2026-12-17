@@ -11,10 +11,9 @@ Types and pure business logic. The shared vocabulary of the system.
 - pull requests and issues: `PullRequest`, `Issue`, `LinearIssue` and their states (`pr.rs`,
   `issue.rs`)
 - CI signals: `CiFailure` (`ci.rs`)
-- what hub watches in production, under `monitoring/`: the log queries `hub.toml` configures
-  (`queries/gcp.rs`, `queries/loki.rs`), how the entries a query returns are joined into
-  occurrences, named, and counted by kind (`logs/entries.rs`, `logs/occurrences.rs`,
-  `logs/exception_lines.rs`, `logs/kinds.rs`, `logs/tally.rs`), and the row a kind becomes (`error_kind.rs`)
+- what hub watches in production, under `monitoring/`: the log queries `hub.toml` configures,
+  and how the entries they return become the counted kinds of error the list shows
+  (`monitoring/mod.rs` lists each step's file)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
 - whose pull requests a repository shows: `AuthorLogin`, `RepoAuthorRules` and `Involvement`

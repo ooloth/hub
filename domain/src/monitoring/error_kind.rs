@@ -39,7 +39,7 @@ pub struct LogErrorKind {
     pub url: String,
     /// How urgently it ranks.
     pub urgency: Urgency,
-    /// How long before the refresh it last occurred.
+    /// How long before the refresh its newest occurrence happened.
     #[serde(with = "crate::serde_helpers::duration_secs")]
     pub age: Duration,
     /// How often it occurred, and examples of it.

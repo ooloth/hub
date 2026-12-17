@@ -370,8 +370,8 @@ mod tests {
             at: at(1),
             stream: StreamKey::new("pod-a"),
             body: LineBody::Structured {
-                message: UntrustedText::new("Map stats not found in cache"),
-                entry: UntrustedText::new(r#"{"message":"Map stats not found in cache"}"#),
+                message: UntrustedText::new("Report totals not found in cache"),
+                entry: UntrustedText::new(r#"{"message":"Report totals not found in cache"}"#),
             },
         };
         let lines = vec![
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(occurrences.len(), 3);
         assert_eq!(
             lines_of(&occurrences[1]),
-            vec![r#"{"message":"Map stats not found in cache"}"#]
+            vec![r#"{"message":"Report totals not found in cache"}"#]
         );
     }
 

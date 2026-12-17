@@ -11,15 +11,16 @@ pub struct GcpQuery {
     pub query: String,
     /// How far back to query (e.g. "15m", "1h").
     pub lookback: String,
-    /// JSON payload key used to extract a human-readable message from each entry.
-    /// Falls back to `text_payload` first line, then the raw log line. Defaults to `"message"`.
+    /// JSON payload key whose value names an entry. An entry that has it is a whole occurrence
+    /// on its own; one without it is read as text, or failing that as its request's status and
+    /// URL, then as its raw JSON. Defaults to `"message"`.
     pub message_field: String,
 }
 
 /// All GCP Cloud Logging queries configured for one deployment environment.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GcpEnv {
-    /// Hub project name (e.g. "myapp"), used as the grouping key in signals.
+    /// Hub project name (e.g. "myapp"), shown with each kind of error the queries find.
     pub project: String,
     /// Repository of the project this belongs to, which locates its clone.
     pub repo: crate::RepoSlug,

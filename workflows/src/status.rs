@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 31;
+pub const SCHEMA_VERSION: i32 = 32;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -200,8 +200,8 @@ pub struct StatusParams {
 }
 
 /// Asks every configured source at once, each within [`SOURCE_TIMEOUT`], merges the answers
-/// into one list and sorts it by (urgency ascending, age descending), so the most pressing
-/// item is first.
+/// into one list and sorts it by urgency, then by [`TierRank`] within each urgency, so the most
+/// pressing item is first.
 ///
 /// # Errors
 /// Never in practice: a source that fails or runs out of time is not an error. It is collected

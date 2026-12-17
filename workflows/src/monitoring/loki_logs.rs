@@ -8,9 +8,9 @@ use domain::monitoring::queries::loki::{LokiEnv, LokiQuery};
 use domain::{UntrustedText, Urgency};
 use secrecy::ExposeSecret;
 
-/// The most lines one Loki query reads in a pass: two of Loki's 5,000-line pages, the same
-/// number a GCP query reads.
-pub const READ_CAP: usize = 10_000;
+/// The most lines one Loki query reads in a pass: two of Loki's pages, as many as a GCP query
+/// reads.
+pub const READ_CAP: usize = 2 * clients::loki::PAGE_LIMIT;
 
 /// Queries Loki for each configured query and returns each kind of error it found.
 ///
@@ -69,7 +69,7 @@ fn kinds_found(
             lookback: query.lookback.clone(),
             url: url.to_string(),
             urgency: Urgency::High,
-            age: (now - kind.last_at).max(chrono::Duration::zero()),
+            age: (now - kind.last_occurred_at).max(chrono::Duration::zero()),
             tally: kind,
             coverage: read.coverage,
         })
@@ -104,13 +104,34 @@ fn body_for_entry(entry: &clients::loki::LogEntry, message_field: &str) -> LineB
             return record(msg);
         }
     }
-    if let Some(pos) = entry.line.find("] ") {
-        let after = entry.line[pos + 2..].trim_start();
-        if !after.is_empty() {
-            return record(after);
-        }
+    if let Some(after) = after_structlog_level(&entry.line) {
+        return record(after);
     }
     LineBody::Text(line)
+}
+
+/// The levels structlog's console renderer writes in brackets, padded with spaces.
+const STRUCTLOG_LEVELS: [&str; 7] = [
+    "debug",
+    "info",
+    "warning",
+    "warn",
+    "error",
+    "critical",
+    "exception",
+];
+
+/// The message after a structlog console line's `[level  ]`, when the line has one. A bracket that
+/// holds anything else, such as `[Errno 111]` or `d["k"]`, is part of the text.
+fn after_structlog_level(line: &str) -> Option<&str> {
+    line.match_indices('[').find_map(|(open, _)| {
+        let rest = line.get(open + 1..)?;
+        let (inside, after) = rest.split_once("] ")?;
+        let level = inside.trim_end();
+        let is_level = STRUCTLOG_LEVELS.contains(&level);
+        let message = after.trim_start();
+        (is_level && !message.is_empty()).then_some(message)
+    })
 }
 
 fn grafana_explore_url(grafana_url: Option<&str>, query: &str, lookback: &str) -> String {
@@ -238,6 +259,56 @@ mod tests {
         assert_eq!(kinds[0].tally.examples.newest().line_count, 4);
         assert_eq!(kinds[0].origin, LogOrigin::Loki);
         assert_eq!(kinds[0].age, chrono::Duration::seconds(60));
+    }
+
+    /// A bracket inside a line, such as an errno or a dictionary key in a frame, is not a
+    /// structlog level, so the line stays part of its traceback.
+    #[test]
+    fn a_traceback_line_with_a_bracket_stays_in_its_traceback() {
+        let entries: Vec<clients::loki::LogEntry> = [
+            "Traceback (most recent call last):",
+            "    x = d[\"k\"] + 1",
+            "ConnectionRefusedError: [Errno 111] Connection refused",
+        ]
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, line)| clients::loki::LogEntry {
+            timestamp_ns: at_ns(60, i64::try_from(i).unwrap()),
+            ..make_entry(&[("pod", "checks-1")], line)
+        })
+        .collect();
+
+        let kinds = kinds_in(entries, "message");
+
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(
+            kinds[0].tally.name.text().expose(),
+            "ConnectionRefusedError: [Errno 111] Connection refused"
+        );
+    }
+
+    /// Loki computes `detected_level` for each line, so one container's traceback can carry
+    /// several values of it; the lines are still one stream.
+    #[test]
+    fn lines_that_differ_only_in_their_detected_level_are_one_stream() {
+        let entries: Vec<clients::loki::LogEntry> = [
+            ("error", "Exception while exporting Span."),
+            ("unknown", "Traceback (most recent call last):"),
+        ]
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, (level, line))| clients::loki::LogEntry {
+            timestamp_ns: at_ns(60, i64::try_from(i).unwrap()),
+            ..make_entry(&[("pod", "checks-1"), ("detected_level", level)], line)
+        })
+        .collect();
+
+        let kinds = kinds_in(entries, "message");
+
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(kinds[0].tally.examples.newest().line_count, 2);
     }
 
     /// The alert's investigation finds its clone by this repo, so it must be

@@ -9,8 +9,10 @@ use domain::monitoring::logs::entries::{LogLine, StreamKey};
 use domain::monitoring::logs::exception_lines::{rejoin, ExceptionLines};
 use domain::monitoring::logs::occurrences::Occurrence;
 
-/// The most examples one query fetches detached lines for in a pass. Each is one clause of a
-/// single filter, which GCP caps at 20,000 characters, and a clause takes about 250.
+/// The most examples one query fetches detached lines for in a pass.
+///
+/// It bounds the extra read: each example is one clause of about 250 characters in a single
+/// filter, so 20 make about 5,000, well inside the 20,000 characters GCP accepts in a filter.
 pub const MAX_WINDOWS: usize = 20;
 
 /// The container an example was written by, and when, which is where its detached lines are.

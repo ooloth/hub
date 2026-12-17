@@ -1673,7 +1673,7 @@ mod tests {
         }
         };
         let coverage = domain::monitoring::logs::entries::Coverage::Capped {
-            oldest_read: at(120),
+            oldest_read: at(180),
         };
         let tally =
             domain::monitoring::logs::tally::tally(vec![run(47), run(107), run(167)], coverage)
