@@ -88,9 +88,10 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
   `test_isolation` (`just test` and `just test-update` clear git's hook variables first) and
   `workspace` (the member list, from `cargo metadata`).
   Run them alone with `cargo nextest run -p scripts -E 'test(repo_state)'`
-- `src/banned_terms.rs`, `src/scanned_text.rs`: the one matching rule the guard and the
-  pre-commit check share
+- `src/banned_terms.rs`, `src/scanned_text.rs`: the one matching rule the guard, the pre-commit
+  check and the commit-msg check share
 - `src/staged_terms.rs`: the pre-commit check
+- `src/commit_msg.rs`: the commit-msg check
 - `src/lint_configurations.rs`: the configuration lint
 - `src/repo_root.rs`: the checkout this binary was built from
 - `src/setup_private.rs`: the device setup

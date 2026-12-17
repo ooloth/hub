@@ -8,15 +8,16 @@ use tokio::time::Instant;
 
 use super::wire::{WireError, WirePage};
 
-/// The most pages any one search reads, so every read is bounded.
+/// The most pages any one search reads, so every read is bounded. It caps the details search at
+/// 5,000 issues that are not done (50 pages of 100), above which the project's source fails.
 pub(super) const PAGE_LIMIT: usize = 50;
 
 /// Which of a project's three searches a page belongs to, named in every error it raises.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SearchKind {
-    /// Every issue's fields, in key order.
+    /// Every issue's fields.
     Details,
-    /// The keys in the team's order.
+    /// The keys, for the team's order.
     TeamOrder,
     /// The keys assigned to the token's account.
     Mine,

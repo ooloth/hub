@@ -32,8 +32,10 @@ impl ConfigFile {
     /// # Errors
     /// Returns an error if `hub.toml` is missing or malformed, lacks a required credential, has a
     /// `github_username` that is not a GitHub login, names an investigation launcher that is not
-    /// an absolute path, gives a project a `name` or `short_name` hub refuses, or has author lists
-    /// that name something other than a login or contradict themselves.
+    /// an absolute path, gives a project a `name` or `short_name` hub refuses, has author lists
+    /// that name something other than a login or contradict themselves, or has Jira settings hub
+    /// cannot use: a `[jira]` table with a missing or malformed setting, or Jira credentials
+    /// without one.
     pub fn read() -> Result<Self> {
         Self::read_from("hub.toml")
     }

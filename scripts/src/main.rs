@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand};
 
 /// The terms banned from hub, and finding them in text.
 mod banned_terms;
+/// The commit-msg check of a commit's message.
 mod commit_msg;
 /// Running hub-daemon under launchd.
 mod daemon_agent;

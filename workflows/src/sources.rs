@@ -333,7 +333,7 @@ mod tests {
         let sources = vec![Source::new("jira issues (PROJ)", async move {
             Ok(SourceAnswer::Noted {
                 items: vec![item],
-                notes: vec!["1 done issue left out".to_string()],
+                notes: vec!["1 issue done, left out".to_string()],
             })
         })];
 
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(gathered.answered, vec!["jira issues (PROJ)"]);
         assert_eq!(
             gathered.notes,
-            vec!["jira issues (PROJ): 1 done issue left out"]
+            vec!["jira issues (PROJ): 1 issue done, left out"]
         );
     }
 }

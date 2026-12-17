@@ -1,7 +1,8 @@
-//! Which sources a refresh heard from, and which failed.
+//! Which sources a refresh heard from, which failed, and what they recovered from.
 use crate::source_failure::SourceFailure;
 
-/// Every source a refresh asked, split into those that answered and those that failed.
+/// Every source a refresh asked, split into those that answered and those that failed, with notes
+/// on faults the ones that answered recovered from.
 ///
 /// How far the refresh reached is derived from the two lists by [`SourceOutcomes::reach`], never
 /// stored beside them, so the two cannot disagree.

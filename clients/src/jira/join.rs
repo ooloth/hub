@@ -16,12 +16,14 @@ use super::wire::WireIssue;
 pub struct ProjectIssues {
     /// Every issue in the project that is not done.
     pub issues: Vec<JiraIssue>,
-    /// What the read set aside or could not place, which a refresh records.
+    /// What the read set aside or could not place, which the daemon's pass line prints.
     pub recovered: Recovered,
 }
 
-/// What a read set aside or could not place. Each is a fault the read recovered from: the issues
-/// still arrived, and the next refresh reads them afresh.
+/// What a read set aside or could not place.
+///
+/// Each count is a fault the read recovered from without failing the project. An issue counted in
+/// `missing_from_details` is not shown until a later refresh reads it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Recovered {
     /// Issues the details search returned more than once, kept once.

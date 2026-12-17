@@ -437,7 +437,7 @@ fn jira_notes(recovered: &clients::jira::Recovered) -> Vec<String> {
             *missing_from_details,
             "in the team's order but missing from the details search, so not shown",
         ),
-        (*unranked, "with no place in the team's order, sorted last"),
+        (*unranked, "with no place in the team's order"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -551,7 +551,7 @@ mod tests {
             [
                 "1 issue returned more than once, kept once",
                 "2 issues done, left out",
-                "3 issues with no place in the team's order, sorted last",
+                "3 issues with no place in the team's order",
             ]
         );
     }

@@ -17,9 +17,8 @@ use super::wire::{WireIssue, WireKey};
 /// (<https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/>).
 const GATEWAY: &str = "https://api.atlassian.com";
 
-/// Issues asked for per page of the details search. Jira's REST spec names no maximum for a
-/// search with fields and may serve fewer, so the loop follows Jira's page tokens whatever it
-/// serves.
+/// Issues asked for per page of the details search: a page of these fields was seen to come back
+/// whole at this size, and Jira's REST spec names no maximum for a search with fields.
 const ISSUES_PER_PAGE: usize = 100;
 
 /// Keys asked for per page of a keys-only search, the most Jira serves when only keys are asked

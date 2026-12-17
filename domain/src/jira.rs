@@ -321,8 +321,10 @@ pub enum JiraAssignee {
 /// Where an issue sits in its project's order as the team set it: priority first, then the
 /// board's rank.
 ///
-/// The order and the issues are read by separate searches, so an issue that entered the project's
-/// list while they ran, such as one created or reopened, can be missing from the order.
+/// The order and the issues are read by separate searches, so an issue can be missing from the
+/// order: one that entered the project's list while they ran, such as one created or reopened, or
+/// one a rerank moved across a page of the team-order search, as `clients::jira`'s page-token
+/// note explains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum JiraTeamOrder {
     /// The issue's position in the order, counted from 0.

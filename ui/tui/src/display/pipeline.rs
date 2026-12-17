@@ -79,7 +79,7 @@ pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
         if let DisplayItem::Group { items, .. } = display_item {
             match items.first() {
                 Some(StatusItem::Security(_)) => super::security::order_by_severity(items),
-                Some(StatusItem::Jira(_)) => super::jira::order_by_team(items),
+                Some(StatusItem::Jira(_)) => super::jira::order_in_group(items),
                 _ => {}
             }
         }

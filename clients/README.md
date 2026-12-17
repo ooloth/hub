@@ -7,7 +7,8 @@ or through the `gcloud` CLI. Other crates reach the network only through program
 
 **Rules:**
 - One file or subdirectory per external service
-- Adapts external API responses into domain types
+- Adapts external API responses into domain types, and may also return what a read recovered
+  from without failing, as the Jira client's `ProjectIssues` does
 - Never imports from store or workflows
 
 **Lives here:** HTTP clients, auth handling, response mapping.

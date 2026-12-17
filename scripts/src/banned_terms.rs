@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -66,7 +66,7 @@ pub(crate) enum TermList {
     Present(BannedTerms),
 }
 
-/// A banned term found in text a call would post.
+/// A banned term found in text hub would publish: a post, a staged file or a commit message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Hit {
     pub(crate) term: BannedTerm,
@@ -106,6 +106,14 @@ impl BannedTerms {
     }
 }
 
+/// Where the banned-terms list lives for the repository whose shared git directory is
+/// `common_dir`: beside the main checkout, which a worktree's own top level is not.
+pub(crate) fn banned_terms_path(common_dir: &Path) -> PathBuf {
+    let checkout = common_dir.parent().unwrap_or(common_dir);
+    let beside = checkout.parent().unwrap_or(checkout);
+    beside.join("hub-private/scripts/blocked-terms.txt")
+}
+
 /// Reads the list at `path`.
 ///
 /// # Errors
@@ -123,6 +131,14 @@ pub(crate) fn load(path: &Path) -> Result<TermList> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_lives_beside_the_checkout_that_owns_the_git_directory() {
+        assert_eq!(
+            banned_terms_path(Path::new("/code/hub/.git")),
+            PathBuf::from("/code/hub-private/scripts/blocked-terms.txt")
+        );
+    }
 
     fn command_text(text: &str) -> ScannedText {
         ScannedText {

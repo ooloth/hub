@@ -7,8 +7,7 @@ use super::types::{GroupKey, LineParts, RowSeparator};
 
 /// `Jira · In Review · Fix the login page PROJ-12`, with the issue's project as its source, and
 /// the assignee after the key on an issue that is not mine, such as `PROJ-12 · Alice`, so a row
-/// for someone else's issue never reads as one of mine. `/` also matches its type, priority,
-/// labels and parent.
+/// for someone else's issue never reads as one of mine.
 pub(super) fn jira_line(issue: &domain::JiraIssue) -> LineParts {
     let (assignee, shown_assignee) = match &issue.assignee {
         domain::JiraAssignee::Me => ("me".to_string(), None),
@@ -92,7 +91,7 @@ enum PlaceInGroup {
 /// Orders a group of Jira issues: those with a due date first, earliest first, then the rest, each
 /// in the team's order ([`domain::JiraTeamOrder`]), with any issue missing from that order last, by
 /// key.
-pub(super) fn order_by_team(group: &mut [StatusItem]) {
+pub(super) fn order_in_group(group: &mut [StatusItem]) {
     group.sort_by_cached_key(|item| match item {
         StatusItem::Jira(issue) => match issue.due {
             Some(due) => PlaceInGroup::Due(due, issue.team_order, issue.key.clone()),
@@ -136,7 +135,7 @@ mod tests {
             with("PROJ-7", |i| i.team_order = JiraTeamOrder::Ranked(0)),
         ];
 
-        super::order_by_team(&mut group);
+        super::order_in_group(&mut group);
 
         assert_eq!(keys(&group), ["PROJ-7", "PROJ-3", "PROJ-9", "PROJ-10"]);
     }
@@ -160,7 +159,7 @@ mod tests {
             }),
         ];
 
-        super::order_by_team(&mut group);
+        super::order_in_group(&mut group);
 
         assert_eq!(
             keys_or_other(&group),
@@ -176,7 +175,7 @@ mod tests {
             with("PROJ-1", |i| i.team_order = JiraTeamOrder::Ranked(0)),
         ];
 
-        super::order_by_team(&mut group);
+        super::order_in_group(&mut group);
 
         assert_eq!(keys_or_other(&group), ["PROJ-1", "PROJ-2", "not Jira"]);
     }

@@ -23,7 +23,7 @@
   "properties": {
     "credentials": {
       "type": "object",
-      "description": "Runtime credentials resolved at startup. Values are 1Password references (op://...) or plain strings. Keys for hub-private workflows are permitted via additionalProperties.",
+      "description": "Runtime credentials resolved at startup. Values are 1Password references (op://...) or plain strings, except github_username and jira_email, which are plain text. Keys for hub-private workflows are permitted via additionalProperties.",
       "required": ["github_token", "github_username"],
       "additionalProperties": { "type": "string" },
       "properties": {
@@ -47,7 +47,7 @@
         "jira_email": {
           "type": "string",
           "description": "Email address of the Atlassian account jira_token belongs to, as plain text. Goes with a [jira] table.",
-          "pattern": "^[^@\\s]+@[^@\\s]+$"
+          "pattern": "^[^@\\s]+@\\S+$"
         },
         "jira_token": {
           "type": "string",

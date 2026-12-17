@@ -4,16 +4,15 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{bail, Context, Result};
 
-use crate::banned_terms::{self, BannedTerms, Hit, TermList};
+use crate::banned_terms::{self, banned_terms_path, BannedTerms, Hit, TermList};
 use crate::scanned_text::{ScannedText, TextOrigin};
-use crate::staged_terms::banned_terms_path;
 
-/// The part of a commit message file git keeps: everything above the scissors line `git commit
-/// -v` adds, without the comment lines git strips.
+/// The part of a commit message file that can be published: everything above the scissors line
+/// `git commit -v` adds. Lines starting with `#` are kept, because `git commit -m` and `-F` keep
+/// them.
 fn kept_message(file: &str) -> String {
     file.lines()
         .take_while(|line| !line.starts_with("# ------------------------ >8"))
-        .filter(|line| !line.starts_with('#'))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -104,9 +103,16 @@ mod tests {
     }
 
     #[test]
-    fn comment_lines_and_the_diff_below_the_scissors_are_not_the_message() {
-        let file = "a clean subject\n# PROJ in a comment\n# ------------------------ >8 ------------------------\n+ PROJ in the diff\n";
+    fn the_diff_below_the_scissors_is_not_the_message() {
+        let file = "a clean subject\n# ------------------------ >8 ------------------------\n+ PROJ in the diff\n";
         assert_eq!(found("exact:PROJ\n", file), Vec::<String>::new());
+    }
+
+    /// `git commit -m` and `-F` keep a line that starts with `#`, so it can be published.
+    #[test]
+    fn a_banned_term_on_a_line_starting_with_a_hash_is_refused() {
+        let file = "a clean subject\n\n# PROJ named in a heading\n";
+        assert_eq!(found("exact:PROJ\n", file), ["PROJ"]);
     }
 
     #[test]
