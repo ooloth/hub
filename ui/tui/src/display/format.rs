@@ -21,6 +21,7 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
         StatusItem::Issue(i) => Some(&i.url),
         StatusItem::Ci(c) => Some(&c.url),
         StatusItem::Linear(l) => Some(&l.url),
+        StatusItem::Jira(j) => Some(&j.url),
         StatusItem::Loki(l) => Some(l.url.as_str()).filter(|u| !u.is_empty()),
         StatusItem::Gcp(g) => Some(g.url.as_str()).filter(|u| !u.is_empty()),
         StatusItem::Security(v) => Some(v.url()),
@@ -323,6 +324,7 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
             age: format_age_short(g.age),
         },
         StatusItem::Security(v) => super::security::security_line(v),
+        StatusItem::Jira(j) => super::jira::jira_line(j),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => LineParts {
             separator: RowSeparator::Bullet,
@@ -383,6 +385,7 @@ pub(crate) const fn item_urgency(item: &StatusItem) -> domain::Urgency {
         StatusItem::Issue(i) => i.urgency,
         StatusItem::Ci(c) => c.urgency,
         StatusItem::Linear(l) => l.urgency,
+        StatusItem::Jira(j) => j.urgency(),
         StatusItem::Loki(l) => l.urgency,
         StatusItem::Gcp(g) => g.urgency,
         StatusItem::Security(v) => v.urgency(),
@@ -484,6 +487,12 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
         FlatRow::GroupHeader {
             count,
             expanded,
+            first_item: StatusItem::Jira(first),
+            ..
+        } => super::jira::jira_group_line(first, *count, *expanded),
+        FlatRow::GroupHeader {
+            count,
+            expanded,
             first_item,
             ..
         } => {
@@ -506,7 +515,10 @@ pub(crate) const fn item_category(item: &StatusItem) -> Category {
     match item {
         StatusItem::Ci(_) | StatusItem::Loki(_) | StatusItem::Gcp(_) => Category::Errors,
         StatusItem::Pr(_) => Category::Prs,
-        StatusItem::Issue(_) | StatusItem::Linear(_) | StatusItem::Security(_) => Category::Issues,
+        StatusItem::Issue(_)
+        | StatusItem::Linear(_)
+        | StatusItem::Jira(_)
+        | StatusItem::Security(_) => Category::Issues,
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(_)
         | StatusItem::MediaMissing(_)
@@ -536,6 +548,9 @@ pub(crate) fn group_key(item: &StatusItem) -> Option<GroupKey> {
     }
     if let StatusItem::Security(v) = item {
         return Some(GroupKey::new(format!("dependabot · {}", v.repo())));
+    }
+    if let StatusItem::Jira(issue) = item {
+        return super::jira::jira_group_key(issue);
     }
     #[cfg(feature = "private")]
     if let StatusItem::MediaBlocked(b) = item {

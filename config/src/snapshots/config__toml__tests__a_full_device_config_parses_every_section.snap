@@ -10,6 +10,8 @@ HubToml {
             "op://Scripts/Linear/key",
         ),
         loki_token: None,
+        jira_email: None,
+        jira_token: None,
         extra: {},
     },
     project: [
@@ -108,4 +110,5 @@ HubToml {
         exclude_authors: [],
         auto_review_max_sessions: None,
     },
+    jira: None,
 }

@@ -1,0 +1,149 @@
+{
+  "issues": [
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10000",
+      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
+      "key": "PROJ-3",
+      "fields": {
+        "summary": "Summary of issue 1",
+        "issuetype": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
+          "name": "Task",
+          "subtask": false,
+          "avatarId": 10000,
+          "entityId": "00000000-0000-0000-0000-000000000000",
+          "hierarchyLevel": 0
+        },
+        "parent": {
+          "id": "10000",
+          "key": "PROJ-2",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
+          "fields": {
+            "summary": "Summary of the parent epic",
+            "status": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+              "description": "This issue is being actively worked on at the moment by the assignee.",
+              "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
+              "name": "In Progress",
+              "id": "10000",
+              "statusCategory": {
+                "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/3",
+              "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+              "name": "Medium",
+              "id": "10000"
+            },
+            "issuetype": {
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
+              "name": "Epic",
+              "subtask": false,
+              "avatarId": 10000,
+              "entityId": "00000000-0000-0000-0000-000000000000",
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "created": "2026-11-30T20:29:46.281+0000",
+        "duedate": null,
+        "assignee": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/user?accountId=000000%3A00000000-0000-0000-0000-000000000001",
+          "accountId": "000000:00000000-0000-0000-0000-000000000001",
+          "emailAddress": "teammate@example.com",
+          "avatarUrls": {
+            "48x48": "https://example.com/avatar.png",
+            "24x24": "https://example.com/avatar.png",
+            "16x16": "https://example.com/avatar.png",
+            "32x32": "https://example.com/avatar.png"
+          },
+          "displayName": "Teammate 1",
+          "active": true,
+          "timeZone": "UTC",
+          "accountType": "atlassian"
+        },
+        "priority": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/3",
+          "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
+          "name": "Medium",
+          "id": "10000"
+        },
+        "status": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+          "description": "This issue is being actively worked on at the moment by the assignee.",
+          "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
+          "name": "In Progress",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "labels": []
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10000",
+      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
+      "key": "PROJ-39",
+      "fields": {
+        "summary": "Summary of issue 2",
+        "issuetype": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
+          "name": "Epic",
+          "subtask": false,
+          "avatarId": 10000,
+          "entityId": "00000000-0000-0000-0000-000000000000",
+          "hierarchyLevel": 1
+        },
+        "created": "2026-10-14T15:35:23.878+0100",
+        "duedate": null,
+        "assignee": null,
+        "priority": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/1",
+          "iconUrl": "https://example.atlassian.net/images/icons/priorities/highest.svg",
+          "name": "Critical",
+          "id": "10000"
+        },
+        "status": {
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
+          "description": "This issue is being actively worked on at the moment by the assignee.",
+          "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
+          "name": "In Progress",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "labels": [
+          "label-1",
+          "label-2"
+        ]
+      }
+    }
+  ],
+  "isLast": true
+}

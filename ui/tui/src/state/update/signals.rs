@@ -374,7 +374,7 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
         StatusItem::Security(package) => Some(Launch::Security {
             package: package.clone(),
         }),
-        StatusItem::Linear(_) => None,
+        StatusItem::Linear(_) | StatusItem::Jira(_) => None,
         #[cfg(feature = "private")]
         StatusItem::MediaMissing(_)
         | StatusItem::MediaHealth(_)

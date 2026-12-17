@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
@@ -20,7 +20,7 @@ Its three binaries serve three distinct audiences:
 - **`hub`** (CLI) — the **agent's toolkit** (stub). The task subcommand (`hub task *`) was removed with the task model (ADR 019). Future agent-facing subcommands will be added here as the filesystem session model is built out.
 - **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop. The TUI becoming a client of the daemon and the PR attention model are the rest of [#327](https://github.com/ooloth/hub/issues/327).
 
-The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)). In repositories that opt in, the installed TUI also starts a `review-code` session on its own for each request for your review by name, on a pull request that is not a draft, from an owner, member or collaborator of the repository, or Dependabot, oldest request first and at most `[prs] auto_review_max_sessions` at once ([decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)). The session opens in the background without changing what you see. Each such request's row shows what hub does about it (`domain::Disposition`), the detail pane's `review` field says why, the status bar warns while automatic reviews are paused, and `s` brings a PR's session into view.
+The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear and Jira issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)). In repositories that opt in, the installed TUI also starts a `review-code` session on its own for each request for your review by name, on a pull request that is not a draft, from an owner, member or collaborator of the repository, or Dependabot, oldest request first and at most `[prs] auto_review_max_sessions` at once ([decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)). The session opens in the background without changing what you see. Each such request's row shows what hub does about it (`domain::Disposition`), the detail pane's `review` field says why, the status bar warns while automatic reviews are paused, and `s` brings a PR's session into view.
 
 See [README.md](README.md) for the full feature list and value proposition.
 
@@ -124,7 +124,7 @@ Hard rules for agents:
 - **No lifetime annotations**: if you're writing `'a`, stop and restructure. Return owned types instead.
 - **Clone freely**: don't fight the borrow checker. Clone across `.await` points. Optimize only if profiling shows it matters.
 - **Async**: `#[tokio::main]`, `features = ["full"]`. Use `tokio::join!` for parallel work, or a bounded stream such as `buffered` when the number of requests grows with the data. Use `tokio::time`, not `std::thread::sleep`, inside async. Use `tokio::fs` for file I/O that could block; reading a small local file (config, a HEAD ref) with `std::fs` is fine, as `~/.agents/standards/rust.md` says.
-- **Secrets**: wrapped in `Secret<String>` (secrecy crate) throughout `Config`, `LokiEnv`, and `StatusParams`. Sourced from `hub.toml`'s `[credentials]` table; `op://` references are resolved at startup via `op read`. `.expose_secret()` is called only at client call sites.
+- **Secrets**: wrapped in `Secret<String>` (secrecy crate) throughout `Config`, `LokiEnv`, `JiraConfig`, and `StatusParams`. Sourced from `hub.toml`'s `[credentials]` table; `op://` references are resolved at startup via `op read`. `.expose_secret()` is called only at client call sites and in `known_secrets`, which collects the values failure reasons are redacted of.
 - **CLI**: `clap` with derive macros. Annotate structs; don't use the builder API.
 - **Newtypes over primitives**: IDs, status values, and domain-meaningful strings are
   wrapped in newtypes defined in `domain/`, not passed as bare `u64` or `String`.
@@ -230,7 +230,7 @@ while 1Password still answers: `just sources-unreachable daemon --once`, or
 `just sources-unreachable tui`. It points the proxy variables at a closed local
 port and exempts 1Password's domains, so it does not cut 1Password, DNS, or
 anything that ignores proxy variables, such as `git` over SSH. The GitHub sources
-and the private workflows have been seen to fail through it; Linear, Loki and GCP
+and the private workflows have been seen to fail through it; Jira, Linear, Loki and GCP
 have not been tried. A TUI refresh through it leaves the cache and the screen as
 they were, and the status bar names the sources that failed.
 

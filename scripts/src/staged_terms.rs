@@ -4,7 +4,7 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{bail, Context, Result};
 
-use crate::banned_terms::{self, Hit, TermList};
+use crate::banned_terms::{self, banned_terms_path, Hit, TermList};
 use crate::scanned_text::{ScannedText, TextOrigin};
 
 /// What a commit's staged content holds.
@@ -16,14 +16,6 @@ pub(crate) enum StagedTerms {
         first: Hit,
         rest: Vec<Hit>,
     },
-}
-
-/// Where the banned-terms list lives for the repository whose shared git directory is
-/// `common_dir`: beside the main checkout, which a worktree's own top level is not.
-pub(crate) fn banned_terms_path(common_dir: &Path) -> PathBuf {
-    let checkout = common_dir.parent().unwrap_or(common_dir);
-    let beside = checkout.parent().unwrap_or(checkout);
-    beside.join("hub-private/scripts/blocked-terms.txt")
 }
 
 /// Checks what is staged in the repository at `repo`.
@@ -259,14 +251,6 @@ mod tests {
         assert_eq!(
             found_paths(&check(&worktree).unwrap()),
             vec![PathBuf::from("notes.md")]
-        );
-    }
-
-    #[test]
-    fn the_list_lives_beside_the_checkout_that_owns_the_git_directory() {
-        assert_eq!(
-            banned_terms_path(Path::new("/code/hub/.git")),
-            PathBuf::from("/code/hub-private/scripts/blocked-terms.txt")
         );
     }
 

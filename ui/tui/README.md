@@ -164,6 +164,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
 | `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
+| `full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status` | my Jira issue as its own row, and others' issues folded under a header naming their status |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate, review and session hints, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |

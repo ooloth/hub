@@ -41,6 +41,9 @@ pub struct Config {
     /// Where hub starts review sessions on its own, from each `github-prs` workflow's
     /// `auto_review` and `[prs] auto_review_max_sessions`.
     pub auto_review: domain::AutoReviewRules,
+    /// Where hub reads Jira issues and with which credentials, from `[jira]`; `None` means hub
+    /// never asks Jira.
+    pub jira: Option<domain::JiraConfig>,
 }
 
 impl Config {
@@ -356,6 +359,7 @@ mod tests {
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors,
             auto_review: domain::AutoReviewRules::default(),
+            jira: None,
         }
     }
 

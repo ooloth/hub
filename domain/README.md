@@ -10,6 +10,8 @@ Types and pure business logic. The shared vocabulary of the system.
 **Lives here:** the shared types and the pure logic over them, one concept per file:
 - pull requests and issues: `PullRequest`, `Issue`, `LinearIssue` and their states (`pr.rs`,
   `issue.rs`)
+- Jira issues and the site and projects they are read from: `JiraIssue`, `JiraConfig` and their
+  keys (`jira.rs`)
 - CI, Loki and GCP signals: `CiFailure`, `LokiEntry`, `GcpEntry` and the query types (`ci.rs`,
   `loki.rs`, `gcp.rs`)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
@@ -27,4 +29,6 @@ Types and pure business logic. The shared vocabulary of the system.
 `lib.rs` names every module with a line on what it holds, including those this list leaves out,
 such as the daemon's health records, credential failures and whose turn a pull request is.
 
-Config structs are in `config/`, not here.
+`hub.toml`'s structs and their parsing are in `config/`, not here. The resolved configuration a
+workflow is handed, such as `JiraConfig` and `LokiEnv`, is here, because `workflows` takes it and
+does not depend on `config/`.

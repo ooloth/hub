@@ -3,6 +3,7 @@ use std::fmt;
 
 use domain::daemon_pass::{Pass, PassOutcome};
 use domain::source_failure::SourceFailure;
+use domain::source_note::SourceNote;
 
 use crate::cache::Recording;
 
@@ -56,6 +57,7 @@ impl fmt::Display for PassReport {
                     sources.failed().len()
                 )?;
                 write_failed(f, sources.failed())?;
+                write_notes(f, sources.notes())?;
             }
             PassOutcome::Failed { failure } => {
                 write!(f, " error=\"{}\"", one_line(failure.reason().as_str()))?;
@@ -108,6 +110,15 @@ fn write_failed(f: &mut fmt::Formatter<'_>, failed: &[SourceFailure]) -> fmt::Re
         .map(|failure| format!("{}: {}", failure.source(), failure.reason()))
         .collect();
     write!(f, " failed=\"{}\"", one_line(&failures.join("; ")))
+}
+
+/// Appends each fault a source recovered from, when there are any.
+fn write_notes(f: &mut fmt::Formatter<'_>, notes: &[SourceNote]) -> fmt::Result {
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let notes: Vec<String> = notes.iter().map(ToString::to_string).collect();
+    write!(f, " notes=\"{}\"", one_line(&notes.join("; ")))
 }
 
 /// Text made safe to sit inside one double-quoted value on one line.
@@ -188,6 +199,23 @@ mod tests {
         },
         Recording::Recorded,
         "outcome=partial payload=written duration_ms=6412 items=1066 answered=1 failed_sources=2 failed=\"private workflows: connection refused; loki (app · prod): did not answer within 60s\""
+    )]
+    #[case::ok_with_notes(
+        PassOutcome::Wrote {
+            items: 3,
+            sources: sources(&["jira issues (PROJ)"], &[]).with_notes(vec![
+                SourceNote {
+                    source: "jira issues (PROJ)".to_string(),
+                    note: "1 issue done, left out".to_string(),
+                },
+                SourceNote {
+                    source: "jira issues (PROJ)".to_string(),
+                    note: "2 issues returned more than once, kept once".to_string(),
+                },
+            ]),
+        },
+        Recording::Recorded,
+        "outcome=ok payload=written duration_ms=6412 items=3 answered=1 failed_sources=0 notes=\"jira issues (PROJ): 1 issue done, left out; jira issues (PROJ): 2 issues returned more than once, kept once\""
     )]
     #[case::partial_kept(
         PassOutcome::Kept { sources: sources(&["linear issues"], &[("github issues", "401")]) },

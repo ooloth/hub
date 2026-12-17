@@ -7,7 +7,8 @@ or through the `gcloud` CLI. Other crates reach the network only through program
 
 **Rules:**
 - One file or subdirectory per external service
-- Adapts external API responses into domain types
+- Adapts external API responses into domain types, and may also return what a read recovered
+  from without failing, as the Jira client's `ProjectIssues` does
 - Never imports from store or workflows
 
 **Lives here:** HTTP clients, auth handling, response mapping.
@@ -33,6 +34,6 @@ let prs: Vec<PullRequest> = reqwest::Client::new()
 
 GitHub refuses a request with no `User-Agent`. A request without its own timeout can only fail when
 the whole source reaches its one-minute limit (`SOURCE_TIMEOUT` in `workflows/src/status.rs`). The
-pull request client, the user lookup and the Dependabot alerts client set their own
-(`REQUEST_TIMEOUT` in `clients/src/github/prs/fetch.rs`, `clients/src/github/users.rs` and
-`clients/src/github/dependabot_alerts/fetch.rs`).
+pull request client, the user lookup, the Dependabot alerts client and the Jira client set their
+own (`REQUEST_TIMEOUT` in `clients/src/github/prs/fetch.rs`, `clients/src/github/users.rs`,
+`clients/src/github/dependabot_alerts/fetch.rs` and `clients/src/jira/fetch.rs`).

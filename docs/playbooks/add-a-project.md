@@ -98,7 +98,8 @@ table in your `hub.toml` (or `hub-private/devices/<device>.toml`).
 `github_token` and `github_username` are required: if either is missing or empty,
 or `github_username` is not a GitHub login, `Config::load` fails. `linear_token` and `loki_token` are optional. Without
 `linear_token` there are no Linear items, and without `loki_token` Loki queries are
-sent without an auth token.
+sent without an auth token. `jira_email` and `jira_token` go with a top-level `[jira]` table,
+not a project, as `hub.example.toml` shows.
 
 ## Notes
 
