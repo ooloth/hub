@@ -2,6 +2,7 @@
 number: 036
 status: accepted
 date: 2026-12-15
+amended: 2026-12-17
 ---
 
 # 036 — hub starts an agent session without a keypress in repos that opt in
@@ -57,9 +58,10 @@ limits:
 - An automatic session's posts and pushes wait for my keypress. It starts with a Claude Code hook,
   run by `hub-tui` itself, that asks before each call that sends through `gh`, `git push`, `curl`,
   `wget`, `acli`, review-code's own posting scripts or an MCP tool whose name does not read as a
-  read, however the command is spelled, and holds the call if the hook itself fails. A program that
-  opens its own connection cannot be told apart, so auto mode's classifier is the only check on it:
-  Claude Code's network sandbox allows by domain and cannot tell a read of GitHub from a write.
+  read, for each send it recognises, and auto mode's classifier is the check on the rest, and holds
+  the call if the hook itself fails. A program that opens its own connection cannot be told apart,
+  so auto mode's classifier is the only check on it: Claude Code's network sandbox allows by domain
+  and cannot tell a read of GitHub from a write.
 - Every request in an opted-in repository shows on its row and in the detail pane whether hub will
   start it, and if not, why (`domain::ManualReason`), such as a team request, a draft or its
   author's association. A request hub will never start says why even when a `review-code` tab is
