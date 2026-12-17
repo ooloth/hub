@@ -26,6 +26,9 @@ would then be recorded as `partial`, and `no_source_answered` could never occur 
   a refresh with no Linear token does not ask Linear, and
   `linear_is_asked_only_when_a_linear_token_is_configured` checks that one with a token does.
 - Loki and GCP are asked once per configured environment, so an unconfigured one has nothing to ask.
+- Jira is asked once per project `[jira]` lists (`each_jira_project_is_its_own_source_named_after_it`),
+  and not at all without a `[jira]` table (`without_jira_configured_no_jira_source_is_asked`), both in
+  `workflows/src/status.rs`.
 - Dependabot alerts are asked once per repo whose project lists `github-dependabot-alerts`
   (`dependabot_alerts_are_asked_once_for_each_repo_that_lists_them`), and not at all when none does
   (`dependabot_alerts_are_not_asked_when_no_repo_lists_them`), both in `workflows/src/status.rs`.
