@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 /// than a pipe holds, such as `rex block inspect`, never blocks on a full pipe until its time is
 /// up. Blocking: the poll and the automatic starts call it on blocking threads, and a keypress
 /// such as `s` calls it on the event loop, which waits on it as on every keypress action. The
-/// async twin for git is `git` in `workflows/src/git_run.rs`.
+/// async twin for git is `git` in `workflows/src/clone_lock/git_run.rs`.
 pub(super) fn output_within(command: &mut Command, limit: Duration) -> Result<Output> {
     let mut child = command
         .stdin(Stdio::null())

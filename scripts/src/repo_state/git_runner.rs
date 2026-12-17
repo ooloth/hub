@@ -5,7 +5,7 @@ use super::workspace::WorkspaceMember;
 use crate::repo_root::repo_root;
 
 /// The one file allowed to start git in code that ships (`docs/standards/processes.md`).
-const RUNNER: &str = "workflows/src/git_run.rs";
+const RUNNER: &str = "workflows/src/clone_lock/git_run.rs";
 
 /// Each line of `source`, before its tests, that starts git itself.
 fn git_spawns(source: &str) -> Vec<(usize, String)> {
@@ -59,7 +59,7 @@ fn only_git_run_starts_git() {
     assert_eq!(
         spawns,
         Vec::<String>::new(),
-        "only {RUNNER} may start git, but these do:\n{}\n\nRun git through workflows::git_run::git.",
+        "only {RUNNER} may start git, but these do:\n{}\n\nRun git through workflows::clone_lock::LockedClone.",
         spawns.join("\n")
     );
 }

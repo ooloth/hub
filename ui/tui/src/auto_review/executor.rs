@@ -256,7 +256,7 @@ pub(super) async fn launch_within_give_up(
 }
 
 /// Runs `launch`, failing with how long it was given once `limit` has passed. Dropping the launch
-/// there stops what it started, as `workflows::git_run` kills git's whole process group.
+/// there stops what it started, as the clone lock's git runner kills git's whole process group.
 async fn given_up_at(
     limit: std::time::Duration,
     launch: impl std::future::Future<Output = anyhow::Result<WindowPlace>>,

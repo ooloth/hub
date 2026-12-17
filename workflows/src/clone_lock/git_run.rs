@@ -15,7 +15,7 @@ pub(crate) const GIT_LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
 ///
 /// # Errors
 /// Returns an error when git cannot start or outlives `limit`.
-pub(crate) async fn git(args: &[&str], limit: Duration) -> Result<Output> {
+pub(super) async fn git(args: &[&str], limit: Duration) -> Result<Output> {
     let child = tokio::process::Command::new("git")
         .args(args)
         .stdin(std::process::Stdio::null())

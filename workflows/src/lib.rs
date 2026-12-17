@@ -10,8 +10,6 @@ pub mod freshness;
 /// GCP Logging query and entry parsing.
 pub mod gcp;
 pub(crate) mod git;
-/// The one way hub runs git: bounded, and killed with what it started.
-pub(crate) mod git_run;
 /// Loki log query and entry parsing.
 pub mod loki;
 /// Which pull requests a refresh found waiting on me.
