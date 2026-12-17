@@ -3,8 +3,7 @@ use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
 use super::types::{
-    Category, FlatRow, GroupKey, InlinePiece, InlineSegment, LineParts, LogDetailView, LogLine,
-    RowSeparator,
+    Category, FlatRow, GroupKey, InlinePiece, InlineSegment, LineParts, RowSeparator,
 };
 
 pub(crate) const fn merge_blocker_word(b: MergeBlocker) -> &'static str {
@@ -22,8 +21,7 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
         StatusItem::Ci(c) => Some(&c.url),
         StatusItem::Linear(l) => Some(&l.url),
         StatusItem::Jira(j) => Some(&j.url),
-        StatusItem::Loki(l) => Some(l.url.as_str()).filter(|u| !u.is_empty()),
-        StatusItem::Gcp(g) => Some(g.url.as_str()).filter(|u| !u.is_empty()),
+        StatusItem::LogError(k) => Some(k.url.as_str()).filter(|u| !u.is_empty()),
         StatusItem::Security(v) => Some(v.url()),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => Some(&b.url),
@@ -67,74 +65,6 @@ pub(crate) fn truncate_to_width(s: &str, w: usize) -> String {
         .iter()
         .collect::<String>()
         + "…"
-}
-
-/// Serialise log lines to a compact JSON array string for investigation agents.
-/// Json lines are included as-is; Raw lines are wrapped in JSON strings.
-pub(crate) fn lines_to_compact_json(lines: &[LogLine]) -> String {
-    let arr: Vec<serde_json::Value> = lines
-        .iter()
-        .map(|l| match l {
-            LogLine::Json(v) => v.clone(),
-            LogLine::Raw(s) => serde_json::Value::String(s.clone()),
-        })
-        .collect();
-    serde_json::to_string(&serde_json::Value::Array(arr)).unwrap_or_else(|_| "[]".to_string())
-}
-
-pub(crate) fn log_detail_view_from_item(item: &StatusItem) -> Option<LogDetailView> {
-    match item {
-        StatusItem::Gcp(g) => Some(LogDetailView::Gcp {
-            project: g.project.clone(),
-            env: g.env.clone(),
-            title: g.title.clone(),
-            message: g.message.expose().to_string(),
-            lines: vec![LogLine::parse(g.line.expose())],
-        }),
-        StatusItem::Loki(l) => Some(LogDetailView::Loki {
-            project: l.project.clone(),
-            env: l.env.clone(),
-            title: l.title.clone(),
-            message: l.message.expose().to_string(),
-            lines: vec![LogLine::parse(l.line.expose())],
-        }),
-        _ => None,
-    }
-}
-
-pub(crate) fn log_detail_view_from_group(items: &[StatusItem]) -> Option<LogDetailView> {
-    let first = items
-        .iter()
-        .find(|i| matches!(i, StatusItem::Gcp(_) | StatusItem::Loki(_)))?;
-    match first {
-        StatusItem::Gcp(g) => Some(LogDetailView::Gcp {
-            project: g.project.clone(),
-            env: g.env.clone(),
-            title: g.title.clone(),
-            message: g.message.expose().to_string(),
-            lines: items
-                .iter()
-                .filter_map(|i| match i {
-                    StatusItem::Gcp(entry) => Some(LogLine::parse(entry.line.expose())),
-                    _ => None,
-                })
-                .collect(),
-        }),
-        StatusItem::Loki(l) => Some(LogDetailView::Loki {
-            project: l.project.clone(),
-            env: l.env.clone(),
-            title: l.title.clone(),
-            message: l.message.expose().to_string(),
-            lines: items
-                .iter()
-                .filter_map(|i| match i {
-                    StatusItem::Loki(entry) => Some(LogLine::parse(entry.line.expose())),
-                    _ => None,
-                })
-                .collect(),
-        }),
-        _ => unreachable!(),
-    }
 }
 
 /// Each of `texts` as a row part of its own.
@@ -288,6 +218,42 @@ fn ci_line(c: &domain::CiFailure) -> LineParts {
     }
 }
 
+/// How many times a kind of error occurred, as its row says it: `6×`, or `≥494×` when hub read
+/// only the newest entries its query matched.
+pub(crate) fn occurrence_count_text(
+    count: domain::monitoring::logs::tally::OccurrenceCount,
+) -> String {
+    match count {
+        domain::monitoring::logs::tally::OccurrenceCount::Exact(n) => format!("{n}×"),
+        domain::monitoring::logs::tally::OccurrenceCount::AtLeast(n) => format!("≥{n}×"),
+    }
+}
+
+/// The service a log query ran against, as a row's category names it.
+pub(crate) const fn log_origin_label(
+    origin: &domain::monitoring::error_kind::LogOrigin,
+) -> &'static str {
+    match origin {
+        domain::monitoring::error_kind::LogOrigin::Gcp { .. } => "GCP",
+        domain::monitoring::error_kind::LogOrigin::Loki => "Loki",
+    }
+}
+
+/// A kind of error's row: what went wrong, then how often, as a group's row gives its count,
+/// with the query and environment that found it on the right.
+fn log_error_line(k: &domain::monitoring::error_kind::LogErrorKind) -> LineParts {
+    LineParts {
+        separator: RowSeparator::Bullet,
+        primary: texts(vec![k.tally.name.text().expose().to_string()]),
+        secondary: vec![format!(" · {}", occurrence_count_text(k.tally.count)).into()],
+        source: Some(format!("{} · {}:{}", k.title, k.project, k.env)),
+        search_only: vec![],
+        category: log_origin_label(&k.origin).to_string(),
+        subcategory: None,
+        age: format_age_short(k.age),
+    }
+}
+
 pub(crate) fn item_line(item: &StatusItem) -> LineParts {
     match item {
         StatusItem::Pr(pr) => pr_line(pr),
@@ -303,26 +269,7 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
             subcategory: None,
             age: format_age_short(l.age),
         },
-        StatusItem::Loki(l) => LineParts {
-            separator: RowSeparator::Bullet,
-            primary: texts(vec![l.title.clone(), l.message.expose().to_string()]),
-            secondary: vec![],
-            source: Some(format!("{}:{}", l.project, l.env)),
-            search_only: vec![],
-            category: "Loki".to_string(),
-            subcategory: None,
-            age: format_age_short(l.age),
-        },
-        StatusItem::Gcp(g) => LineParts {
-            separator: RowSeparator::Bullet,
-            primary: texts(vec![g.title.clone(), g.message.expose().to_string()]),
-            secondary: vec![],
-            source: Some(format!("{}:{}", g.project, g.env)),
-            search_only: vec![],
-            category: "GCP".to_string(),
-            subcategory: None,
-            age: format_age_short(g.age),
-        },
+        StatusItem::LogError(k) => log_error_line(k),
         StatusItem::Security(v) => super::security::security_line(v),
         StatusItem::Jira(j) => super::jira::jira_line(j),
         #[cfg(feature = "private")]
@@ -386,8 +333,7 @@ pub(crate) const fn item_urgency(item: &StatusItem) -> domain::Urgency {
         StatusItem::Ci(c) => c.urgency,
         StatusItem::Linear(l) => l.urgency,
         StatusItem::Jira(j) => j.urgency(),
-        StatusItem::Loki(l) => l.urgency,
-        StatusItem::Gcp(g) => g.urgency,
+        StatusItem::LogError(k) => k.urgency,
         StatusItem::Security(v) => v.urgency(),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => b.urgency,
@@ -513,7 +459,7 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
 
 pub(crate) const fn item_category(item: &StatusItem) -> Category {
     match item {
-        StatusItem::Ci(_) | StatusItem::Loki(_) | StatusItem::Gcp(_) => Category::Errors,
+        StatusItem::Ci(_) | StatusItem::LogError(_) => Category::Errors,
         StatusItem::Pr(_) => Category::Prs,
         StatusItem::Issue(_)
         | StatusItem::Linear(_)
@@ -528,24 +474,6 @@ pub(crate) const fn item_category(item: &StatusItem) -> Category {
 }
 
 pub(crate) fn group_key(item: &StatusItem) -> Option<GroupKey> {
-    if let StatusItem::Gcp(g) = item {
-        return Some(GroupKey::new(format!(
-            "{} · {} — {}:{}",
-            g.title,
-            g.message.expose(),
-            g.project,
-            g.env
-        )));
-    }
-    if let StatusItem::Loki(l) = item {
-        return Some(GroupKey::new(format!(
-            "{} · {} — {}:{}",
-            l.title,
-            l.message.expose(),
-            l.project,
-            l.env
-        )));
-    }
     if let StatusItem::Security(v) = item {
         return Some(GroupKey::new(format!("dependabot · {}", v.repo())));
     }

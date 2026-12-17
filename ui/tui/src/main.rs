@@ -546,45 +546,8 @@ fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key
         Launch::Review { target, review } => {
             auto_review::start_by_hand(app, keys, &target, review, key);
         }
-        Launch::Gcp {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-            gcp_project,
-        } => {
-            handle_launch_gcp(
-                app,
-                keys,
-                &project,
-                &repo,
-                &env,
-                &title,
-                &message,
-                &line,
-                &url,
-                &lookback,
-                &gcp_project,
-                key,
-            );
-        }
-        Launch::Loki {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-        } => {
-            handle_launch_loki(
-                app, keys, &project, &repo, &env, &title, &message, &line, &url, &lookback, key,
-            );
+        Launch::LogError { kind } => {
+            handle_launch_log_error(app, keys, &kind, key);
         }
         #[cfg(feature = "private")]
         Launch::MediaBlocked { title, error } => {
@@ -871,80 +834,32 @@ fn handle_show_session(app: &mut App, keys: &key_launch::Keys, target: &PrReview
     }));
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_launch_gcp(
+fn handle_launch_log_error(
     app: &mut App,
     keys: &key_launch::Keys,
-    project: &str,
-    repo: &domain::RepoSlug,
-    env: &str,
-    title: &str,
-    message: &domain::UntrustedText,
-    line: &domain::UntrustedText,
-    url: &str,
-    lookback: &str,
-    gcp_project: &str,
+    kind: &domain::monitoring::error_kind::LogErrorKind,
     key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
-    let Some(tracked) = tracked_project(app, config, repo) else {
+    let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
+    };
+    let source = match kind.origin {
+        domain::monitoring::error_kind::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
+        domain::monitoring::error_kind::LogOrigin::Loki => domain::AlertSource::Loki,
     };
     launch_in_view(
         app,
         keys,
-        investigations::gcp::config(
-            project,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-            gcp_project,
-        ),
+        investigations::log_error::config(kind),
         domain::InvestigationWindow::alert(
             &tracked.window_project(),
-            domain::AlertSource::Gcp,
-            env,
+            source,
+            &kind.env,
             // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
-        ),
-        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
-        key,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn handle_launch_loki(
-    app: &mut App,
-    keys: &key_launch::Keys,
-    project: &str,
-    repo: &domain::RepoSlug,
-    env: &str,
-    title: &str,
-    message: &domain::UntrustedText,
-    line: &domain::UntrustedText,
-    url: &str,
-    lookback: &str,
-    key: input::KeyPress,
-) {
-    let config: &config::Config = keys.config;
-    let Some(tracked) = tracked_project(app, config, repo) else {
-        return;
-    };
-    launch_in_view(
-        app,
-        keys,
-        investigations::loki::config(project, env, title, message, line, url, lookback),
-        domain::InvestigationWindow::alert(
-            &tracked.window_project(),
-            domain::AlertSource::Loki,
-            env,
-            // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
+            // prompt text. The signature names the window, so one kind keeps one window however
+            // its values change.
+            kind.tally.signature.as_untrusted().expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         key,

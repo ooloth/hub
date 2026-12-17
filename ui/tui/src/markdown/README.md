@@ -30,7 +30,7 @@ These changes in this module differ from upstream:
 5. **Unlanguaged code fences**. A fence with no language, or one syntect does not know, carries
    the stylesheet's `code()` style on its content lines, and the fences themselves stay unstyled.
 
-6. **`highlight_json`**. Added for the log detail screen (`render/log.rs`). It is not in
+6. **`highlight_json`**. Added for the log error detail pane (`render/log_kind.rs`). It is not in
    upstream, so a re-sync keeps it.
 
 7. **Superscript and subscript**. `from_str` does not turn on `ENABLE_SUPERSCRIPT` or

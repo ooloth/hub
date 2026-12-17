@@ -50,8 +50,9 @@ its own tab. A tab the launcher opened with the same label is the same tab, and 
 
 Text that comes from a signal has its line breaks and control characters removed and is cut to a
 fixed length. An alert's environment is also lowercased, with each run of other characters made
-one hyphen. An alert's excerpt is the start of its message. When a piece of a
-signal's text, such as an alert's message, a CI workflow's name or a media item's title, is not
+one hyphen. A log error's excerpt is the start of its kind's signature, its name with the values
+that change between occurrences shown as `<v>`, so one kind keeps one tab. When a piece of a
+signal's text, such as a log error's signature, a CI workflow's name or a media item's title, is not
 shown whole, it ends in `…` and a six-character hash, so two signals of one repository never share
 a label.
 

@@ -144,7 +144,7 @@ The design principle: **workflows classify, hub aggregates.** Each
 workflow emits items with an urgency tier it defines — a production error
 is always higher urgency than a PR waiting for review, and that's domain
 knowledge the workflow holds, not something a central system can infer.
-Hub sorts by `(urgency, age)` and renders.
+Hub sorts by urgency, then by age within each urgency, and renders.
 
 Urgency tiers: `Critical → High → Medium → Low`. Rules come first;
 AI-assisted scoring is a natural later layer when rules feel limiting.

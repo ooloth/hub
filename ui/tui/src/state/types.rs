@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
-use domain::{PrKind, PullRequest, UntrustedText};
+use domain::{PrKind, PullRequest};
 use workflows::status::{Refresh, StatusItem};
 
 use crate::display::{
@@ -434,26 +434,9 @@ pub(crate) enum Launch {
         number: u64,
         author: String,
     },
-    Gcp {
-        project: String,
-        repo: domain::RepoSlug,
-        env: String,
-        title: String,
-        message: UntrustedText,
-        line: UntrustedText,
-        url: String,
-        lookback: String,
-        gcp_project: String,
-    },
-    Loki {
-        project: String,
-        repo: domain::RepoSlug,
-        env: String,
-        title: String,
-        message: UntrustedText,
-        line: UntrustedText,
-        url: String,
-        lookback: String,
+    /// An investigation of one kind of error a log query found.
+    LogError {
+        kind: domain::monitoring::error_kind::LogErrorKind,
     },
     Pr {
         repo: String,
@@ -471,8 +454,8 @@ pub(crate) enum Launch {
     },
     #[cfg(feature = "private")]
     MediaBlocked {
-        title: UntrustedText,
-        error: UntrustedText,
+        title: domain::UntrustedText,
+        error: domain::UntrustedText,
     },
 }
 

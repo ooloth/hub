@@ -10,7 +10,8 @@ Other tools already surface individual signals — Sentry monitors production er
 shows PRs, Loki aggregates logs. Hub's value is in how it combines those insights in one
 prioritized view with agentic capabilities built in:
 
-- **Urgency-ranked** — items sorted by `(urgency, age)`; the top item is always the most pressing
+- **Urgency-ranked** — items sorted by urgency, then by age, with production errors seen most
+  recently first; the top item is always the most pressing
 - **Cross-domain triage** — signals from GitHub, Jira, Linear, Loki, home servers, and any other
   source appear in one ranked list; hub is the only place their urgency is compared
 - **Pre-loaded investigation** — `i` on most kinds of signal opens a Claude Code session in its own

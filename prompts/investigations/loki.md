@@ -11,10 +11,11 @@ Diagnoses a Loki application error by finding where it originates in the codebas
 Launched from the hub TUI with:
 - `project` — project name (e.g. "web-app")
 - `env` — environment (e.g. "prod", "internal")
-- `title` — error category (e.g. "MemoryError")
-- `message` — stable error label (e.g. "OOM killed")
-- `lines` — compact JSON array of raw log entries from this alert window; one element for a single occurrence, multiple for a grouped alert
-- `lookback` — the time window these entries were fetched from (e.g. "15m")
+- `title` — the name of the query that found the error (e.g. "backend errors")
+- `message` — the name of this kind of error: the message logged with it, the exception a traceback ends in, or a warning's category and text
+- how often it occurred in the lookback and when it last did; a count hub could not read in full is a lower bound
+- the supporting-data file — JSON with `occurrences`, `count_is_a_lower_bound`, `recent` (the newest occurrence times, ISO 8601) and `examples`, the newest occurrences, each with its time (`at`), its `stream` (the labels of the Loki stream it was written to), how many log lines it was written as, and its `lines`. A traceback written one line per entry has already been joined back together, so an example reads as the program wrote it.
+- `lookback` — the time window the query read (e.g. "7d")
 - `url` — Grafana Loki explore URL with the query and time range pre-configured; open it to browse additional entries interactively
 
 ## Investigation pattern
@@ -33,9 +34,9 @@ logcli query '{project="<project>",env="<env>"} |= "<message>"' \
 
 If the project uses a different Loki setup, check `docker-compose.yml` or deployment manifests for the Loki endpoint and auth approach.
 
-### 2. Parse the log lines
+### 2. Read the examples
 
-Read the `lines` array for the full log context of each occurrence: stack trace, request details, or custom fields. Extract the most specific signal — an exception type, a function name, a message prefix.
+Read each example's `lines` for the full context of the occurrence: stack trace, request details, or custom fields. Extract the most specific signal — an exception type, a function name, a message prefix.
 
 ### 3. Trace to source
 

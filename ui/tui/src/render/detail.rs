@@ -10,12 +10,11 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 
-use crate::display::{log_detail_view_from_group, log_detail_view_from_item, DisplayItem, FlatRow};
+use crate::display::FlatRow;
 
 pub(crate) fn render_split_detail_pane(
     frame: &mut ratatui::Frame,
     area: Rect,
-    items: &[DisplayItem],
     selected_row: Option<&FlatRow>,
     detail_scroll: &mut u16,
     border_style: Style,
@@ -36,27 +35,12 @@ pub(crate) fn render_split_detail_pane(
             workflows::status::StatusItem::Issue(issue) => {
                 super::issue::render_issue_detail(frame, issue, detail_scroll, area);
             }
-            workflows::status::StatusItem::Gcp(_) | workflows::status::StatusItem::Loki(_) => {
-                if let Some(view) = log_detail_view_from_item(item) {
-                    super::log::render_log_detail(frame, &view, detail_scroll, area);
-                } else {
-                    render_detail_placeholder(frame, area);
-                }
+            workflows::status::StatusItem::LogError(kind) => {
+                super::log_kind::render_log_kind_detail(frame, kind, detail_scroll, area);
             }
             _ => render_detail_placeholder(frame, area),
         },
-        Some(FlatRow::GroupHeader { key, .. }) => {
-            let group_items = items.iter().find_map(|di| match di {
-                DisplayItem::Group { label, items: gi } if label == key => Some(gi.as_slice()),
-                _ => None,
-            });
-            if let Some(view) = group_items.and_then(log_detail_view_from_group) {
-                super::log::render_log_detail(frame, &view, detail_scroll, area);
-            } else {
-                render_detail_placeholder(frame, area);
-            }
-        }
-        None => render_detail_placeholder(frame, area),
+        Some(FlatRow::GroupHeader { .. }) | None => render_detail_placeholder(frame, area),
     }
 }
 

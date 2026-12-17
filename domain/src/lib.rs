@@ -30,8 +30,6 @@ pub mod daemon_pass;
 pub mod dependabot_alert;
 /// How much of one changed file's diff hub could read.
 pub mod file_patch;
-/// GCP Cloud Logging query configuration and log entry types.
-pub mod gcp;
 /// A GitHub login: the shape of the name GitHub gives an account.
 pub mod github_login;
 /// The program every investigation starts in place of `claude`, chosen per device.
@@ -50,8 +48,8 @@ pub mod jira;
 pub mod keep_or_remove;
 /// The credential values a failure reason must never contain.
 pub mod known_secrets;
-/// Loki query configuration and log entry types.
-pub mod loki;
+/// What hub watches in production: log queries, the errors they find, and the rows those become.
+pub mod monitoring;
 /// How hub started an `op` process.
 pub mod op_spawn;
 /// Commands and MCP tools that send something to another system.
@@ -145,7 +143,6 @@ pub use auto_review_mode::*;
 pub use ci::*;
 pub use dependabot_alert::*;
 pub use file_patch::*;
-pub use gcp::*;
 pub use github_login::*;
 pub use investigation_launcher::*;
 pub use investigation_mcp_servers::*;
@@ -154,7 +151,6 @@ pub use investigation_window::*;
 pub use issue::*;
 pub use jira::*;
 pub use keep_or_remove::*;
-pub use loki::*;
 pub use pr::*;
 pub use pr_authors::*;
 pub use pr_window_activity::*;

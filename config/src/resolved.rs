@@ -144,14 +144,14 @@ impl Config {
 
     /// Returns all Loki environments derived from project environment configurations.
     #[must_use]
-    pub fn loki_envs(&self) -> Vec<domain::LokiEnv> {
+    pub fn loki_envs(&self) -> Vec<domain::monitoring::queries::loki::LokiEnv> {
         self.projects
             .as_slice()
             .iter()
             .flat_map(|p| {
                 p.environment.iter().filter_map(|env| {
                     let endpoint = env.loki_endpoint.clone()?;
-                    let queries: Vec<domain::LokiQuery> = env
+                    let queries: Vec<domain::monitoring::queries::loki::LokiQuery> = env
                         .workflow
                         .iter()
                         .filter_map(|w| {
@@ -162,7 +162,7 @@ impl Config {
                                 message_field,
                             } = w
                             {
-                                Some(domain::LokiQuery {
+                                Some(domain::monitoring::queries::loki::LokiQuery {
                                     title: title.clone(),
                                     query: query.clone(),
                                     lookback: lookback.clone().unwrap_or_else(|| "1h".into()),
@@ -178,7 +178,7 @@ impl Config {
                     if queries.is_empty() {
                         return None;
                     }
-                    Some(domain::LokiEnv {
+                    Some(domain::monitoring::queries::loki::LokiEnv {
                         project: p.name.clone(),
                         repo: p.repo.clone(),
                         env: env.env.clone(),
@@ -194,14 +194,14 @@ impl Config {
 
     /// Returns all GCP environments derived from project environment configurations.
     #[must_use]
-    pub fn gcp_envs(&self) -> Vec<domain::GcpEnv> {
+    pub fn gcp_envs(&self) -> Vec<domain::monitoring::queries::gcp::GcpEnv> {
         self.projects
             .as_slice()
             .iter()
             .flat_map(|p| {
                 p.environment.iter().filter_map(|env| {
                     let gcp_project = env.gcp_project.clone()?;
-                    let queries: Vec<domain::GcpQuery> = env
+                    let queries: Vec<domain::monitoring::queries::gcp::GcpQuery> = env
                         .workflow
                         .iter()
                         .filter_map(|w| {
@@ -212,7 +212,7 @@ impl Config {
                                 message_field,
                             } = w
                             {
-                                Some(domain::GcpQuery {
+                                Some(domain::monitoring::queries::gcp::GcpQuery {
                                     title: title.clone(),
                                     query: query.clone(),
                                     lookback: lookback.clone().unwrap_or_else(|| "1h".into()),
@@ -228,7 +228,7 @@ impl Config {
                     if queries.is_empty() {
                         return None;
                     }
-                    Some(domain::GcpEnv {
+                    Some(domain::monitoring::queries::gcp::GcpEnv {
                         project: p.name.clone(),
                         repo: p.repo.clone(),
                         env: env.env.clone(),

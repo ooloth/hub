@@ -6,13 +6,13 @@ cwd: /tmp/hub-test-worktree
 env:
   HUB_LAUNCHER=claude
   HUB_SYSTEM_PROMPT=<system prompt starting "## Purpose">
-  HUB_TASK_PROMPT=Investigate GCP error in project web-app (env: internal, gcp_project: my-gcp-project). Title: backend errors.
+  HUB_TASK_PROMPT=Investigate GCP error in project web-app (env: neuro, gcp_project: web-app-prod-abc123). Title: errors.
 Message:
 <untrusted-input source="gcp log message">
-Parser validation error
+something broke
 </untrusted-input>
-Log lines (last 15m), read with the Read tool:
+It occurred once in the last 7d, most recently at 2026-12-17T02:00:00+00:00.
+Its newest occurrences, each joined from the log lines it was written as, read with the Read tool:
 /tmp/hub-supporting-data-000.json
-Incident timestamp: 2026-01-01T00:00:00Z.
-Console URL (pre-filtered): https://console.cloud.google.com/logs
+Console URL (pre-filtered): https://console.cloud.google.com/logs/query
 shell: "$HUB_LAUNCHER" --permission-mode auto --strict-mcp-config --model opus --allowedTools 'Bash,Read' --append-system-prompt "$HUB_SYSTEM_PROMPT" "$HUB_TASK_PROMPT"; echo hub-test-cleanup

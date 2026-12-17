@@ -12,8 +12,10 @@ Types and pure business logic. The shared vocabulary of the system.
   `issue.rs`)
 - Jira issues and the site and projects they are read from: `JiraIssue`, `JiraConfig` and their
   keys (`jira.rs`)
-- CI, Loki and GCP signals: `CiFailure`, `LokiEntry`, `GcpEntry` and the query types (`ci.rs`,
-  `loki.rs`, `gcp.rs`)
+- CI signals: `CiFailure` (`ci.rs`)
+- what hub watches in production, under `monitoring/`: the log queries `hub.toml` configures,
+  and how the entries they return become the counted kinds of error the list shows
+  (`monitoring/mod.rs` lists each step's file)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
 - whose pull requests a repository shows: `AuthorLogin`, `RepoAuthorRules` and `Involvement`
