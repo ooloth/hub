@@ -191,29 +191,47 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
         }
       },
       {
-        "Loki": {
-          "age": 120,
-          "env": "prod",
-          "line": "{\"message\":\"a loki message\"}",
-          "lookback": "15m",
-          "message": "a loki message",
-          "project": "myapp",
-          "repo": "owner/repo",
-          "title": "app errors",
-          "urgency": "High",
-          "url": "https://grafana.example.com/explore"
-        }
-      },
-      {
-        "Gcp": {
+        "LogError": {
           "age": 540,
+          "coverage": {
+            "Capped": {
+              "oldest_read": "2026-12-17T00:00:02Z"
+            }
+          },
           "env": "staging",
-          "gcp_project": "myapp-staging",
-          "line": "{\"message\":\"a gcp message\"}",
-          "lookback": "1h",
-          "message": "a gcp message",
+          "lookback": "7d",
+          "origin": {
+            "Gcp": {
+              "gcp_project": "myapp-staging"
+            }
+          },
           "project": "myapp",
           "repo": "owner/repo",
+          "tally": {
+            "count": {
+              "AtLeast": 1
+            },
+            "examples": [
+              {
+                "exception_lines": "InRead",
+                "first_at": "2026-12-17T02:00:02Z",
+                "last_at": "2026-12-17T02:00:02Z",
+                "line_count": 2,
+                "lines": [
+                  "Exception while exporting Span.",
+                  "Traceback (most recent call last):"
+                ],
+                "record_message": null,
+                "stream": "k8s_container{pod_name=web-1}stderr"
+              }
+            ],
+            "last_occurred_at": "2026-12-17T02:00:02Z",
+            "name": "Exception while exporting Span.",
+            "recent": [
+              "2026-12-17T02:00:02Z"
+            ],
+            "signature": "Exception while exporting Span."
+          },
           "title": "worker errors",
           "urgency": "Medium",
           "url": "https://console.cloud.google.com/logs"
@@ -265,5 +283,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 29
+  "schema_version": 33
 }

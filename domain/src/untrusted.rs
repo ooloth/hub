@@ -48,7 +48,7 @@ mod tests {
         assert_eq!(UntrustedText::new("OOM killed").expose(), "OOM killed");
     }
 
-    /// The cache holds these inside `LokiEntry` and `GcpEntry`, which were
+    /// The cache holds these inside signals such as `LogErrorKind`, which were
     /// serialised with plain `String` fields before this type existed. A
     /// wrapper object here would strand every cached row.
     #[test]

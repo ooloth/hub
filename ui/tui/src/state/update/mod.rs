@@ -434,34 +434,13 @@ mod tests {
     }
 
     fn gcp_item() -> StatusItem {
-        StatusItem::Gcp(domain::GcpEntry {
-            title: "errors".to_string(),
-            project: "web-app".to_string(),
-            repo: domain::RepoSlug::new("owner", "web-app"),
-            env: "neuro".to_string(),
-            message: domain::UntrustedText::new("something broke"),
-            line: domain::UntrustedText::new(r#"{"message":"something broke"}"#),
-            lookback: "7d".to_string(),
-            age: chrono::Duration::zero(),
-            urgency: domain::Urgency::High,
-            url: "https://console.cloud.google.com/logs/query".to_string(),
-            gcp_project: "web-app-prod-abc123".to_string(),
-        })
+        StatusItem::LogError(crate::test_support::gcp_error_kind())
     }
 
-    fn loki_item() -> StatusItem {
-        StatusItem::Loki(domain::LokiEntry {
-            title: "MemoryError".to_string(),
-            project: "project-x".to_string(),
-            repo: domain::RepoSlug::new("owner", "project-x"),
-            env: "prod".to_string(),
-            message: domain::UntrustedText::new("OOM killed"),
-            line: domain::UntrustedText::new(r#"{"message":"OOM killed"}"#),
-            lookback: "15m".to_string(),
-            age: chrono::Duration::zero(),
-            urgency: domain::Urgency::High,
-            url: "https://grafana.example.com/explore".to_string(),
-        })
+    /// A signal that groups with others like it: a package in `owner/repo` with Dependabot
+    /// alerts, which the list groups by repository.
+    fn grouped_item() -> StatusItem {
+        crate::test_support::cross_spawn_security()
     }
 
     fn stub_issue() -> StatusItem {
@@ -716,36 +695,19 @@ mod tests {
         let app = app_with_items(vec![DisplayItem::Single(gcp_item())]);
         assert_eq!(
             selected_launch(&app),
-            Some(Launch::Gcp {
-                project: "web-app".to_string(),
-                repo: domain::RepoSlug::new("owner", "web-app"),
-                env: "neuro".to_string(),
-                title: "errors".to_string(),
-                message: domain::UntrustedText::new("something broke"),
-                line: domain::UntrustedText::new(r#"[{"message":"something broke"}]"#),
-                url: "https://console.cloud.google.com/logs/query".to_string(),
-                lookback: "7d".to_string(),
-                gcp_project: "web-app-prod-abc123".to_string(),
+            Some(Launch::LogError {
+                kind: crate::test_support::gcp_error_kind()
             })
         );
     }
 
     #[test]
-    fn investigating_a_loki_alert_launches_a_loki_session() {
-        let app = app_with_items(vec![DisplayItem::Single(loki_item())]);
-        assert_eq!(
-            selected_launch(&app),
-            Some(Launch::Loki {
-                project: "project-x".to_string(),
-                repo: domain::RepoSlug::new("owner", "project-x"),
-                env: "prod".to_string(),
-                title: "MemoryError".to_string(),
-                message: domain::UntrustedText::new("OOM killed"),
-                line: domain::UntrustedText::new(r#"[{"message":"OOM killed"}]"#),
-                url: "https://grafana.example.com/explore".to_string(),
-                lookback: "15m".to_string(),
-            })
-        );
+    fn investigating_a_loki_error_launches_a_session_on_its_kind() {
+        let kind = crate::test_support::loki_error_kind();
+        let app = app_with_items(vec![DisplayItem::Single(StatusItem::LogError(
+            kind.clone(),
+        ))]);
+        assert_eq!(selected_launch(&app), Some(Launch::LogError { kind }));
     }
 
     /// `i` on a signal no investigation covers launches nothing and says so.
@@ -1089,29 +1051,29 @@ mod tests {
 
     #[test]
     fn a_refresh_keeps_an_expanded_groups_last_child_selected() {
-        // Two matching Loki signals group, so the list is one item but three rows.
+        // Two security rows in one repository group, so the list is one item but three rows.
         let mut app = App::default();
-        let _ = handle_msg(&mut app, refresh_of(vec![loki_item(), loki_item()])).unwrap();
+        let _ = handle_msg(&mut app, refresh_of(vec![grouped_item(), grouped_item()])).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
         assert_eq!(selected(&app), 2);
-        let _ = handle_msg(&mut app, refresh_of(vec![loki_item(), loki_item()])).unwrap();
+        let _ = handle_msg(&mut app, refresh_of(vec![grouped_item(), grouped_item()])).unwrap();
         assert_eq!(selected(&app), 2);
     }
 
     #[test]
     fn a_refresh_that_shrinks_an_expanded_group_selects_the_last_row() {
         let mut app = App::default();
-        let _ = handle_msg(&mut app, refresh_of(vec![loki_item(); 4])).unwrap();
+        let _ = handle_msg(&mut app, refresh_of(vec![grouped_item(); 4])).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
         assert_eq!(selected(&app), 4);
-        let _ = handle_msg(&mut app, refresh_of(vec![loki_item(), loki_item()])).unwrap();
+        let _ = handle_msg(&mut app, refresh_of(vec![grouped_item(), grouped_item()])).unwrap();
         assert_eq!(selected(&app), 2);
     }
 
     #[test]
     fn a_refresh_during_the_merge_prompt_keeps_the_pr_row_below_an_expanded_group() {
         // The PR sits below a group of three, so it is row 4 of 4 but item 2 of 2.
-        let signals = || vec![loki_item(), loki_item(), loki_item(), stub_pr()];
+        let signals = || vec![grouped_item(), grouped_item(), grouped_item(), stub_pr()];
         let mut app = App::default();
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
@@ -1648,7 +1610,7 @@ mod tests {
 
     #[test]
     fn cancelling_the_merge_prompt_below_an_expanded_group_restores_the_groups_rows() {
-        let signals = || vec![loki_item(), loki_item(), loki_item(), stub_pr()];
+        let signals = || vec![grouped_item(), grouped_item(), grouped_item(), stub_pr()];
         let mut app = App::default();
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);

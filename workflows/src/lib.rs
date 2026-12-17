@@ -5,11 +5,9 @@ pub(crate) mod clone_lock;
 pub mod fetch;
 /// Whether a refresh came back with anything worth caching, for every cache writer.
 pub mod freshness;
-/// GCP Logging query and entry parsing.
-pub mod gcp;
 pub(crate) mod git;
-/// Loki log query and entry parsing.
-pub mod loki;
+/// Runs the log queries `hub.toml` configures and turns what they find into signals.
+pub mod monitoring;
 /// Which pull requests a refresh found waiting on me.
 pub mod pr_turns;
 /// Asking every source at once, each within a time limit.

@@ -509,46 +509,8 @@ async fn handle_launch(
         Launch::Review { target, review } => {
             auto_review::start_by_hand(app, conn, config, &target, review).await;
         }
-        Launch::Gcp {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-            gcp_project,
-        } => {
-            handle_launch_gcp(
-                app,
-                config,
-                project,
-                repo,
-                env,
-                title,
-                message,
-                line,
-                url,
-                lookback,
-                gcp_project,
-            )
-            .await;
-        }
-        Launch::Loki {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-        } => {
-            handle_launch_loki(
-                app, config, project, repo, env, title, message, line, url, lookback,
-            )
-            .await;
+        Launch::LogError { kind } => {
+            handle_launch_log_error(app, config, kind).await;
         }
         #[cfg(feature = "private")]
         Launch::MediaBlocked { title, error } => {
@@ -798,74 +760,28 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn handle_launch_gcp(
+async fn handle_launch_log_error(
     app: &mut App,
     config: &config::Config,
-    project: String,
-    repo: domain::RepoSlug,
-    env: String,
-    title: String,
-    message: domain::UntrustedText,
-    line: domain::UntrustedText,
-    url: String,
-    lookback: String,
-    gcp_project: String,
+    kind: domain::monitoring::error_kind::LogErrorKind,
 ) {
-    let Some(tracked) = tracked_project(app, config, &repo) else {
+    let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
     };
-    let result = launch_in_view(
-        investigations::gcp::config(
-            &project,
-            &env,
-            &title,
-            &message,
-            &line,
-            &url,
-            &lookback,
-            &gcp_project,
-        ),
-        &domain::InvestigationWindow::alert(
-            &tracked.window_project(),
-            domain::AlertSource::Gcp,
-            &env,
-            // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
-        ),
-        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
-        config,
-    )
-    .await;
-    report_launch(app, result);
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn handle_launch_loki(
-    app: &mut App,
-    config: &config::Config,
-    project: String,
-    repo: domain::RepoSlug,
-    env: String,
-    title: String,
-    message: domain::UntrustedText,
-    line: domain::UntrustedText,
-    url: String,
-    lookback: String,
-) {
-    let Some(tracked) = tracked_project(app, config, &repo) else {
-        return;
+    let source = match kind.origin {
+        domain::monitoring::error_kind::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
+        domain::monitoring::error_kind::LogOrigin::Loki => domain::AlertSource::Loki,
     };
     let result = launch_in_view(
-        investigations::loki::config(&project, &env, &title, &message, &line, &url, &lookback),
+        investigations::log_error::config(&kind),
         &domain::InvestigationWindow::alert(
             &tracked.window_project(),
-            domain::AlertSource::Loki,
-            &env,
+            source,
+            &kind.env,
             // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
+            // prompt text. The signature names the window, so one kind keeps one window however
+            // its values change.
+            kind.tally.signature.as_untrusted().expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,

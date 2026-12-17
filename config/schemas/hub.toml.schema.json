@@ -232,7 +232,7 @@
     },
     "workflow_gcp_logs": {
       "type": "object",
-      "description": "Surfaces log entries from GCP Cloud Logging via gcloud CLI. Reads gcp_project (and optionally gcp_region) from the parent environment.",
+      "description": "Shows each kind of error a GCP Cloud Logging filter matches, with its count, via gcloud CLI. Reads gcp_project (and optionally gcp_region) from the parent environment.",
       "required": ["name", "title", "query"],
       "additionalProperties": false,
       "properties": {
@@ -243,7 +243,7 @@
         },
         "query": {
           "type": "string",
-          "description": "Complete GCP Logging filter string. All returned entries are surfaced. Example: 'resource.type=\"cloud_run_revision\" AND severity>=ERROR'."
+          "description": "Complete GCP Logging filter string. Up to the newest 10,000 matching entries are read each pass. Example: 'resource.type=\"cloud_run_revision\" AND severity>=ERROR'."
         },
         "lookback": {
           "type": "string",
@@ -318,7 +318,7 @@
     },
     "workflow_loki_logs": {
       "type": "object",
-      "description": "Surfaces log entries matching a LogQL query. Reads loki_endpoint from parent environment. Credentials via [credentials] loki_token (optional for VPN-only endpoints).",
+      "description": "Shows each kind of error a LogQL query matches, with its count. Reads loki_endpoint from parent environment. Credentials via [credentials] loki_token (optional for VPN-only endpoints).",
       "required": ["name", "title", "query"],
       "additionalProperties": false,
       "properties": {
@@ -329,7 +329,7 @@
         },
         "query": {
           "type": "string",
-          "description": "Complete LogQL expression. All returned entries are surfaced."
+          "description": "Complete LogQL expression. Up to the newest 10,000 matching lines are read each pass."
         },
         "lookback": {
           "type": "string",

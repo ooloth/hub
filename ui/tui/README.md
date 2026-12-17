@@ -186,6 +186,8 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
 | `split_view_pr_selected` | detail pane open on a PR |
 | `split_view_issue_selected` | detail pane open on an issue |
+| `split_view_log_error_kind_selected` | detail pane open on a kind of log error from a capped read, with its newest occurrence whole |
+| `split_view_log_error_kind_missing_its_exception_lines` | the same pane when hub could not fetch the lines naming its exception |
 | `split_view_placeholder_for_ci_item` | placeholder in the detail pane for an item with no detail view |
 | `split_view_empty_filter_result` | a filter that matches nothing keeps one list row for "Nothing matches." above the detail pane |
 | `split_view_pr_scrolled` | detail pane scrolled down |
@@ -213,7 +215,8 @@ just test-update
 
 ## Investigations
 
-Investigation types live in `investigations/`, one file per type. Each exposes
+Investigation types live in `investigations/`, one file per kind of signal; `log_error.rs`
+serves both GCP and Loki. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via

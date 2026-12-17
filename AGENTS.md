@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
@@ -245,20 +245,21 @@ takes an exact size.
 **The loop.**
 
 ```bash
+QA="qa-$(basename "$PWD")"                       # a server of this checkout's own
 just build                                        # send-keys races a cargo build
-tmux -L qa new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
-tmux -L qa send-keys -t qa:tui "just tui" Enter
+tmux -L "$QA" new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
+tmux -L "$QA" send-keys -t qa:tui "just tui" Enter
 sleep 12                                          # wait for the first render
-tmux -L qa capture-pane -t qa:tui -p
+tmux -L "$QA" capture-pane -t qa:tui -p
 find ~/.hub/repos -mindepth 2 -maxdepth 2 -name 'investigation-*'   # before i, to tell the run's worktree apart
 find /tmp/ -maxdepth 1 -name 'hub-supporting-data-*.json'           # before i, to tell the run's data file apart (/tmp/ keeps its slash: on macOS /tmp is a symlink)
-tmux -L qa send-keys -t qa:tui "i"
+tmux -L "$QA" send-keys -t qa:tui "i"
 sleep 12
-tmux -L qa list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
-tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
+tmux -L "$QA" list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
+tmux -L "$QA" capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
 ```
 
-Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
+Then clean up every time: `tmux -L "$QA" kill-server`, then run the two `find` commands again. Killing
 `qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
 security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
@@ -314,7 +315,7 @@ Clean up in this order, every time:
   `base-index`, 1 on this Mac and 0 in a fresh orb, so the loop names the window instead.
 - **`capture-pane` shows the shell until the TUI enters the alternate screen.**
   An empty-looking capture usually means it has not rendered yet, not that it
-  crashed. Poll `tmux -L qa display-message -p -t qa:tui '#{alternate_on}'` for `1`.
+  crashed. Poll `tmux -L "$QA" display-message -p -t qa:tui '#{alternate_on}'` for `1`.
 - **`op whoami` is not the credentials check.** It reports the CLI session,
   which says `account is not signed in` on a working machine, because the
   1Password desktop app's CLI integration authorises each `op read` on its own
@@ -337,8 +338,8 @@ Clean up in this order, every time:
   Diagnose on this symptom, not on anything `op whoami` says.
 - **You cannot `echo` inside a launched investigation window** — it is running
   Claude Code. Read the prompts off the process instead:
-  `ps -p $(tmux -L qa display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
-  investigation's `@` id from `tmux -L qa list-windows -t qa -F '#{window_id} #{window_name}'`.
+  `ps -p $(tmux -L "$QA" display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
+  investigation's `@` id from `tmux -L "$QA" list-windows -t qa -F '#{window_id} #{window_name}'`.
 - **`#{pane_start_command}` is the exact command tmux was handed**, which is what
   to assert against when the change affects how an investigation is launched. tmux prints it
   quoted and escaped, starting `"\"\$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config`.
@@ -360,7 +361,7 @@ Clean up in this order, every time:
   failure of the change. Trusting a repo also loads its `.claude/settings.json`
   hooks in its investigations, so it is the user's call: leave the prompt
   unanswered and report it rather than answering it yourself.
-- **The loop runs its own tmux server (`-L qa`), because the shared one can be broken.** A tmux
+- **The loop runs its own tmux server, named after the checkout (`-L "$QA"`), because the shared one can be broken and other sessions run the loop too.** A server with a fixed name is one any session's `kill-server` ends, along with every window another session opened on it. A tmux
   server keeps the directory it started in. Once that directory is deleted, such as a removed
   worktree, every new window on that server starts in an unreadable directory even with `-c`, and a
   launched window exits at once with `getcwd: cannot access parent directories` (tmux 3.8, observed
@@ -468,7 +469,7 @@ builds it.
 
 ## File and module boundaries
 
-Every `lib.rs` and `mod.rs` is navigation only — module declarations and re-exports, nothing else. Every concept lives in a file named after it; `ls src/` should read as a glossary. Files over ~400 lines are a signal that a boundary exists and wants a name.
+Every `lib.rs` and `mod.rs` is navigation only — module declarations and re-exports, nothing else. The tree reads like a CLI's help: each folder names a part of hub and each file names one concept or step within it, so `ls` at any level tells a reader where to go next, the way `domain/src/pull_requests/reviewers.rs` would where `domain/src/pr_reviewer.rs` does not. A new concept goes in the folder of the part it belongs to, never at the top of a crate's `src/`. Files over ~400 lines are a signal that a boundary exists and wants a name.
 
 ## Directory notes
 

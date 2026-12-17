@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use std::collections::HashMap;
+use domain::monitoring::logs::entries::Coverage;
+use std::collections::{BTreeMap, HashMap};
 
 /// A single structured log entry returned by `gcloud logging read`.
 #[derive(Debug)]
@@ -17,15 +18,33 @@ pub struct LogEntry {
     pub http_request: Option<serde_json::Value>,
     /// Key-value labels from the log entry's `resource.labels` field.
     pub resource_labels: HashMap<String, String>,
+    /// The stream the entry was written to: its resource's type and labels, and its log's name,
+    /// such as one container's stderr.
+    pub stream: String,
     /// Raw JSON representation of the full log entry.
     pub raw: String,
 }
 
+/// What one `gcloud logging read` returned.
+#[derive(Debug)]
+pub struct GcpRead {
+    /// The entries read, newest first, at most the cap the read was given.
+    pub entries: Vec<LogEntry>,
+    /// Whether they are every entry the filter matched in its lookback. Entries whose time
+    /// cannot be read are left out, because they cannot be placed among the others.
+    pub coverage: Coverage,
+}
+
+/// Reads at most `cap` of the newest entries `filter` matches in `lookback`.
+///
+/// gcloud is asked for one entry more than `cap`, so a filter that matched exactly `cap` entries
+/// reads as complete and one that matched more reads as capped.
+///
 /// # Errors
 /// Returns an error if `gcloud` is not installed, exits non-zero, or its
 /// output cannot be parsed as JSON log entries.
-pub async fn entries(gcp_project: &str, filter: &str, lookback: &str) -> Result<Vec<LogEntry>> {
-    let args = gcloud_args(gcp_project, filter, lookback);
+pub async fn read(gcp_project: &str, filter: &str, lookback: &str, cap: usize) -> Result<GcpRead> {
+    let args = gcloud_args(gcp_project, filter, lookback, cap);
     let output = killed_on_drop("gcloud")
         .args(&args)
         .output()
@@ -38,7 +57,7 @@ pub async fn entries(gcp_project: &str, filter: &str, lookback: &str) -> Result<
     }
 
     let json = String::from_utf8_lossy(&output.stdout);
-    parse_entries(&json)
+    parse_output(&json, cap)
 }
 
 /// A command whose process is killed when the future running it is dropped.
@@ -51,7 +70,7 @@ fn killed_on_drop(program: &str) -> tokio::process::Command {
     command
 }
 
-fn gcloud_args(gcp_project: &str, filter: &str, lookback: &str) -> Vec<String> {
+fn gcloud_args(gcp_project: &str, filter: &str, lookback: &str, cap: usize) -> Vec<String> {
     vec![
         "logging".into(),
         "read".into(),
@@ -59,64 +78,96 @@ fn gcloud_args(gcp_project: &str, filter: &str, lookback: &str) -> Vec<String> {
         format!("--project={gcp_project}"),
         format!("--freshness={lookback}"),
         "--format=json".into(),
-        "--limit=1000".into(),
+        format!("--limit={}", cap + 1),
     ]
 }
 
-fn parse_entries(json: &str) -> Result<Vec<LogEntry>> {
+/// The newest `cap` entries in the output of `gcloud logging read --format=json`, which lists them
+/// newest first, and whether that was all of them.
+///
+/// # Errors
+/// Returns an error if the output is not a JSON list, or if the read was capped and no entry it
+/// kept has a readable time.
+pub fn parse_output(json: &str, cap: usize) -> Result<GcpRead> {
     let values: Vec<serde_json::Value> =
         serde_json::from_str(json).context("gcloud output was not valid JSON")?;
+    let matched_more = values.len() > cap;
+    let total_kept = values.len().min(cap);
+    let entries: Vec<LogEntry> = values.iter().take(cap).filter_map(parse_entry).collect();
+    let coverage = match (matched_more, entries.iter().map(|e| e.timestamp).min()) {
+        (false, _) => Coverage::Complete,
+        (true, Some(oldest_read)) => Coverage::Capped { oldest_read },
+        (true, None) => {
+            anyhow::bail!("gcloud returned {total_kept} entries and none had a readable timestamp")
+        }
+    };
+    Ok(GcpRead { entries, coverage })
+}
 
-    let entries = values
-        .into_iter()
-        .map(|v| {
-            let raw = v.to_string();
+/// One entry, or nothing when its time cannot be read: an entry without a time cannot be placed
+/// among the others, and giving it the time of the read would make an old error look new.
+fn parse_entry(v: &serde_json::Value) -> Option<LogEntry> {
+    let timestamp = v
+        .get("timestamp")
+        .and_then(|t| t.as_str())
+        .and_then(|s| s.parse::<DateTime<Utc>>().ok())?;
+    let raw = v.to_string();
 
-            let timestamp = v
-                .get("timestamp")
-                .and_then(|t| t.as_str())
-                .and_then(|s| s.parse::<DateTime<Utc>>().ok())
-                .unwrap_or_else(Utc::now);
+    let severity = v
+        .get("severity")
+        .and_then(|s| s.as_str())
+        .map(std::string::ToString::to_string);
 
-            let severity = v
-                .get("severity")
-                .and_then(|s| s.as_str())
-                .map(std::string::ToString::to_string);
+    let text_payload = v
+        .get("textPayload")
+        .and_then(|t| t.as_str())
+        .map(std::string::ToString::to_string);
 
-            let text_payload = v
-                .get("textPayload")
-                .and_then(|t| t.as_str())
-                .map(std::string::ToString::to_string);
+    let json_payload = v.get("jsonPayload").cloned();
 
-            let json_payload = v.get("jsonPayload").cloned();
+    let http_request = v.get("httpRequest").cloned();
 
-            let http_request = v.get("httpRequest").cloned();
+    let resource_labels: HashMap<String, String> = match v
+        .get("resource")
+        .and_then(|r| r.get("labels"))
+        .and_then(|l| l.as_object())
+    {
+        Some(obj) => obj
+            .iter()
+            .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+            .collect(),
+        None => HashMap::new(),
+    };
 
-            let resource_labels = match v
-                .get("resource")
-                .and_then(|r| r.get("labels"))
-                .and_then(|l| l.as_object())
-            {
-                Some(obj) => obj
-                    .iter()
-                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-                    .collect(),
-                None => HashMap::new(),
-            };
+    let resource_type = v
+        .get("resource")
+        .and_then(|r| r.get("type"))
+        .and_then(|t| t.as_str())
+        .unwrap_or("");
+    let log_name = v.get("logName").and_then(|n| n.as_str()).unwrap_or("");
+    let stream = stream_key(resource_type, &resource_labels, log_name);
 
-            LogEntry {
-                timestamp,
-                severity,
-                text_payload,
-                json_payload,
-                http_request,
-                resource_labels,
-                raw,
-            }
-        })
-        .collect();
+    Some(LogEntry {
+        timestamp,
+        severity,
+        text_payload,
+        json_payload,
+        http_request,
+        resource_labels,
+        stream,
+        raw,
+    })
+}
 
-    Ok(entries)
+/// The stream an entry was written to, the same for every entry one container writes to one log.
+fn stream_key(resource_type: &str, labels: &HashMap<String, String>, log_name: &str) -> String {
+    let sorted: BTreeMap<&String, &String> = labels.iter().collect();
+    let labels = sorted
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{resource_type}{{{labels}}}{log_name}")
 }
 
 #[cfg(test)]
@@ -170,9 +221,9 @@ mod tests {
     }
 
     #[test]
-    fn gcloud_is_asked_for_the_projects_matching_logs_as_json() {
+    fn gcloud_is_asked_for_one_entry_more_than_the_cap() {
         assert_eq!(
-            gcloud_args("my-project", "severity>=ERROR", "1h"),
+            gcloud_args("my-project", "severity>=ERROR", "1h", 10_000),
             [
                 "logging",
                 "read",
@@ -180,7 +231,7 @@ mod tests {
                 "--project=my-project",
                 "--freshness=1h",
                 "--format=json",
-                "--limit=1000",
+                "--limit=10001",
             ]
         );
     }
@@ -191,22 +242,85 @@ mod tests {
     #[case::one_day_in_hours("24h")]
     #[case::seven_days("7d")]
     fn the_lookback_is_passed_to_gcloud_unchanged(#[case] lookback: &str) {
-        let args = gcloud_args("proj", "filter", lookback);
+        let args = gcloud_args("proj", "filter", lookback, 10);
         assert!(
             args.contains(&format!("--freshness={lookback}")),
             "expected --freshness={lookback} in {args:?}"
         );
     }
 
+    fn parse(json: &str) -> Result<Vec<LogEntry>> {
+        parse_output(json, 1_000).map(|read| read.entries)
+    }
+
+    fn entry_at(second: u32) -> String {
+        format!(r#"{{"timestamp": "2024-01-15T10:30:{second:02}Z", "textPayload": "x"}}"#)
+    }
+
+    fn newest_first(seconds: &[u32]) -> String {
+        format!(
+            "[{}]",
+            seconds
+                .iter()
+                .map(|s| entry_at(*s))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    }
+
+    #[test]
+    fn a_read_that_returned_no_more_than_the_cap_is_complete() {
+        let read = parse_output(&newest_first(&[3, 2, 1]), 3).unwrap();
+        assert_eq!(read.coverage, Coverage::Complete);
+        assert_eq!(read.entries.len(), 3);
+    }
+
+    #[test]
+    fn a_read_that_returned_more_than_the_cap_is_capped_at_its_oldest_kept_entry() {
+        let read = parse_output(&newest_first(&[4, 3, 2, 1]), 3).unwrap();
+        assert_eq!(
+            read.coverage,
+            Coverage::Capped {
+                oldest_read: "2024-01-15T10:30:02Z".parse().unwrap()
+            }
+        );
+        assert_eq!(read.entries.len(), 3);
+    }
+
+    #[test]
+    fn entries_written_to_one_container_log_share_a_stream_and_others_do_not() {
+        let entry = |pod: &str, log: &str| {
+            format!(
+                r#"{{"timestamp": "2024-01-15T10:30:00Z", "logName": "projects/p/logs/{log}",
+                    "resource": {{"type": "k8s_container", "labels": {{"pod_name": "{pod}", "container_name": "web"}}}}}}"#
+            )
+        };
+        let json = format!(
+            "[{},{},{},{}]",
+            entry("pod-a", "stderr"),
+            entry("pod-a", "stderr"),
+            entry("pod-b", "stderr"),
+            entry("pod-a", "stdout")
+        );
+        let streams: Vec<String> = parse(&json)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.stream)
+            .collect();
+        assert_eq!(streams[0], streams[1]);
+        assert_ne!(streams[0], streams[2]);
+        assert_ne!(streams[0], streams[3]);
+    }
+
     #[test]
     fn no_entries_parse_as_none() {
-        let entries = parse_entries("[]").unwrap();
+        let entries = parse("[]").unwrap();
         assert!(entries.is_empty());
     }
 
     #[test]
     fn output_that_is_not_json_is_an_error() {
-        assert!(parse_entries("not json").is_err());
+        assert!(parse("not json").is_err());
     }
 
     #[test]
@@ -216,7 +330,7 @@ mod tests {
             "severity": "ERROR",
             "jsonPayload": {"message": "something broke", "code": 500}
         }]"#;
-        let entries = parse_entries(json).unwrap();
+        let entries = parse(json).unwrap();
         assert_eq!(entries.len(), 1);
         let e = &entries[0];
         assert_eq!(e.severity.as_deref(), Some("ERROR"));
@@ -238,7 +352,7 @@ mod tests {
             "severity": "WARNING",
             "textPayload": "disk usage above 90%"
         }]"#;
-        let entries = parse_entries(json).unwrap();
+        let entries = parse(json).unwrap();
         assert_eq!(entries.len(), 1);
         let e = &entries[0];
         assert_eq!(e.severity.as_deref(), Some("WARNING"));
@@ -246,21 +360,22 @@ mod tests {
         assert!(e.json_payload.is_none());
     }
 
+    /// Giving such an entry the time of the read would make an old error look new (#225).
     #[test]
-    fn an_entry_without_a_timestamp_is_dated_now() {
-        let json = r#"[{"severity": "ERROR"}]"#;
-        let before = Utc::now();
-        let entries = parse_entries(json).unwrap();
-        let after = Utc::now();
-        assert_eq!(entries.len(), 1);
-        assert!(entries[0].timestamp >= before);
-        assert!(entries[0].timestamp <= after);
+    fn an_entry_without_a_readable_timestamp_is_left_out() {
+        let json = r#"[{"severity": "ERROR"}, {"timestamp": "yesterday"}, {"timestamp": "2024-01-15T10:30:00Z"}]"#;
+        let read = parse_output(json, 10).unwrap();
+        assert_eq!(read.entries.len(), 1);
+        assert_eq!(
+            read.entries[0].timestamp,
+            "2024-01-15T10:30:00Z".parse::<DateTime<Utc>>().unwrap()
+        );
     }
 
     #[test]
     fn an_entry_keeps_its_raw_json() {
         let json = r#"[{"timestamp": "2024-01-15T10:30:00Z", "severity": "ERROR"}]"#;
-        let entries = parse_entries(json).unwrap();
+        let entries = parse(json).unwrap();
         assert_eq!(entries.len(), 1);
         let raw: serde_json::Value = serde_json::from_str(&entries[0].raw).unwrap();
         assert_eq!(raw.get("severity").and_then(|v| v.as_str()), Some("ERROR"));
@@ -273,7 +388,7 @@ mod tests {
             "severity": "ERROR",
             "httpRequest": {"status": 503, "requestUrl": "https://example.com/ingest", "latency": "54s"}
         }]"#;
-        let entries = parse_entries(json).unwrap();
+        let entries = parse(json).unwrap();
         assert_eq!(entries.len(), 1);
         let e = &entries[0];
         assert!(e.json_payload.is_none());
@@ -297,7 +412,7 @@ mod tests {
                 "labels": {"service_name": "my-service", "revision_name": "my-service-00042-abc"}
             }
         }]"#;
-        let entries = parse_entries(json).unwrap();
+        let entries = parse(json).unwrap();
         assert_eq!(
             entries[0]
                 .resource_labels

@@ -254,3 +254,69 @@ pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSe
         other => panic!("a fresh table claims a started record, not {other:?}"),
     }
 }
+
+/// A kind of error a GCP query found in `web-app`'s `neuro` environment, last seen just now:
+/// `something broke`, written once as a one-line record.
+pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
+    let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:00Z".parse().unwrap_or_default();
+    let occurrence = domain::monitoring::logs::occurrences::Occurrence {
+        stream: domain::monitoring::logs::entries::StreamKey::new(
+            "k8s_container{pod_name=web-1}stderr",
+        ),
+        first_at: at,
+        last_at: at,
+        lines: vec![domain::UntrustedText::new(
+            r#"{"message":"something broke","code":500}"#,
+        )],
+        line_count: 1,
+        record_message: Some(domain::UntrustedText::new("something broke")),
+        exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
+    };
+    let tally = domain::monitoring::logs::tally::tally(
+        vec![occurrence],
+        domain::monitoring::logs::entries::Coverage::Complete,
+    )
+    .into_iter()
+    .next()
+    .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
+    domain::monitoring::error_kind::LogErrorKind {
+        origin: domain::monitoring::error_kind::LogOrigin::Gcp {
+            gcp_project: "web-app-prod-abc123".to_string(),
+        },
+        title: "errors".to_string(),
+        project: "web-app".to_string(),
+        repo: domain::RepoSlug::new("owner", "web-app"),
+        env: "neuro".to_string(),
+        lookback: "7d".to_string(),
+        url: "https://console.cloud.google.com/logs/query".to_string(),
+        urgency: domain::Urgency::High,
+        age: chrono::Duration::zero(),
+        tally,
+        coverage: domain::monitoring::logs::entries::Coverage::Complete,
+    }
+}
+
+/// The same kind of error as [`gcp_error_kind`], found by a Loki query instead.
+pub(crate) fn loki_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
+    domain::monitoring::error_kind::LogErrorKind {
+        origin: domain::monitoring::error_kind::LogOrigin::Loki,
+        url: "https://grafana.example.com/explore".to_string(),
+        ..gcp_error_kind()
+    }
+}
+
+/// A Loki kind of error whose name and newest example are `text`, which hub did not write.
+pub(crate) fn loki_error_kind_saying(text: &str) -> domain::monitoring::error_kind::LogErrorKind {
+    let mut kind = loki_error_kind();
+    kind.tally.name = serde_json::from_value(serde_json::Value::String(text.to_string()))
+        .unwrap_or_else(|_| unreachable!("a kind's name reads from any string"));
+    kind.tally.examples =
+        kind.tally.examples.map(
+            |example| domain::monitoring::logs::occurrences::Occurrence {
+                lines: vec![domain::UntrustedText::new(text)],
+                record_message: None,
+                ..example
+            },
+        );
+    kind
+}
