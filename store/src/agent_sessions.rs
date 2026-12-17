@@ -71,7 +71,7 @@ pub enum Claim {
     AlreadyStarting,
     /// A row with the same signal, step and trigger was already there, and was kept: any row but a
     /// launch that may still be running, such as a session that opened.
-    AlreadyClaimed,
+    AlreadyRecorded,
 }
 
 /// Which existing row a claim may replace.
@@ -80,13 +80,10 @@ pub enum Replace {
     /// None: a request already recorded starts nothing. Automatic starts claim this way, so a
     /// failure is never retried in a loop.
     Nothing,
-    /// A row whose launch failed, or whose `launching` row was written before `older_than`, which
-    /// a `v` press retries. The caller passes now less `domain::LAUNCH_DEADLINE`, so a launch any
-    /// hub process may still be running keeps its row.
-    FailedOrInterrupted {
-        /// The time before which a `launching` row counts as interrupted.
-        older_than: DateTime<Utc>,
-    },
+    /// A row whose launch failed, or whose `launching` row is older than
+    /// [`domain::LAUNCH_DEADLINE`] at the claim's time, which a `v` press retries. A launch any hub
+    /// process may still be running keeps its row, by the same deadline that says it is starting.
+    FailedOrInterrupted,
 }
 
 /// What a launch's report did to the record.
@@ -140,7 +137,7 @@ pub fn claim(
     let key = &session.key;
     let (may_replace, older_than) = match replace {
         Replace::Nothing => (false, String::new()),
-        Replace::FailedOrInterrupted { older_than } => (true, stored_time(older_than)),
+        Replace::FailedOrInterrupted => (true, stored_time(started_at - domain::LAUNCH_DEADLINE)),
     };
     let transaction =
         rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
@@ -183,7 +180,7 @@ pub fn claim(
             if starting {
                 Claim::AlreadyStarting
             } else {
-                Claim::AlreadyClaimed
+                Claim::AlreadyRecorded
             }
         }
         other => unreachable!("one insert wrote {other} rows"),
@@ -398,9 +395,7 @@ mod tests {
                 &conn,
                 &new("RRE_abc", StartedBy::Manual, SECOND),
                 later,
-                Replace::FailedOrInterrupted {
-                    older_than: later - domain::LAUNCH_DEADLINE
-                }
+                Replace::FailedOrInterrupted
             )
             .unwrap(),
             Claim::AlreadyStarting
@@ -427,7 +422,7 @@ mod tests {
                 Replace::Nothing
             )
             .unwrap(),
-            Claim::AlreadyClaimed
+            Claim::AlreadyRecorded
         );
     }
 
@@ -590,17 +585,11 @@ mod tests {
                 Replace::Nothing
             )
             .unwrap(),
-            Claim::AlreadyClaimed
+            Claim::AlreadyRecorded
         );
         let retry = new("RRE_abc", StartedBy::Manual, SECOND);
         assert_eq!(
-            claim(
-                &conn,
-                &retry,
-                at(),
-                Replace::FailedOrInterrupted { older_than: at() }
-            )
-            .unwrap(),
+            claim(&conn, &retry, at(), Replace::FailedOrInterrupted).unwrap(),
             Claim::Claimed(super::ClaimedSession {
                 session: retry.session
             })
@@ -634,10 +623,10 @@ mod tests {
                 &conn,
                 &new("RRE_abc", StartedBy::Manual, SECOND),
                 at(),
-                Replace::FailedOrInterrupted { older_than: at() }
+                Replace::FailedOrInterrupted
             )
             .unwrap(),
-            Claim::AlreadyClaimed
+            Claim::AlreadyRecorded
         );
         assert_eq!(
             sessions(&conn).unwrap()[0].session,
@@ -734,7 +723,7 @@ mod liveness_tests {
         Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap()
     }
 
-    /// A `v` retry replaces only a row past the launch deadline (`older_than`), so a launch
+    /// A `v` retry replaces only a row past the launch deadline, so a launch
     /// another TUI is still running keeps its row.
     #[rstest::rstest]
     #[case::a_launching_row_five_minutes_old_is_kept(5, None, false)]
@@ -767,9 +756,7 @@ mod liveness_tests {
             &conn,
             &new(StartedBy::Manual, SECOND),
             now(),
-            Replace::FailedOrInterrupted {
-                older_than: now() - Duration::minutes(6),
-            },
+            Replace::FailedOrInterrupted,
         )
         .unwrap();
         assert_eq!(matches!(retry, Claim::Claimed(_)), replaced);
@@ -789,9 +776,7 @@ mod liveness_tests {
             &conn,
             &new(StartedBy::Manual, SECOND),
             now(),
-            Replace::FailedOrInterrupted {
-                older_than: now() - Duration::minutes(6),
-            },
+            Replace::FailedOrInterrupted,
         )
         .unwrap();
         let late = record_outcome(

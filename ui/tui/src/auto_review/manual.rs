@@ -1,6 +1,6 @@
 //! A review session started with `v`, recorded when its row can be written (decision 037).
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use domain::{Disposition, LaunchOutcome};
 
 use super::executor::{launch_within_give_up, outcome_of};
@@ -40,7 +40,6 @@ fn record_press(app: &App, conn: &rusqlite::Connection, record: &domain::NewSess
         app.data.auto_review.dispositions.get(&record.key.signal),
         app.data.launches_in_flight().contains(&record.key),
         app.data.agent_sessions_table,
-        Utc::now(),
     ) {
         HandStart::AlreadyStarting => AfterClaim::AlreadyStarting,
         HandStart::Unrecorded => AfterClaim::Open {
@@ -72,7 +71,7 @@ pub(crate) fn after_claim(claim: anyhow::Result<store::agent_sessions::Claim>) -
             unrecorded: None,
         },
         Ok(store::agent_sessions::Claim::AlreadyStarting) => AfterClaim::AlreadyStarting,
-        Ok(store::agent_sessions::Claim::AlreadyClaimed) => AfterClaim::Open {
+        Ok(store::agent_sessions::Claim::AlreadyRecorded) => AfterClaim::Open {
             claimed: None,
             unrecorded: None,
         },
@@ -84,12 +83,11 @@ pub(crate) fn after_claim(claim: anyhow::Result<store::agent_sessions::Claim>) -
 }
 
 /// How a `v` press records its session, from what automatic reviews last said about its request
-/// (`disposition`), whether this TUI is launching it, the table's shape and the time.
+/// (`disposition`), whether this TUI is launching it and the table's shape.
 pub(crate) fn hand_start(
     disposition: Option<&Disposition>,
     in_flight: bool,
     table: store::agent_sessions::TableShape,
-    now: DateTime<Utc>,
 ) -> HandStart {
     if in_flight || disposition == Some(&Disposition::Starting) {
         return HandStart::AlreadyStarting;
@@ -97,9 +95,7 @@ pub(crate) fn hand_start(
     match table {
         store::agent_sessions::TableShape::Other => HandStart::Unrecorded,
         store::agent_sessions::TableShape::Ready => {
-            HandStart::Record(store::agent_sessions::Replace::FailedOrInterrupted {
-                older_than: now - domain::LAUNCH_DEADLINE,
-            })
+            HandStart::Record(store::agent_sessions::Replace::FailedOrInterrupted)
         }
     }
 }
@@ -203,21 +199,14 @@ pub(crate) async fn start_by_hand(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
     use domain::{AgentStatus, Disposition, ManualReason, StartedBy};
     use rstest::rstest;
     use store::agent_sessions::{Replace, TableShape};
 
     use super::{after_claim, hand_start, AfterClaim, HandStart};
 
-    fn now() -> chrono::DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 12, 16, 12, 0, 0).unwrap()
-    }
-
     fn retry() -> HandStart {
-        HandStart::Record(Replace::FailedOrInterrupted {
-            older_than: Utc.with_ymd_and_hms(2026, 12, 16, 11, 54, 0).unwrap(),
-        })
+        HandStart::Record(Replace::FailedOrInterrupted)
     }
 
     #[rstest]
@@ -259,10 +248,7 @@ mod tests {
         #[case] table: TableShape,
         #[case] expected: HandStart,
     ) {
-        assert_eq!(
-            hand_start(disposition.as_ref(), in_flight, table, now()),
-            expected
-        );
+        assert_eq!(hand_start(disposition.as_ref(), in_flight, table), expected);
     }
 
     /// A press whose row another start holds opens nothing and says so; one whose row holds a
@@ -273,7 +259,7 @@ mod tests {
         AfterClaim::AlreadyStarting
     )]
     #[case::a_session_already_opened(
-        Ok(store::agent_sessions::Claim::AlreadyClaimed),
+        Ok(store::agent_sessions::Claim::AlreadyRecorded),
         AfterClaim::Open { claimed: None, unrecorded: None }
     )]
     #[case::the_claim_failed(

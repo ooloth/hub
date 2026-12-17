@@ -313,7 +313,7 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
                 }
                 crate::auto_review::StartResult::Refused(
                     crate::auto_review::StartRefused::WindowOpen
-                    | crate::auto_review::StartRefused::AlreadyClaimed,
+                    | crate::auto_review::StartRefused::RowHeld,
                 ) => Ok(vec![Effect::AutoReview]),
             }
         }

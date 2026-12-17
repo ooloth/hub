@@ -42,7 +42,7 @@ pub(crate) enum StartRefused {
     /// The window was already open, so the next listing shows it.
     WindowOpen,
     /// Another start had written the row, such as another TUI's.
-    AlreadyClaimed,
+    RowHeld,
     /// The window could not be checked or the row could not be written, with when and why, which
     /// pauses automatic reviews for a minute.
     Error(StartTrouble),
@@ -214,10 +214,10 @@ async fn start_off_loop(
     let claimed = match claimed {
         Ok(Ok(store::agent_sessions::Claim::Claimed(claimed))) => claimed,
         Ok(Ok(
-            store::agent_sessions::Claim::AlreadyClaimed
+            store::agent_sessions::Claim::AlreadyRecorded
             | store::agent_sessions::Claim::AlreadyStarting,
         )) => {
-            return StartResult::Refused(StartRefused::AlreadyClaimed);
+            return StartResult::Refused(StartRefused::RowHeld);
         }
         Ok(Err(err)) => return trouble(err),
         Err(err) => return trouble(anyhow::Error::new(err)),
