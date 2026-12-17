@@ -2,6 +2,7 @@
 number: 036
 status: accepted
 date: 2026-12-15
+amended: 2026-12-17
 ---
 
 # 036 — hub starts an agent session without a keypress in repos that opt in
@@ -37,7 +38,8 @@ limits:
 - Only a pull request opened by an owner, member or collaborator of the repository (GitHub's
   `authorAssociation`), or by Dependabot, starts one. GitHub reports Dependabot as a `CONTRIBUTOR`
   (read on hub#452, 2026-12-16), so it is recognised by its account, a `Bot` with the login
-  `dependabot`. An association hub does not know reads as untrusted.
+  `dependabot`. An association hub does not know reads as untrusted. A collaborator is trusted
+  because the repository's owner gave them access to it.
 - Each trigger starts at most one session, recorded as
   [037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) says.
   Turning this on works through the requests already waiting, oldest request first, within the
@@ -48,16 +50,18 @@ limits:
   in the queue.
 - Only the `default` profile starts sessions on its own, so a development TUI beside the installed
   one does not start a second session for the same request. `HUB_AUTO_REVIEW=1` lets a development
-  TUI start them for testing; any other value stops hub at startup.
+  TUI start them for testing, `HUB_AUTO_REVIEW=0` stops any TUI from starting them, and the status
+  bar says when they are off; any other value stops hub at startup.
 - The session opens in the background beside the TUI, a detached tmux window or a background Rex
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
   open a browser login.
-- An automatic session's posts and pushes wait for my keypress. It starts with Claude Code ask rules
-  for the `gh` commands its skill posts with, `gh api` calls that name a write method, the review
-  scripts that post and `git push`, so the commands its skill uses to post wait for me while
-  everything it reads runs without asking. A session steered by text it read could still send
-  through a command those rules do not name, such as a `gh api` call that posts by passing fields
-  without naming a method, and auto mode's classifier is the only check left there.
+- An automatic session's posts and pushes wait for my keypress. It starts with a Claude Code hook,
+  run by `hub-tui` itself, that asks before each call that sends through `gh`, `git push`, `curl`,
+  `wget`, `acli`, review-code's own posting scripts or an MCP tool whose name does not read as a
+  read, for each send it recognises, and auto mode's classifier is the check on the rest, and holds
+  the call if the hook itself fails. A program that opens its own connection cannot be told apart,
+  so auto mode's classifier is the only check on it: Claude Code's network sandbox allows by domain
+  and cannot tell a read of GitHub from a write.
 - Every request in an opted-in repository shows on its row and in the detail pane whether hub will
   start it, and if not, why (`domain::ManualReason`), such as a team request, a draft or its
   author's association. A request hub will never start says why even when a `review-code` tab is

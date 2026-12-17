@@ -509,6 +509,7 @@ dependencies = [
  "rstest",
  "secrecy",
  "serde",
+ "serde_json",
  "tokio",
  "toml",
 ]
@@ -1282,6 +1283,7 @@ dependencies = [
  "serde_json",
  "store",
  "syntect",
+ "tempfile",
  "tokio",
  "two-face",
  "uuid",

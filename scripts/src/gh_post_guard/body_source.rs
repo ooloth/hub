@@ -1,8 +1,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::publishing_call::{PublishKind, PublishingCall};
-use super::shell_words::Word;
+use domain::publishing_call::{PublishKind, PublishingCall};
+use domain::shell_words::Word;
 
 /// Where a publishing call would read text from, beyond the command line itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,8 +191,8 @@ fn expansion(word: &Word) -> Option<BodySource> {
 mod tests {
     use rstest::rstest;
 
-    use super::super::shell_words::ShellWords;
     use super::*;
+    use domain::shell_words::ShellWords;
 
     fn sources(command: &str) -> Vec<BodySource> {
         let words = ShellWords::split(command).unwrap();

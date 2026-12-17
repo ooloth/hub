@@ -85,8 +85,11 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
   `daemon_tools` (every program the daemon's crates start by name is in `DAEMON_TOOLS`),
   `daemon_health_writer` (only `store` names the daemon health table), `packed_debug_info` (the
   dev profile packs its debug information and the test profile leaves that to it),
-  `test_isolation` (`just test` and `just test-update` clear git's hook variables first) and
-  `workspace` (the member list, from `cargo metadata`).
+  `test_isolation` (`just test` and `just test-update` clear git's hook variables first),
+  `git_runner` (only `workflows/src/clone_lock/git_run.rs` starts git in code that ships),
+  `worktree_removal` (only `workflows/src/worktree_cleanup.rs` removes a worktree),
+  `hub_env_reads` (only `config` reads a `HUB_` environment variable), `shipped_code` (which files
+  those three count as code that ships) and `workspace` (the member list, from `cargo metadata`).
   Run them alone with `cargo nextest run -p scripts -E 'test(repo_state)'`
 - `src/banned_terms.rs`, `src/scanned_text.rs`: the one matching rule the guard, the pre-commit
   check and the commit-msg check share
@@ -100,5 +103,6 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
 - `src/daemon_agent/`: the launchd agent: `launch_agent` (what the plist is rendered from),
   `definition` (the plist), `plan` (what each command does, pure) and `command`, which reads
   launchd and the disk, plans and acts
-- `src/gh_post_guard/`: the guard, one concept per file: `shell_words`, `publishing_call`,
-  `body_source`, `verdict`, `hook_io`, and `respond`, which joins them
+- `src/gh_post_guard/`: the guard, one concept per file: `body_source`, `verdict`, `hook_io`, and
+  `respond`, which joins them. It splits commands and finds the `gh` calls that publish with
+  `domain::shell_words` and `domain::publishing_call`, which the TUI's automatic sessions share

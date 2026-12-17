@@ -34,9 +34,13 @@ impl SupportingData {
 /// an unrecorded automatic session is not expressible (see
 /// docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
 pub(crate) enum LaunchedBy {
-    /// A key: tmux moves to the window, and to an open one it finds. It carries the claim when
-    /// this press wrote the session's row, and opens either way.
-    Keypress(Option<store::agent_sessions::ClaimedSession>),
+    /// A key: tmux moves to the window, and to an open one it finds. Only a key can make its
+    /// [`crate::input::KeyPress`]. It carries the claim when this press wrote the session's row,
+    /// and opens either way.
+    Keypress(
+        crate::input::KeyPress,
+        Option<store::agent_sessions::ClaimedSession>,
+    ),
     /// hub, without a keypress: the window opens in the background, an open one is left as it is
     /// and reported already open, and the claim on its row is required.
     Unattended(store::agent_sessions::ClaimedSession),
@@ -78,7 +82,7 @@ pub(crate) struct LaunchConfig {
 pub(crate) enum WorktreeSpec {
     /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk, which the
     /// background refresh never touches. Removed when the session exits unless it holds
-    /// uncommitted or unpushed work. Every investigation in a repository uses it, because any of
+    /// uncommitted or unpushed work or a process is still working in it. Every investigation in a repository uses it, because any of
     /// them can end in a fix.
     EphemeralFresh { project: config::Project },
     /// Create or reuse a persistent PR worktree.
@@ -125,31 +129,61 @@ pub(crate) async fn launch(
     spec: WorktreeSpec,
     hub_config: &config::Config,
 ) -> Result<WindowPlace> {
+    let deadline = launch_deadline();
     let launcher = &hub_config.investigation_launcher;
     config::investigation::ensure_launcher_runs(launcher)?;
 
-    let vacant = match &launched_by {
-        LaunchedBy::Keypress(_) => match claim(window, "investigation")? {
-            WindowClaim::Reused(place) => return Ok(place),
-            WindowClaim::Vacant(vacant) => vacant,
-        },
-        LaunchedBy::Unattended(_) => match claim_quietly(window, "investigation")? {
-            QuietClaim::Occupied => return Ok(WindowPlace::AlreadyOpen(window.clone())),
-            QuietClaim::Vacant(vacant) => vacant,
-        },
+    // The terminal calls block, each within its own limit, so they run on a blocking thread
+    // rather than on the async worker the launch runs on.
+    let quiet = matches!(launched_by, LaunchedBy::Unattended(_));
+    let checked = window.clone();
+    let vacant = match tokio::task::spawn_blocking(move || -> Result<Claimed> {
+        if quiet {
+            Ok(match claim_quietly(&checked, "investigation")? {
+                QuietClaim::Occupied => Claimed::Open(WindowPlace::AlreadyOpen(checked.clone())),
+                QuietClaim::Vacant(vacant) => Claimed::Vacant(vacant),
+            })
+        } else {
+            Ok(match claim(&checked, "investigation")? {
+                WindowClaim::Reused(place) => Claimed::Open(place),
+                WindowClaim::Vacant(vacant) => Claimed::Vacant(vacant),
+            })
+        }
+    })
+    .await
+    .context("checking the window stopped")??
+    {
+        Claimed::Open(place) => return Ok(place),
+        Claimed::Vacant(vacant) => vacant,
     };
 
-    let (cwd, ephemeral) = resolve_worktree(spec).await?;
+    let (cwd, ephemeral) = resolve_worktree(spec, deadline).await?;
 
     let supporting_data_path = match config.supporting_data {
         Some(ref data) => match write_supporting_data(data) {
             Ok(path) => Some(path),
-            Err(err) => return Err(discard(err, ephemeral.as_ref(), None).await),
+            Err(err) => return Err(discard(err, ephemeral.as_ref(), None, deadline).await),
         },
         None => None,
     };
 
-    let cleanup = ephemeral.as_ref().map(EphemeralWorktree::removal_command);
+    let hub_tui = match std::env::current_exe()
+        .context("hub-tui could not find its own path, which the window's worktree cleanup runs")
+    {
+        Ok(path) => path,
+        Err(err) => {
+            return Err(discard(
+                err,
+                ephemeral.as_ref(),
+                supporting_data_path.as_deref(),
+                deadline,
+            )
+            .await)
+        }
+    };
+    let cleanup = ephemeral
+        .as_ref()
+        .map(|worktree| worktree.removal_command(&hub_tui));
     let command = compose(
         config,
         launched_by,
@@ -158,12 +192,67 @@ pub(crate) async fn launch(
         launcher,
         cleanup.as_deref(),
         supporting_data_path.as_deref(),
+        &hub_tui,
     );
 
-    match vacant.open(Some(&command.cwd), &command.env, &command.shell) {
+    let opened = tokio::task::spawn_blocking(move || {
+        vacant.open(Some(&command.cwd), &command.env, &command.shell)
+    })
+    .await
+    .context("opening the window stopped")
+    .and_then(|opened| opened);
+    match opened {
         Ok(place) => Ok(place),
-        Err(err) => Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await),
+        Err(err) => Err(discard(
+            err,
+            ephemeral.as_ref(),
+            supporting_data_path.as_deref(),
+            deadline,
+        )
+        .await),
     }
+}
+
+/// The argument the window's cleanup runs `hub-tui` with to remove its worktree when it is unused.
+pub(crate) const REMOVE_WORKTREE_ARG: &str = "remove-worktree-if-unused";
+
+/// Removes the worktree `path` from the clone `bare` when nothing in it would be lost and returns
+/// `true`, or prints why it was kept and returns `false`, as the window's cleanup command runs it once its agent exits.
+///
+/// # Errors
+/// Returns an error when the arguments are missing; a worktree that could not be checked or
+/// removed is kept and reported, not an error.
+#[allow(clippy::print_stdout)] // the window shows this line before it closes, and no TUI runs here
+pub(crate) async fn remove_worktree_if_unused(args: &[String]) -> Result<bool> {
+    let [bare, path] = args else {
+        anyhow::bail!("{REMOVE_WORKTREE_ARG} takes the bare clone and the worktree");
+    };
+    let why = match workflows::worktree_cleanup::remove_worktree_if_unused(
+        Path::new(bare),
+        Path::new(path),
+    )
+    .await
+    {
+        Ok(domain::KeepOrRemove::Remove) => return Ok(true),
+        Ok(domain::KeepOrRemove::Keep(why)) => why.to_string(),
+        Err(err) => format!("hub could not remove it: {err:#}"),
+    };
+    println!("hub kept {path}: {why}.");
+    Ok(false)
+}
+
+/// What checking a launch's window found: one already open, or a vacant one to open.
+enum Claimed {
+    Open(WindowPlace),
+    Vacant(crate::terminal::VacantWindow),
+}
+
+/// The deadline every wait inside a launch keeps: a little under `domain::LAUNCH_GIVE_UP`, so a
+/// wait that runs out fails with its own cause and the launch still has time to tidy up and report
+/// before the launch as a whole is given up.
+fn launch_deadline() -> workflows::deadline::Deadline {
+    const TIME_TO_REPORT: std::time::Duration = std::time::Duration::from_secs(10);
+    workflows::deadline::Deadline::after(domain::LAUNCH_GIVE_UP.saturating_sub(TIME_TO_REPORT))
 }
 
 /// Writes `data` where the investigation's agent will read it, returning the path.
@@ -187,11 +276,16 @@ async fn discard(
     err: anyhow::Error,
     ephemeral: Option<&EphemeralWorktree>,
     supporting_data: Option<&Path>,
+    deadline: workflows::deadline::Deadline,
 ) -> anyhow::Error {
     let mut left = Vec::new();
     if let Some(worktree) = ephemeral {
-        if let Err(removal) =
-            workflows::fetch::remove_investigation_worktree(&worktree.bare, &worktree.path).await
+        if let Err(removal) = workflows::worktree_cleanup::remove_investigation_worktree(
+            &worktree.bare,
+            &worktree.path,
+            deadline,
+        )
+        .await
         {
             left.push(format!("{removal:#}"));
         }
@@ -210,33 +304,27 @@ async fn discard(
     }
 }
 
-/// A worktree made for one investigation, removed when its window's command ends unless it holds
-/// uncommitted or unpushed work.
+/// A worktree made for one investigation, removed when its window's command ends unless something
+/// in it would be lost.
 struct EphemeralWorktree {
     bare: PathBuf,
     path: PathBuf,
 }
 
 impl EphemeralWorktree {
-    /// The shell command the window runs after the agent exits.
-    ///
-    /// It removes the worktree only when `git` shows nothing uncommitted and no commit that no
-    /// remote holds, and both checks succeed, because any investigation can end in a fix.
-    /// Otherwise it keeps the worktree, says where it is, and waits for Enter, since the window
-    /// closes as soon as this command ends. A launch whose window never opened removes the
-    /// worktree with `remove_investigation_worktree` instead, because nothing could have been
-    /// written to it.
-    fn removal_command(&self) -> String {
+    /// The command the window runs once its agent exits: `hub_tui` removes the worktree when
+    /// nothing in it would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`),
+    /// and otherwise says why it kept it and waits, so the message is read before the window
+    /// closes. A launch whose window never opened removes the worktree with
+    /// `remove_investigation_worktree` instead, because nothing could have been written to it.
+    fn removal_command(&self, hub_tui: &Path) -> String {
         let bare = self.bare.display();
         let path = self.path.display();
+        let hub_tui = hub_tui.display();
         format!(
             "cd ~ && if [ ! -d '{path}' ]; then :; \
-             elif changes=$(GIT_OPTIONAL_LOCKS=0 git -C '{path}' status --porcelain) \
-             && unpushed=$(git -C '{path}' rev-list HEAD --not --remotes) \
-             && [ -z \"$changes\" ] && [ -z \"$unpushed\" ]; \
-             then git -C '{bare}' worktree remove '{path}' 2>/dev/null || true; \
-             else printf '%s\\n' 'hub kept {path}: it holds work that is not pushed, or git could not tell.' \
-             'Press Enter to close.'; read -r hub_enter; fi"
+             elif '{hub_tui}' {REMOVE_WORKTREE_ARG} '{bare}' '{path}'; then :; \
+             else printf '%s\\n' 'Press Enter to close.'; read -r hub_enter; fi"
         )
     }
 }
@@ -261,7 +349,7 @@ pub(crate) async fn open_in_lazygit(
     };
 
     let bare = synced_clone(project)?;
-    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch)
+    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch, launch_deadline())
         .await
         .context("Failed to create PR worktree")?;
 
@@ -288,7 +376,7 @@ pub(crate) async fn open_in_octo(
     };
 
     let bare = synced_clone(project)?;
-    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch)
+    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch, launch_deadline())
         .await
         .context("Failed to create PR worktree")?;
 
@@ -299,11 +387,14 @@ pub(crate) async fn open_in_octo(
     )
 }
 
-async fn resolve_worktree(spec: WorktreeSpec) -> Result<(PathBuf, Option<EphemeralWorktree>)> {
+async fn resolve_worktree(
+    spec: WorktreeSpec,
+    deadline: workflows::deadline::Deadline,
+) -> Result<(PathBuf, Option<EphemeralWorktree>)> {
     match spec {
         WorktreeSpec::EphemeralFresh { project } => {
             let bare = synced_clone(&project)?;
-            let path = workflows::fetch::fetch_and_create_investigation_worktree(&bare)
+            let path = workflows::fetch::fetch_and_create_investigation_worktree(&bare, deadline)
                 .await
                 .context("Failed to create investigation worktree")?;
             Ok((path.clone(), Some(EphemeralWorktree { bare, path })))
@@ -314,7 +405,7 @@ async fn resolve_worktree(spec: WorktreeSpec) -> Result<(PathBuf, Option<Ephemer
             head_branch,
         } => {
             let bare = synced_clone(&project)?;
-            let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, &head_branch)
+            let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, &head_branch, deadline)
                 .await
                 .context("Failed to create PR worktree")?;
             Ok((cwd, None))
@@ -396,7 +487,7 @@ mod tests {
 
         let err = launch(
             config,
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             &domain::InvestigationWindow::media("hub launcher test"),
             WorktreeSpec::EphemeralFresh {
                 project: unfetched_project(),
@@ -423,7 +514,13 @@ mod tests {
         let path = dir.join("supporting-data.json");
         std::fs::write(&path, "{}").unwrap();
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            workflows::deadline::Deadline::unbounded(),
+        )
+        .await;
 
         assert!(!path.exists(), "{} is still there", path.display());
         assert_eq!(format!("{err:#}"), "rex window new failed");
@@ -438,7 +535,13 @@ mod tests {
             std::process::id()
         ));
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            workflows::deadline::Deadline::unbounded(),
+        )
+        .await;
 
         let shown = format!("{err:#}");
         assert!(
@@ -471,161 +574,95 @@ mod tests {
         );
     }
 
-    /// A bare clone of a one-commit repository, as hub keeps one, with a detached worktree at
-    /// that commit, all under a fresh directory named for `test`.
-    struct ScratchWorktree {
-        root: PathBuf,
+    /// A scratch folder holding a worktree path and a stand-in for `hub-tui` that records how it
+    /// was called and exits with `code`, so `removal_command` can be run without git.
+    struct StubRemoval {
+        dir: tempfile::TempDir,
         worktree: EphemeralWorktree,
+        hub_tui: PathBuf,
     }
 
-    impl ScratchWorktree {
-        fn new(test: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("hub-{test}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            std::fs::create_dir_all(&root).unwrap();
-            let source = root.join("source");
-            let bare = root.join("bare.git");
-            let path = root.join("investigation-1");
-            git(&root, &["init", "-q", &source.to_string_lossy()]);
-            git(&source, &["commit", "-q", "--allow-empty", "-m", "first"]);
-            git(
-                &root,
-                &[
-                    "clone",
-                    "-q",
-                    "--bare",
-                    &source.to_string_lossy(),
-                    &bare.to_string_lossy(),
-                ],
-            );
-            git(
-                &bare,
-                &[
-                    "config",
-                    "remote.origin.fetch",
-                    "+refs/heads/*:refs/remotes/origin/*",
-                ],
-            );
-            git(&bare, &["fetch", "-q", "origin"]);
-            let head = git_stdout(&source, &["rev-parse", "HEAD"]);
-            git(
-                &bare,
-                &[
-                    "worktree",
-                    "add",
-                    "-q",
-                    "--detach",
-                    &path.to_string_lossy(),
-                    head.trim(),
-                ],
-            );
+    impl StubRemoval {
+        fn new(code: i32) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let hub_tui = dir.path().join("hub-tui");
+            std::fs::write(
+                &hub_tui,
+                format!(
+                    "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\nexit {code}\n",
+                    dir.path().join("called").display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&hub_tui, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = dir.path().join("investigation-1");
+            std::fs::create_dir(&path).unwrap();
+            let worktree = EphemeralWorktree {
+                bare: dir.path().join("bare.git"),
+                path,
+            };
             Self {
-                root,
-                worktree: EphemeralWorktree { bare, path },
+                dir,
+                worktree,
+                hub_tui,
             }
         }
 
         /// Runs the window's cleanup with no terminal to answer it, returning what it printed.
-        fn clean_up(&self) -> String {
+        fn run(&self) -> String {
             let out = std::process::Command::new("sh")
-                .args(["-c", &self.worktree.removal_command()])
+                .args(["-c", &self.worktree.removal_command(&self.hub_tui)])
                 .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
             String::from_utf8(out.stdout).unwrap()
         }
-    }
 
-    impl Drop for ScratchWorktree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
+        /// The arguments the stand-in was called with, if it was called.
+        fn called_with(&self) -> Option<String> {
+            std::fs::read_to_string(self.dir.path().join("called")).ok()
         }
     }
 
-    fn git(dir: &Path, args: &[&str]) {
-        drop(git_stdout(dir, args));
-    }
-
-    fn git_stdout(dir: &Path, args: &[&str]) -> String {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args([
-                "-c",
-                "user.name=hub test",
-                "-c",
-                "user.email=hub@example.com",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap()
-    }
-
-    /// A worktree holding nothing but what a remote already has is removed when the agent exits,
-    /// and the window closes without a word.
+    /// When `hub-tui` removes the worktree, the window closes without a word.
     #[test]
-    fn a_clean_pushed_worktree_is_removed_when_the_agent_exits() {
-        let scratch = ScratchWorktree::new("cleanup-clean");
+    fn a_removed_worktree_closes_the_window_silently() {
+        let stub = StubRemoval::new(0);
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
         assert_eq!(printed, "");
-        assert!(!scratch.worktree.path.exists());
-    }
-
-    /// Any investigation can end in a fix, so work the agent left uncommitted, an untracked file
-    /// included, keeps the worktree, and the window says where it is.
-    #[test]
-    fn a_worktree_with_uncommitted_work_is_kept_and_named() {
-        let scratch = ScratchWorktree::new("cleanup-uncommitted");
-        std::fs::write(scratch.worktree.path.join("fix.txt"), "a fix").unwrap();
-
-        let printed = scratch.clean_up();
-
-        assert!(scratch.worktree.path.join("fix.txt").exists());
         assert_eq!(
-            printed,
+            stub.called_with().unwrap(),
             format!(
-                "hub kept {}: it holds work that is not pushed, or git could not tell.\nPress Enter to close.\n",
-                scratch.worktree.path.display()
+                "{REMOVE_WORKTREE_ARG} {} {}\n",
+                stub.worktree.bare.display(),
+                stub.worktree.path.display()
             )
         );
     }
 
-    /// A commit no remote holds is kept as well, since removing the worktree would leave the
-    /// commit on a detached HEAD nothing points to.
+    /// When `hub-tui` keeps the worktree, the window waits, so its message is read before the
+    /// window closes.
     #[test]
-    fn a_worktree_with_an_unpushed_commit_is_kept_and_named() {
-        let scratch = ScratchWorktree::new("cleanup-unpushed");
-        git(
-            &scratch.worktree.path,
-            &["commit", "-q", "--allow-empty", "-m", "a fix"],
-        );
+    fn a_kept_worktree_holds_the_window_open() {
+        let stub = StubRemoval::new(1);
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
-        assert!(scratch.worktree.path.exists());
-        assert!(printed.starts_with("hub kept "), "{printed}");
+        assert_eq!(printed, "Press Enter to close.\n");
     }
 
-    /// When the checks themselves fail, nothing shows the worktree is safe to remove, so it is
-    /// kept.
+    /// A worktree already gone, such as one a refresh removed, needs no check.
     #[test]
-    fn a_worktree_git_cannot_read_is_kept() {
-        let scratch = ScratchWorktree::new("cleanup-unreadable");
-        std::fs::write(scratch.worktree.path.join(".git"), "not a gitdir").unwrap();
+    fn a_worktree_already_gone_is_not_checked() {
+        let stub = StubRemoval::new(1);
+        std::fs::remove_dir(&stub.worktree.path).unwrap();
 
-        let printed = scratch.clean_up();
+        let printed = stub.run();
 
-        assert!(scratch.worktree.path.exists());
-        assert!(printed.starts_with("hub kept "), "{printed}");
+        assert_eq!(printed, "");
+        assert_eq!(stub.called_with(), None);
     }
 }

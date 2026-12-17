@@ -1,12 +1,13 @@
 ---
 source: ui/tui/src/render/mod.rs
+assertion_line: 1337
 expression: screen_text(&buf)
 ---
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/7 ╮
 │PR · agent queue #2 · Notify when a pull request is my turn, with a card for each one #344 · alice · no reviews                                                                               hub · 3h│
 │PR · agent starting · The status bar shows when signals were last updated, however #370 · alice · no reviews                                                                                  hub · 3h│
 │PR · agent reviewing · Investigation worktrees are removed however their session ends #371 · alice · ✓ 1                                                                                      hub · 3h│
-│PR · agent failed to start · A reply in a review thread I took part in makes it my turn #372 · alice · ✓ 1                                                                                    hub · 3h│
+│PR · agent failed · v retries · A reply in a review thread I took part in makes it my turn #372 · alice · ✓ 1                                                                                 hub · 3h│
 │PR · review requested · manual · My pull request is my turn when someone leaves feedback #373 · alice · draft                                                                                 hub · 3h│
 │PR · checks failing · Pull requests that are my turn are listed by age #374 · alice · no reviews                                                                                              hub · 3h│
 │PR · conflicts · An investigation tells the agent why it waits on me #375 · alice · ✓ 1 · conflict                                                                                            hub · 3h│

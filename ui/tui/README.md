@@ -29,6 +29,9 @@ The event loop runs on tokio and multiplexes these sources with `tokio::select!`
   started still counts after the TUI moves to another session
 - `mpsc::Receiver` — the answer to that ask
 - `mpsc::Receiver` — what each automatic launch, run off the loop, reports back
+- `mpsc::Receiver` — what each launch a key started, run off the loop, reports back
+- `mpsc::Receiver` — what `s` found when it brought a session into view
+- `mpsc::Receiver` — how each update of the repository clones and their worktrees went
 
 After each answer from the terminal, database read and launch report, the TUI runs
 `domain::decide` over the listed pull requests, the `agent_sessions` record, the terminal's tabs
@@ -53,14 +56,15 @@ screen keeps the earlier signals and their time, and the status bar names the fa
 Keyboard events flow through a pure Elm-style pipeline before any state
 is mutated:
 
-1. `key_to_action(app, key) -> Option<Action>` (`input.rs`) — maps a raw
-   key event to an `Action` variant. Three modes take every key before anything
+1. `key_to_action(app, key) -> Option<(Action, KeyPress)>` (`input.rs`) — maps a raw
+   key event to an `Action` variant, with the `KeyPress` that proves a key asked for it. Only
+   this function makes one, and a launch made as a keypress needs it. Three modes take every key before anything
    else, in this order: an open submenu (`review_picker_submenu_key` or
    `pr_action_submenu_key`), the query being typed (`query_mode_key`), and the
    merge confirmation (`merge_confirm_key`). Universal keys (quit, help, refresh,
    back) come next, then `gg`, and the remainder goes to `unified_list_keys`.
    Returns `None` for unmapped keys.
-2. `App::update(action) -> Vec<Effect>` (`state/update/mod.rs`) — applies the action
+2. `App::update(action, key) -> Vec<Effect>` (`state/update/mod.rs`) — applies the action
    to app state and returns zero or more `Effect` values describing required
    side effects, such as `OpenUrl`, `Launch` or `Quit` (`state/types.rs`).
 3. The event loop in `main.rs` carries out each effect: it opens a URL or a
@@ -165,7 +169,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
 | `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status` | my Jira issue as its own row, and others' issues folded under a header naming their status |
-| `full_screen_unified_list_pr_selected` | PR item selected with the investigate, review and session hints, "2/2" on the list border |
+| `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border; the session hint does not fit in 80 columns |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
 | `full_screen_unified_list_committed_query` | focus-colour border + query text in title |
@@ -221,8 +225,9 @@ a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
 `include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
-which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function, and
-`command.rs` builds the command it runs. `src/terminal/` opens the window in tmux or Rex,
+which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function,
+`command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
+automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
 Use the existing types in `investigations/` as templates when adding a new one.
@@ -251,8 +256,8 @@ runs, silently discarding scratch changes, checked-out branches, or local commit
 haven't been pushed yet. `EphemeralFresh` is immune because each
 investigation gets its own detached-HEAD worktree that the refresh loop never touches.
 Its window's command removes it once the agent exits, unless it holds uncommitted or unpushed
-work, which it keeps and names
-([the invariant](../../docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+work or a process is still working in it, in which case the window says why it kept it
+([the invariant](../../docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
 The launch removes it when the window fails to open. Closing the tab or window before the agent exits skips that
 command and leaves the worktree behind.
 
@@ -284,19 +289,18 @@ not start yet also needs a `domain::ReviewSkill` variant, which names its slash 
 and the activity its Rex tab's label ends in.
 
 **Sessions hub starts, and what a row shows.** In a repository whose `github-prs`
-workflow sets `auto_review = true`, the installed TUI starts a `review-code` session on
-its own for each request for your review by name from an owner, member or collaborator of
-the repository, or Dependabot, oldest request first, at most
-`[prs] auto_review_max_sessions` at once (decision 036). Requests through a team and drafts
-start none. The session opens in the background, a detached tmux window or a background Rex
+workflow sets `auto_review = true`, a TUI on the `default` profile starts a `review-code`
+session on its own for some requests for your review. `domain::decide`
+(`domain/src/auto_review.rs`) decides which ones and in what order, and decision 036 says why.
+The session opens in the background, a detached tmux window or a background Rex
 tab, so what you see and where your keys go stay as they were. A development TUI starts none
-unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `review-code`
+unless `HUB_AUTO_REVIEW=1` is set, `HUB_AUTO_REVIEW=0` stops any TUI from starting them, and any
+other value stops it at startup. While a repository has opted in, the status bar says when they
+are off. A `review-code`
 session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
-starts under the recorded session id (decision 037). One started with `v` on a pending
-request is recorded the same way when it can be; it opens unrecorded when there is no pending
-request, its row is already taken by a session that opened, the table has another shape, or
-writing the row fails. A `v` press on a request whose session is starting, in this TUI or
-another, opens nothing and says so.
+starts under the recorded session id (decision 037). What a `v` press does about a request
+whose session failed, is starting or opened is decided in `src/auto_review/manual.rs`
+(`hand_start` and `after_claim`).
 
 Each such request's row says what hub does about it in place of its turn reason, such as
 `agent queue #N`, `agent reviewing` or `review requested · manual`

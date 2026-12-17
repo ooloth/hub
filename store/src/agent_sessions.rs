@@ -242,9 +242,10 @@ pub fn record_outcome(
 
 /// Every recorded session this build can read.
 ///
-/// A row this build cannot read, such as one a later build wrote for another kind of signal or
-/// with an origin or outcome this build does not know, is left out: it cannot stand for a request
-/// this build would start a session for, and a later build writing one is no reason to stop.
+/// A row this build cannot read, such as one a later build wrote for another kind of signal, is
+/// left out: it cannot stand for a request this build would start a session for. A later build
+/// that adds a step, trigger kind, origin or outcome changes the table's CHECK constraints, so
+/// `ensure_table` finds another shape and automatic reviews pause instead.
 ///
 /// # Errors
 /// Returns an error when the table cannot be read.

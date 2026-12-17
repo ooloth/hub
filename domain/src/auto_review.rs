@@ -13,9 +13,10 @@ use chrono::{DateTime, Utc};
 use crate::pr_activity::Requested;
 use crate::pr_id::PrId;
 use crate::{
-    AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMode, AutoReviewSwitch, Disposition,
-    LaunchOutcome, ManualReason, PauseReason, PrKind, PullRequest, RecordState, ReviewRequest,
-    SessionKey, SessionRecord, SessionTrigger, StartedBy, TerminalView,
+    AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMode, AutoReviewRules, AutoReviewSwitch,
+    Disposition, LaunchOutcome, ManualReason, OffReason, PauseReason, PrKind, PullRequest,
+    RecordState, ReviewRequest, SessionKey, SessionLaunchInFlight, SessionRecord, SessionTrigger,
+    StartedBy, TerminalView,
 };
 
 /// What a `launching` row older than [`crate::LAUNCH_DEADLINE`] reads as: the hub process that
@@ -123,7 +124,7 @@ pub struct AutoReviewSnapshot {
     pub record: RecordState,
     /// The sessions this TUI is launching: whose launch has not reported back, or reported its
     /// window open before a listing of the terminal taken since could show the tab.
-    pub in_flight: HashSet<SessionKey>,
+    pub in_flight: HashMap<SessionKey, SessionLaunchInFlight>,
     /// When `decide` runs, against which a `launching` row's age is read.
     pub now: DateTime<Utc>,
     /// The last start that could not check its window or write its row, if any.
@@ -141,61 +142,57 @@ pub struct AutoReviewView {
     pub starts: Vec<AutoStart>,
 }
 
+/// Why automatic reviews are off, or nothing when they may run. With no repository opted in, the
+/// switch changes nothing anyone sees, so that reason comes first.
+fn off_reason(switch: AutoReviewSwitch, rules: &AutoReviewRules) -> Option<OffReason> {
+    if !rules.is_on_anywhere() {
+        return Some(OffReason::NoRepository);
+    }
+    match switch {
+        AutoReviewSwitch::Enabled => None,
+        AutoReviewSwitch::DevProfile => Some(OffReason::DevProfile),
+        AutoReviewSwitch::TurnedOff => Some(OffReason::TurnedOff),
+    }
+}
+
 /// What hub does about the requests for my review, given `snapshot`.
+///
+/// Every request's disposition comes from [`verdict`], whatever the mode. A pause only keeps the
+/// requests that could start from starting.
 ///
 /// # Panics
 /// Panics if an assertion in `check` fails, which only a bug here can cause.
 #[must_use]
 pub fn decide(snapshot: &AutoReviewSnapshot) -> AutoReviewView {
     let rules = &snapshot.config.rules;
-    if snapshot.config.switch == AutoReviewSwitch::DevProfile || !rules.is_on_anywhere() {
-        return AutoReviewView::default();
+    if let Some(reason) = off_reason(snapshot.config.switch, rules) {
+        return AutoReviewView {
+            mode: AutoReviewMode::Off(reason),
+            ..AutoReviewView::default()
+        };
     }
+    let Some(gate) = gate(snapshot) else {
+        return AutoReviewView {
+            mode: AutoReviewMode::StartingUp,
+            ..AutoReviewView::default()
+        };
+    };
     let candidates: Vec<&ReviewCandidate> = snapshot
         .candidates
         .iter()
         .filter(|candidate| candidate.kind == PrKind::ToReview && rules.covers(&candidate.pr.repo))
         .collect();
-    if let Some(view) = start_trouble_pause(&candidates, snapshot) {
-        return view;
-    }
     let records = match &snapshot.record {
         RecordState::Readable(records) => records.as_slice(),
-        RecordState::Unreadable(reason) => {
-            return paused(
-                &candidates,
-                &[],
-                snapshot,
-                PauseReason::Record(reason.clone()),
-            );
-        }
+        RecordState::Unreadable(_) => &[],
     };
     let tabs = match &snapshot.terminal {
-        TerminalView::Unknown => {
-            return AutoReviewView {
-                mode: AutoReviewMode::StartingUp,
-                ..AutoReviewView::default()
-            };
-        }
-        TerminalView::Unavailable(problem) => {
-            return paused(
-                &candidates,
-                records,
-                snapshot,
-                PauseReason::Terminal(problem.clone()),
-            );
-        }
-        TerminalView::Known(tabs) => tabs,
+        TerminalView::Known(tabs) => Some(tabs),
+        TerminalView::Unknown | TerminalView::Unavailable(_) => None,
     };
     let by_key: HashMap<&SessionKey, &SessionRecord> =
         records.iter().map(|record| (&record.key, record)).collect();
-
-    let Places {
-        starting,
-        open,
-        launching,
-    } = places(records, tabs, snapshot);
-    let max = rules.max_sessions().get();
+    let places = places(records, tabs, snapshot);
 
     let mut dispositions = HashMap::new();
     let mut eligible: Vec<AutoStart> = Vec::new();
@@ -204,49 +201,101 @@ pub fn decide(snapshot: &AutoReviewSnapshot) -> AutoReviewView {
             .request
             .as_ref()
             .and_then(|request| by_key.get(&request_key(&candidate.pr, request)).copied());
-        let disposition = match disposition_of(candidate, recorded, tabs, &starting, &launching) {
-            Ok(disposition) => disposition,
-            Err(start) => {
-                eligible.push(start);
-                continue;
+        match verdict(candidate, recorded, tabs, &places) {
+            Verdict::Settled(disposition) => {
+                let _ = dispositions.insert(candidate.pr.clone(), disposition);
             }
-        };
-        let _ = dispositions.insert(candidate.pr.clone(), disposition);
+            Verdict::Eligible(start) => eligible.push(start),
+        }
     }
 
-    eligible.sort_by(|a, b| (a.request.requested_at, &a.pr).cmp(&(b.request.requested_at, &b.pr)));
-    let room = max.saturating_sub(open);
-    let queued = eligible.split_off(room.min(eligible.len()));
-    let starts = eligible;
-    for start in &starts {
-        let _ = dispositions.insert(start.pr.clone(), Disposition::Starting);
-    }
-    for (index, waiting) in queued.iter().enumerate() {
-        let _ = dispositions.insert(
-            waiting.pr.clone(),
-            Disposition::Queued {
-                position: index + 1,
-            },
-        );
-    }
-
-    check(
-        &starts,
-        &queued,
-        room,
-        &by_key,
-        &candidates,
-        &dispositions,
-        snapshot,
-    );
-    AutoReviewView {
-        mode: AutoReviewMode::On,
-        dispositions,
-        starts,
+    match gate {
+        Gate::Paused(reason) => {
+            for waiting in eligible {
+                let _ = dispositions.insert(waiting.pr, Disposition::manual(ManualReason::Paused));
+            }
+            AutoReviewView {
+                mode: AutoReviewMode::Paused(reason),
+                dispositions,
+                starts: Vec::new(),
+            }
+        }
+        Gate::Ready => {
+            eligible.sort_by(|a, b| {
+                (a.request.requested_at, &a.pr).cmp(&(b.request.requested_at, &b.pr))
+            });
+            let max = rules.max_sessions().get();
+            let room = max.saturating_sub(places.open);
+            let queued = eligible.split_off(room.min(eligible.len()));
+            let starts = eligible;
+            for start in &starts {
+                let _ = dispositions.insert(start.pr.clone(), Disposition::Starting);
+            }
+            for (index, waiting) in queued.iter().enumerate() {
+                let _ = dispositions.insert(
+                    waiting.pr.clone(),
+                    Disposition::Queued {
+                        position: index + 1,
+                    },
+                );
+            }
+            check(
+                &starts,
+                &queued,
+                room,
+                places.open,
+                &by_key,
+                &candidates,
+                &dispositions,
+                snapshot,
+            );
+            AutoReviewView {
+                mode: AutoReviewMode::On,
+                dispositions,
+                starts,
+            }
+        }
     }
 }
 
-/// What the record's sessions hold right now.
+/// Whether starts may run.
+enum Gate {
+    /// They may.
+    Ready,
+    /// They may not, and why.
+    Paused(PauseReason),
+}
+
+/// Whether starts may run, or `None` while the terminal has not answered yet.
+fn gate(snapshot: &AutoReviewSnapshot) -> Option<Gate> {
+    if let Some(trouble) = recent_start_trouble(snapshot) {
+        return Some(Gate::Paused(PauseReason::Start(trouble.reason.clone())));
+    }
+    if let RecordState::Unreadable(reason) = &snapshot.record {
+        return Some(Gate::Paused(PauseReason::Record(reason.clone())));
+    }
+    match &snapshot.terminal {
+        TerminalView::Unknown => None,
+        TerminalView::Unavailable(problem) => {
+            Some(Gate::Paused(PauseReason::Terminal(problem.clone())))
+        }
+        TerminalView::Known(_) => Some(Gate::Ready),
+    }
+}
+
+/// The start trouble that still pauses automatic reviews: one less than [`START_TROUBLE_PAUSE`]
+/// old.
+fn recent_start_trouble(snapshot: &AutoReviewSnapshot) -> Option<&StartTrouble> {
+    let trouble = snapshot.start_trouble.as_ref()?;
+    // A trouble timestamped after `now`, which only a clock set back can give, still pauses.
+    let recent = match snapshot.now.signed_duration_since(trouble.at).to_std() {
+        Ok(age) => age < START_TROUBLE_PAUSE,
+        Err(_) => true,
+    };
+    recent.then_some(trouble)
+}
+
+/// What the record's sessions and this TUI's launches hold right now.
 struct Places {
     /// Sessions whose launch may still be running.
     starting: HashSet<SessionKey>,
@@ -258,33 +307,43 @@ struct Places {
 
 /// Which sessions are starting and which places they hold.
 ///
-/// A launch is starting while this TUI has it in flight, or while its row says `launching` and is
-/// younger than the launch deadline, which covers a launch another hub process runs. Automatic
-/// sessions take a place under the limit while their tab is open or their launch is starting,
-/// whether or not their pull request is still listed (decision 036). A failed launch opened
-/// nothing, so a tab of the same name is someone else's.
+/// A launch is starting while this TUI has it in flight, whether or not its row is written yet,
+/// or while its row says `launching` and is younger than the launch deadline, which covers a
+/// launch another hub process runs. Automatic sessions take a place under the limit while their
+/// tab is open or their launch is starting, whether or not their pull request is still listed
+/// (decision 036). A failed launch opened nothing, so a tab of the same name is someone else's.
 fn places(
     records: &[SessionRecord],
-    tabs: &crate::OpenTabs,
+    tabs: Option<&crate::OpenTabs>,
     snapshot: &AutoReviewSnapshot,
 ) -> Places {
     let starting: HashSet<SessionKey> = records
         .iter()
         .filter(|record| is_starting(record, snapshot))
         .map(|record| record.key.clone())
+        .chain(snapshot.in_flight.keys().cloned())
         .collect();
+    let in_flight_labels = snapshot
+        .in_flight
+        .values()
+        .map(|launch| launch.window_label.as_str());
     let occupied: BTreeSet<&str> = records
         .iter()
         .filter(|record| record.by == StartedBy::Auto)
         .filter(|record| !matches!(record.outcome, LaunchOutcome::Failed(_)))
-        .filter(|record| tabs.contains(&record.window_label) || starting.contains(&record.key))
+        .filter(|record| {
+            status_of(tabs, &record.window_label).is_some() || starting.contains(&record.key)
+        })
         .map(|record| record.window_label.as_str())
+        .chain(in_flight_labels.clone())
         .collect();
     let open = occupied.len();
     let launching = records
         .iter()
         .filter(|record| starting.contains(&record.key))
-        .map(|record| record.window_label.clone())
+        .map(|record| record.window_label.as_str())
+        .chain(in_flight_labels)
+        .map(str::to_string)
         .collect();
     Places {
         starting,
@@ -293,54 +352,46 @@ fn places(
     }
 }
 
-/// What hub does about `candidate`'s request, or the start it would be when nothing holds it back.
-fn disposition_of(
+/// The status of the tab called `label`, or `None` when it is not open or the tabs are unknown.
+fn status_of(tabs: Option<&crate::OpenTabs>, label: &str) -> Option<crate::AgentStatus> {
+    tabs.and_then(|tabs| tabs.status(label))
+}
+
+/// What hub concludes about one request before the gate says whether anything may start.
+enum Verdict {
+    /// What it does about the request, whatever the gate says.
+    Settled(Disposition),
+    /// The request could start now.
+    Eligible(AutoStart),
+}
+
+/// What hub concludes about `candidate`'s request, from its row, the tabs (`None` when unknown)
+/// and the places sessions hold.
+fn verdict(
     candidate: &ReviewCandidate,
     recorded: Option<&SessionRecord>,
-    tabs: &crate::OpenTabs,
-    starting: &HashSet<SessionKey>,
-    launching: &BTreeSet<String>,
-) -> Result<Disposition, AutoStart> {
+    tabs: Option<&crate::OpenTabs>,
+    places: &Places,
+) -> Verdict {
     match recorded {
-        Some(record) => Ok(settled(candidate, record, tabs, starting, launching)),
+        Some(record) => Verdict::Settled(settled(candidate, record, tabs, places)),
         None => match unrecorded(candidate) {
-            Err(reason) => Ok(Disposition::Manual {
+            Err(reason) => Verdict::Settled(Disposition::Manual {
                 reason,
                 session: candidate
                     .window_label
                     .as_deref()
-                    .and_then(|label| tabs.status(label)),
+                    .and_then(|label| status_of(tabs, label)),
             }),
-            Ok(start) => held_back(&start, tabs, launching).ok_or(start),
+            Ok(start) => match held_back(&start, tabs, &places.launching) {
+                Some(disposition) => Verdict::Settled(disposition),
+                None if places.starting.contains(&start.key()) => {
+                    Verdict::Settled(Disposition::Starting)
+                }
+                None => Verdict::Eligible(start),
+            },
         },
     }
-}
-
-/// The paused view while a start that could not check its window or write its row is less than
-/// [`START_TROUBLE_PAUSE`] old, or `None` once starts may resume.
-fn start_trouble_pause(
-    candidates: &[&ReviewCandidate],
-    snapshot: &AutoReviewSnapshot,
-) -> Option<AutoReviewView> {
-    let trouble = snapshot.start_trouble.as_ref()?;
-    // A trouble timestamped after `now`, which only a clock set back can give, still pauses.
-    let recent = match snapshot.now.signed_duration_since(trouble.at).to_std() {
-        Ok(age) => age < START_TROUBLE_PAUSE,
-        Err(_) => true,
-    };
-    if !recent {
-        return None;
-    }
-    let records = match &snapshot.record {
-        RecordState::Readable(records) => records.as_slice(),
-        RecordState::Unreadable(_) => &[],
-    };
-    Some(paused(
-        candidates,
-        records,
-        snapshot,
-        PauseReason::Start(trouble.reason.clone()),
-    ))
 }
 
 /// Whether `record`'s launch may still be running: in flight in this TUI, or `launching` and
@@ -348,7 +399,7 @@ fn start_trouble_pause(
 fn is_starting(record: &SessionRecord, snapshot: &AutoReviewSnapshot) -> bool {
     match record.outcome {
         LaunchOutcome::Launching | LaunchOutcome::Opened
-            if snapshot.in_flight.contains(&record.key) =>
+            if snapshot.in_flight.contains_key(&record.key) =>
         {
             true
         }
@@ -361,39 +412,39 @@ fn is_starting(record: &SessionRecord, snapshot: &AutoReviewSnapshot) -> bool {
 ///
 /// A tab open on the pull request reads as open whatever the outcome says, attributed to the
 /// record only when it carries the record's window label. A window a starting launch is opening
-/// reads as starting.
+/// reads as starting. A session that opened reads as closed only when the tabs are known.
 fn settled(
     candidate: &ReviewCandidate,
     record: &SessionRecord,
-    tabs: &crate::OpenTabs,
-    starting: &HashSet<SessionKey>,
-    launching: &BTreeSet<String>,
+    tabs: Option<&crate::OpenTabs>,
+    places: &Places,
 ) -> Disposition {
     if let Some(label) = &candidate.window_label {
-        if let Some(status) = tabs.status(label) {
+        if let Some(status) = status_of(tabs, label) {
             let by = (&record.window_label == label).then_some(record.by);
             return Disposition::Open { status, by };
         }
-        if launching.contains(label.as_str()) {
+        if places.launching.contains(label.as_str()) {
             return Disposition::Starting;
         }
     }
-    if let Some(status) = tabs.status(&record.window_label) {
+    if let Some(status) = status_of(tabs, &record.window_label) {
         return Disposition::Open {
             status,
             by: Some(record.by),
         };
     }
-    if starting.contains(&record.key) {
+    if places.starting.contains(&record.key) {
         return Disposition::Starting;
     }
-    match &record.outcome {
-        LaunchOutcome::Launching => Disposition::Failed {
+    match (&record.outcome, tabs) {
+        (LaunchOutcome::Launching, _) => Disposition::Failed {
             by: record.by,
             reason: INTERRUPTED.to_string(),
         },
-        LaunchOutcome::Opened => Disposition::Closed { by: record.by },
-        LaunchOutcome::Failed(reason) => Disposition::Failed {
+        (LaunchOutcome::Opened, Some(_)) => Disposition::Closed { by: record.by },
+        (LaunchOutcome::Opened, None) => Disposition::manual(ManualReason::Paused),
+        (LaunchOutcome::Failed(reason), _) => Disposition::Failed {
             by: record.by,
             reason: reason.clone(),
         },
@@ -401,14 +452,14 @@ fn settled(
 }
 
 /// What holds back an eligible request: a tab already open on its pull request, such as an
-/// earlier request's session, or a window an in-flight launch is opening. A new session never
+/// earlier request's session, or a window a starting launch is opening. A new session never
 /// opens on top of an old one.
 fn held_back(
     start: &AutoStart,
-    tabs: &crate::OpenTabs,
+    tabs: Option<&crate::OpenTabs>,
     launching: &BTreeSet<String>,
 ) -> Option<Disposition> {
-    if let Some(status) = tabs.status(&start.window_label) {
+    if let Some(status) = status_of(tabs, &start.window_label) {
         return Some(Disposition::Open { status, by: None });
     }
     launching
@@ -445,48 +496,13 @@ fn unrecorded(candidate: &ReviewCandidate) -> Result<AutoStart, ManualReason> {
     })
 }
 
-/// What hub does while paused: a launch still in flight and a failure keep saying so, and every
-/// other request is left for me, since hub cannot tell which sessions are open.
-fn paused(
-    candidates: &[&ReviewCandidate],
-    records: &[SessionRecord],
-    snapshot: &AutoReviewSnapshot,
-    reason: PauseReason,
-) -> AutoReviewView {
-    let dispositions = candidates
-        .iter()
-        .map(|candidate| {
-            let recorded = candidate.request.as_ref().and_then(|request| {
-                let key = request_key(&candidate.pr, request);
-                records.iter().find(|record| record.key == key)
-            });
-            let disposition = match recorded {
-                Some(record) if is_starting(record, snapshot) => Disposition::Starting,
-                Some(SessionRecord {
-                    outcome: LaunchOutcome::Failed(reason),
-                    by,
-                    ..
-                }) => Disposition::Failed {
-                    by: *by,
-                    reason: reason.clone(),
-                },
-                _ => Disposition::manual(ManualReason::Paused),
-            };
-            (candidate.pr.clone(), disposition)
-        })
-        .collect();
-    AutoReviewView {
-        mode: AutoReviewMode::Paused(reason),
-        dispositions,
-        starts: Vec::new(),
-    }
-}
-
 /// The assertions only a bug in [`decide`] can break, one condition each.
+#[allow(clippy::too_many_arguments)] // each is one fact an assertion reads
 fn check(
     starts: &[AutoStart],
     queued: &[AutoStart],
     room: usize,
+    open: usize,
     recorded: &HashMap<&SessionKey, &SessionRecord>,
     candidates: &[&ReviewCandidate],
     dispositions: &HashMap<PrId, Disposition>,
@@ -506,8 +522,13 @@ fn check(
     assert!(
         starts
             .iter()
-            .all(|start| !snapshot.in_flight.contains(&start.key())),
+            .all(|start| !snapshot.in_flight.contains_key(&start.key())),
         "decide starts a session for a request this TUI is launching"
+    );
+    assert!(
+        open >= snapshot.in_flight.len(),
+        "decide counts {open} places with {} launches in flight",
+        snapshot.in_flight.len()
     );
     for start in starts {
         let Some(candidate) = candidates.iter().find(|candidate| candidate.pr == start.pr) else {

@@ -1,4 +1,8 @@
 //! Hub TUI — the human-facing terminal dashboard for signal triage and launching investigations.
+
+// The TUI owns the terminal's alternate screen, so anything printed behind it is never seen: a
+// failure reaches the status bar instead.
+#![deny(clippy::print_stderr, clippy::print_stdout)]
 use anyhow::{Context, Result};
 use chrono::Utc;
 use crossterm::{
@@ -27,6 +31,7 @@ mod auto_review;
 mod display;
 mod input;
 mod investigations;
+mod key_launch;
 mod markdown;
 mod render;
 mod state;
@@ -111,6 +116,20 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Claude Code runs this before each Bash or MCP call an automatic session makes (decision
+    // 036), so it answers before anything else loads.
+    if std::env::args().nth(1).as_deref() == Some(investigations::unattended::HOOK_ARG) {
+        return investigations::unattended::run_hook();
+    }
+    // The command an investigation's window runs once its agent exits, to remove its worktree
+    // when nothing in it would be lost. It exits 1 when it kept the worktree, so the window waits.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some((first, rest)) = args.split_first() {
+        if first == investigations::launch::REMOVE_WORKTREE_ARG {
+            let removed = investigations::launch::remove_worktree_if_unused(rest).await?;
+            std::process::exit(i32::from(!removed));
+        }
+    }
     // Before Config::load, which resolves credentials through `op read` and
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
     // immediately rather than after that wait.
@@ -179,7 +198,6 @@ async fn main() -> Result<()> {
     if start_refresh {
         spawn_fetch(&config, tx.clone());
     }
-    spawn_git_fetch(&config);
 
     let mut terminal = TerminalSession::start()?;
 
@@ -216,24 +234,40 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
     }));
 }
 
-fn spawn_git_fetch(config: &config::Config) {
-    let projects: Vec<(String, domain::RepoSlug)> = config
+/// Updates every project's repository clone and its worktrees off the loop, and reports what it
+/// found, so a failure reaches the status bar.
+fn spawn_clone_updates(config: &config::Config, clones: &mpsc::Sender<ClonesUpdated>) {
+    let projects = clone_projects(config);
+    let clones = clones.clone();
+    drop(tokio::spawn(async move {
+        let _ = clones.send(update_clones(&projects).await).await;
+    }));
+}
+
+/// What an update of the repository clones reports back to the loop.
+pub(crate) type ClonesUpdated = Result<Vec<workflows::fetch::CloneUpdateFailure>, String>;
+
+/// Each project's name and repository, for the clone update.
+fn clone_projects(config: &config::Config) -> Vec<(String, domain::RepoSlug)> {
+    config
         .projects
         .as_slice()
         .iter()
         .map(|p| (p.name.clone(), p.repo.clone()))
-        .collect();
-    drop(tokio::spawn(async move {
-        if let Err(e) = workflows::fetch::run(&projects).await {
-            eprintln!("hub fetch: {e}");
-        }
-    }));
+        .collect()
+}
+
+async fn update_clones(projects: &[(String, domain::RepoSlug)]) -> ClonesUpdated {
+    workflows::fetch::run(projects)
+        .await
+        .map_err(|err| format!("{err:#}"))
 }
 
 fn request_refresh(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones: &mpsc::Sender<ClonesUpdated>,
     include_git_fetch: bool,
     delay: Option<Duration>,
 ) {
@@ -253,22 +287,14 @@ fn request_refresh(
             gcp_envs: config.gcp_envs(),
             extra_credentials: config.extra_credentials.clone(),
         };
-        let git_params = include_git_fetch.then(|| {
-            config
-                .projects
-                .as_slice()
-                .iter()
-                .map(|p| (p.name.clone(), p.repo.clone()))
-                .collect::<Vec<(String, domain::RepoSlug)>>()
-        });
+        let git_params = include_git_fetch.then(|| clone_projects(config));
         let tx = tx.clone();
+        let clones = clones.clone();
         drop(tokio::spawn(async move {
             tokio::time::sleep(d).await;
             let _ = tx.send(workflows::status::run(params).await).await;
             if let Some(projects) = git_params {
-                if let Err(e) = workflows::fetch::run(&projects).await {
-                    eprintln!("hub fetch: {e}");
-                }
+                let _ = clones.send(update_clones(&projects).await).await;
             }
         }));
     } else {
@@ -278,7 +304,7 @@ fn request_refresh(
         app.data.refresh_state = RefreshState::InProgress;
         spawn_fetch(config, tx.clone());
         if include_git_fetch {
-            spawn_git_fetch(config);
+            spawn_clone_updates(config, clones);
         }
     }
 }
@@ -292,6 +318,10 @@ async fn run_loop(
     tx: &mpsc::Sender<Result<Refresh>>,
     rx: &mut mpsc::Receiver<Result<Refresh>>,
 ) -> Result<()> {
+    // The repository clones are updated at startup and with each refresh that asks for it, and
+    // each update reports back here, so a failure reaches the status bar.
+    let (clones_tx, mut clones_rx) = mpsc::channel::<ClonesUpdated>(1);
+    spawn_clone_updates(config, &clones_tx);
     let mut events = EventStream::new();
     let mut refresh_interval =
         tokio::time::interval(tokio::time::Duration::from_secs(REFRESH_INTERVAL_SECS));
@@ -310,14 +340,23 @@ async fn run_loop(
     let mut poll_running = false;
     // Automatic launches run off the loop and report back here, so their outcome is written on it.
     let (launch_tx, mut launch_rx) = mpsc::channel::<auto_review::LaunchReport>(8);
+    // What a key starts runs off the loop too, and reports back here (#446).
+    let (key_tx, mut key_rx) = mpsc::channel::<state::key_launch::KeyLaunchReport>(8);
+    let (shown_tx, mut shown_rx) = mpsc::channel::<Option<String>>(8);
+    let keys = key_launch::Keys {
+        launched: &key_tx,
+        shown: &shown_tx,
+        clones: &clones_tx,
+        config,
+    };
     'run: loop {
         let _ = terminal.draw(|f| render(f, app))?;
 
         let effects: Vec<Effect> = tokio::select! {
             Some(event) = events.next() => {
                 if let Event::Key(key) = event.context("terminal event error")? {
-                    if let Some(action) = key_to_action(app, key) {
-                        handle_msg(app, Msg::Action(action))?
+                    if let Some((action, pressed)) = key_to_action(app, key) {
+                        handle_msg(app, Msg::Action(action, pressed))?
                     } else {
                         app.ui.pending_g = false;
                         vec![]
@@ -353,10 +392,13 @@ async fn run_loop(
                 handle_msg(app, Msg::TerminalPolled { poll, view })?
             }
             Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished(report))?,
+            Some(report) = key_rx.recv() => handle_msg(app, Msg::KeyLaunchFinished(report))?,
+            Some(notice) = shown_rx.recv() => handle_msg(app, Msg::SessionShown(notice))?,
+            Some(updated) = clones_rx.recv() => handle_msg(app, Msg::ClonesUpdated(updated))?,
         };
 
         for effect in effects {
-            if handle_effect(effect, app, conn, config, tx, &launch_tx).await? {
+            if handle_effect(effect, app, conn, config, tx, &launch_tx, &keys).await? {
                 break 'run;
             }
         }
@@ -388,8 +430,10 @@ async fn handle_effect(
     shared_config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
     launch_tx: &mpsc::Sender<auto_review::LaunchReport>,
+    keys: &key_launch::Keys<'_>,
 ) -> Result<bool> {
     let config: &config::Config = shared_config;
+    let clones_tx = keys.clones;
     match effect {
         Effect::Quit => return Ok(true),
         Effect::OpenUrl(url) => {
@@ -399,23 +443,14 @@ async fn handle_effect(
             repo,
             number,
             author,
-        } => open_pr_diff(app, config, &repo, number, &author),
+        } => open_pr_diff(app, keys, config, &repo, number, &author),
         Effect::OpenInOcto {
             repo,
             number,
             author,
             head_branch,
         } => {
-            handle_open_pr_tool(
-                app,
-                config,
-                PrTool::Octo,
-                repo,
-                number,
-                &author,
-                head_branch,
-            )
-            .await;
+            handle_open_pr_tool(app, keys, PrTool::Octo, &repo, number, &author, head_branch);
         }
         Effect::OpenInLazygit {
             repo,
@@ -425,33 +460,32 @@ async fn handle_effect(
         } => {
             handle_open_pr_tool(
                 app,
-                config,
+                keys,
                 PrTool::Lazygit,
-                repo,
+                &repo,
                 number,
                 &author,
                 head_branch,
-            )
-            .await;
+            );
         }
         Effect::SetIssueLabels {
             repo,
             number,
             labels,
         } => {
-            handle_set_issue_labels(app, config, tx, repo, number, labels).await;
+            handle_set_issue_labels(app, config, tx, clones_tx, repo, number, labels).await;
         }
         Effect::MergePullRequest { repo, number } => {
-            handle_merge_pull_request(app, config, tx, repo, number).await;
+            handle_merge_pull_request(app, config, tx, clones_tx, repo, number).await;
         }
-        Effect::StartRefresh => request_refresh(app, config, tx, true, None),
+        Effect::StartRefresh => request_refresh(app, config, tx, clones_tx, true, None),
         Effect::WriteCache(fresh) => {
             let payload = fresh.payload();
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
                 .context("failed to upsert status cache")?;
         }
-        Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
-        Effect::ShowSession(target) => handle_show_session(app, config, &target),
+        Effect::Launch(launch, key) => handle_launch(launch, key, app, keys),
+        Effect::ShowSession(target) => handle_show_session(app, keys, &target),
         Effect::AutoReview => auto_review::run(app, conn, shared_config, launch_tx),
         Effect::RecordOutcome {
             key,
@@ -474,28 +508,22 @@ async fn handle_effect(
 }
 
 /// Opens the window a launch asks for and starts its agent session there.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-async fn handle_launch(
-    launch: Launch,
-    app: &mut App,
-    conn: &rusqlite::Connection,
-    config: &config::Config,
-) {
+fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key_launch::Keys) {
     match launch {
         Launch::Ci {
             repo,
             workflow,
             run_url,
-        } => handle_launch_ci(app, config, repo, workflow, run_url).await,
+        } => handle_launch_ci(app, keys, &repo, &workflow, &run_url, key),
         Launch::Issue {
             repo,
             number,
             author,
         } => {
-            handle_launch_issue(app, config, repo, number, &author).await;
+            handle_launch_issue(app, keys, &repo, number, &author, key);
         }
         Launch::Security { package } => {
-            handle_launch_security(app, config, &package).await;
+            handle_launch_security(app, keys, &package, key);
         }
         Launch::Pr {
             repo,
@@ -504,27 +532,58 @@ async fn handle_launch(
             author,
             head_branch,
         } => {
-            handle_launch_pr(app, config, repo, number, ownership, &author, head_branch).await;
+            handle_launch_pr(
+                app,
+                keys,
+                &repo,
+                number,
+                ownership,
+                &author,
+                head_branch,
+                key,
+            );
         }
         Launch::Review { target, review } => {
-            auto_review::start_by_hand(app, conn, config, &target, review).await;
+            auto_review::start_by_hand(app, keys, &target, review, key);
         }
         Launch::LogError { kind } => {
-            handle_launch_log_error(app, config, kind).await;
+            handle_launch_log_error(app, keys, &kind, key);
         }
         #[cfg(feature = "private")]
         Launch::MediaBlocked { title, error } => {
-            handle_launch_media(app, config, title, error).await;
+            handle_launch_media(app, keys, &title, &error, key);
         }
     }
 }
 
-fn open_pr_diff(app: &mut App, config: &config::Config, repo: &str, number: u64, author: &str) {
+fn open_pr_diff(
+    app: &mut App,
+    keys: &key_launch::Keys,
+    config: &config::Config,
+    repo: &str,
+    number: u64,
+    author: &str,
+) {
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
     let project = config.projects.window_project_for(&signal_repo(repo));
-    report_launch(app, show_pr_diff(&project, number, &authorship));
+    let label = domain::InvestigationWindow::pr(
+        &project,
+        number,
+        &authorship,
+        domain::PrWindowActivity::Diff,
+    )
+    .label()
+    .as_str()
+    .to_string();
+    key_launch::spawn(app, keys.launched, label, async move {
+        let shown =
+            tokio::task::spawn_blocking(move || show_pr_diff(&project, number, &authorship))
+                .await
+                .unwrap_or_else(|err| Err(anyhow::anyhow!("opening the diff stopped: {err}")));
+        terminal::launch_notice(shown)
+    });
 }
 
 fn show_pr_diff(
@@ -550,30 +609,30 @@ fn show_pr_diff(
     vacant.open(None, &[], &cmd)
 }
 
-/// Opens `window` for a session a key started and hub records nothing about. tmux brings it into
-/// view; Rex opens it beside the TUI (decision 035).
-async fn launch_in_view(
+/// Opens `window` for a session a key started and hub records nothing about, off the loop. tmux
+/// brings it into view; Rex opens it beside the TUI (decision 035).
+fn launch_in_view(
+    app: &mut App,
+    keys: &key_launch::Keys,
     launch_config: investigations::LaunchConfig,
-    window: &domain::InvestigationWindow,
+    window: domain::InvestigationWindow,
     spec: investigations::WorktreeSpec,
-    config: &config::Config,
-) -> Result<terminal::WindowPlace> {
-    investigations::launch(
-        launch_config,
-        investigations::LaunchedBy::Keypress(None),
-        window,
-        spec,
-        config,
-    )
-    .await
-}
-
-/// Puts what became of a launch in the status bar: the error, or which tab
-/// opened or was already open when the user cannot see it (decision 035).
-fn report_launch(app: &mut App, result: Result<terminal::WindowPlace>) {
-    if let Some(notice) = terminal::launch_notice(result) {
-        app.ui.flash = Some(notice);
-    }
+    key: input::KeyPress,
+) {
+    let label = window.label().as_str().to_string();
+    let config = std::sync::Arc::clone(keys.config);
+    key_launch::spawn(app, keys.launched, label, async move {
+        terminal::launch_notice(
+            investigations::launch(
+                launch_config,
+                investigations::LaunchedBy::Keypress(key, None),
+                &window,
+                spec,
+                &config,
+            )
+            .await,
+        )
+    });
 }
 
 /// The slug of a repo a signal carried as text.
@@ -627,84 +686,96 @@ fn tracked_project(
     }
 }
 
-async fn handle_launch_ci(
+fn handle_launch_ci(
     app: &mut App,
-    config: &config::Config,
-    repo: String,
-    workflow: String,
-    run_url: String,
+    keys: &key_launch::Keys,
+    repo: &str,
+    workflow: &str,
+    run_url: &str,
+    key: input::KeyPress,
 ) {
-    let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
+    let config: &config::Config = keys.config;
+    let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
-    let window = domain::InvestigationWindow::ci(&project.window_project(), &workflow);
-    let result = launch_in_view(
-        investigations::ci::config(&repo, &run_url),
-        &window,
+    let window = domain::InvestigationWindow::ci(&project.window_project(), workflow);
+    launch_in_view(
+        app,
+        keys,
+        investigations::ci::config(repo, run_url),
+        window,
         investigations::WorktreeSpec::EphemeralFresh { project },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+        key,
+    );
 }
 
-async fn handle_launch_issue(
+fn handle_launch_issue(
     app: &mut App,
-    config: &config::Config,
-    repo: String,
+    keys: &key_launch::Keys,
+    repo: &str,
     number: u64,
     author: &str,
+    key: input::KeyPress,
 ) {
+    let config: &config::Config = keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
         return;
     };
-    let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
+    let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
     let window = domain::InvestigationWindow::issue(&project.window_project(), number, &authorship);
-    let result = launch_in_view(
-        investigations::issue::config(&repo, number),
-        &window,
+    launch_in_view(
+        app,
+        keys,
+        investigations::issue::config(repo, number),
+        window,
         investigations::WorktreeSpec::EphemeralFresh { project },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+        key,
+    );
 }
 
-async fn handle_launch_security(
+fn handle_launch_security(
     app: &mut App,
-    config: &config::Config,
+    keys: &key_launch::Keys,
     package: &domain::VulnerablePackage,
+    key: input::KeyPress,
 ) {
+    let config: &config::Config = keys.config;
     let Some(project) = tracked_project(app, config, package.repo()) else {
         return;
     };
     let window =
         domain::InvestigationWindow::security(&project.window_project(), package.package());
-    let result = launch_in_view(
+    launch_in_view(
+        app,
+        keys,
         investigations::security::config(package),
-        &window,
+        window,
         investigations::WorktreeSpec::EphemeralFresh { project },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+        key,
+    );
 }
 
-async fn handle_launch_pr(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one part of the launch it opens, and the key press that asked for it"
+)]
+fn handle_launch_pr(
     app: &mut App,
-    config: &config::Config,
-    repo: String,
+    keys: &key_launch::Keys,
+    repo: &str,
     number: u64,
     ownership: PrOwnership,
     author: &str,
     head_branch: String,
+    key: input::KeyPress,
 ) {
+    let config: &config::Config = keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
-    let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
+    let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
     let window = domain::InvestigationWindow::pr(
@@ -713,18 +784,18 @@ async fn handle_launch_pr(
         &authorship,
         domain::PrWindowActivity::Investigate,
     );
-    let result = launch_in_view(
-        investigations::pr::ask_config(number, &repo, ownership, author),
-        &window,
+    launch_in_view(
+        app,
+        keys,
+        investigations::pr::ask_config(number, repo, ownership, author),
+        window,
         investigations::WorktreeSpec::PullRequest {
             project,
             number,
             head_branch,
         },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+        key,
+    );
 }
 
 /// Brings a pull request's open agent session into view: its review, whichever skill runs it,
@@ -734,7 +805,8 @@ async fn handle_launch_pr(
 /// hub starts on its own (decision 036). In tmux the reviews share one window and an investigation
 /// has another, so the order picks the review in both terminals; only Rex also tells the review
 /// skills apart.
-fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReviewTarget) {
+fn handle_show_session(app: &mut App, keys: &key_launch::Keys, target: &PrReviewTarget) {
+    let config: &config::Config = keys.config;
     let Some(authorship) = authorship(
         app,
         config,
@@ -754,17 +826,21 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
         })
         .collect();
     let subject = format!("{}#{}", window_project.short_name(), target.number);
-    let result = terminal::show(&windows, &format!("show the session for {subject}"));
-    if let Some(notice) = terminal::show_notice(result, &subject) {
-        app.ui.flash = Some(notice);
-    }
+    let shown = keys.shown.clone();
+    // The terminal calls block, each within its limit, so they run off the loop and report back.
+    drop(tokio::task::spawn_blocking(move || {
+        let result = terminal::show(&windows, &format!("show the session for {subject}"));
+        let _ = shown.blocking_send(terminal::show_notice(result, &subject));
+    }));
 }
 
-async fn handle_launch_log_error(
+fn handle_launch_log_error(
     app: &mut App,
-    config: &config::Config,
-    kind: domain::monitoring::error_kind::LogErrorKind,
+    keys: &key_launch::Keys,
+    kind: &domain::monitoring::error_kind::LogErrorKind,
+    key: input::KeyPress,
 ) {
+    let config: &config::Config = keys.config;
     let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
     };
@@ -772,9 +848,11 @@ async fn handle_launch_log_error(
         domain::monitoring::error_kind::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
         domain::monitoring::error_kind::LogOrigin::Loki => domain::AlertSource::Loki,
     };
-    let result = launch_in_view(
-        investigations::log_error::config(&kind),
-        &domain::InvestigationWindow::alert(
+    launch_in_view(
+        app,
+        keys,
+        investigations::log_error::config(kind),
+        domain::InvestigationWindow::alert(
             &tracked.window_project(),
             source,
             &kind.env,
@@ -784,10 +862,8 @@ async fn handle_launch_log_error(
             kind.tally.signature.as_untrusted().expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+        key,
+    );
 }
 
 /// A tool the PR submenu opens in the PR's worktree.
@@ -797,60 +873,77 @@ enum PrTool {
     Lazygit,
 }
 
-async fn handle_open_pr_tool(
+fn handle_open_pr_tool(
     app: &mut App,
-    config: &config::Config,
+    keys: &key_launch::Keys,
     tool: PrTool,
-    repo: String,
+    repo: &str,
     number: u64,
     author: &str,
     head_branch: String,
 ) {
+    let config: &config::Config = keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
-    let Some(project) = tracked_project(app, config, &signal_repo(&repo)) else {
+    let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
-    let result = match tool {
-        PrTool::Octo => {
-            investigations::open_in_octo(&project, number, &authorship, &head_branch).await
-        }
-        PrTool::Lazygit => {
-            investigations::open_in_lazygit(&project, number, &authorship, &head_branch).await
-        }
+    let activity = match tool {
+        PrTool::Octo => domain::PrWindowActivity::Octo,
+        PrTool::Lazygit => domain::PrWindowActivity::Lazygit,
     };
-    report_launch(app, result);
+    let label =
+        domain::InvestigationWindow::pr(&project.window_project(), number, &authorship, activity)
+            .label()
+            .as_str()
+            .to_string();
+    key_launch::spawn(app, keys.launched, label, async move {
+        let result = match tool {
+            PrTool::Octo => {
+                investigations::open_in_octo(&project, number, &authorship, &head_branch).await
+            }
+            PrTool::Lazygit => {
+                investigations::open_in_lazygit(&project, number, &authorship, &head_branch).await
+            }
+        };
+        terminal::launch_notice(result)
+    });
 }
 
 #[cfg(feature = "private")]
-async fn handle_launch_media(
+fn handle_launch_media(
     app: &mut App,
-    config: &config::Config,
-    title: domain::UntrustedText,
-    error: domain::UntrustedText,
+    keys: &key_launch::Keys,
+    title: &domain::UntrustedText,
+    error: &domain::UntrustedText,
+    key: input::KeyPress,
 ) {
-    let result = match investigations::media::config(&title, &error, &config.extra_credentials) {
-        Ok(cfg) => {
-            launch_in_view(
-                cfg,
-                // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name,
-                // never prompt text.
-                &domain::InvestigationWindow::media(title.expose()),
-                investigations::WorktreeSpec::CurrentDir,
-                config,
-            )
-            .await
+    let config: &config::Config = keys.config;
+    match investigations::media::config(title, error, &config.extra_credentials) {
+        Ok(cfg) => launch_in_view(
+            app,
+            keys,
+            cfg,
+            // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name,
+            // never prompt text.
+            domain::InvestigationWindow::media(title.expose()),
+            investigations::WorktreeSpec::CurrentDir,
+            key,
+        ),
+        Err(e) => {
+            if let Some(notice) = terminal::launch_notice(Err(e)) {
+                app.ui.flash = Some(notice);
+            }
         }
-        Err(e) => Err(e),
-    };
-    report_launch(app, result);
+    }
 }
 
 async fn handle_set_issue_labels(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones_tx: &mpsc::Sender<ClonesUpdated>,
     repo: String,
     number: u64,
     labels: Vec<String>,
@@ -865,7 +958,7 @@ async fn handle_set_issue_labels(
     {
         Ok(()) => {
             app.ui.flash = Some(format!("Marked #{number} ready for agent"));
-            request_refresh(app, config, tx, false, None);
+            request_refresh(app, config, tx, clones_tx, false, None);
         }
         Err(e) => {
             app.ui.flash = Some(format!("Could not mark #{number} ready for agent: {e}"));
@@ -877,6 +970,7 @@ async fn handle_merge_pull_request(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones_tx: &mpsc::Sender<ClonesUpdated>,
     repo: String,
     number: u64,
 ) {
@@ -885,7 +979,14 @@ async fn handle_merge_pull_request(
     {
         Ok(()) => {
             app.ui.flash = Some(format!("Merged #{number}"));
-            request_refresh(app, config, tx, true, Some(Duration::from_secs(5)));
+            request_refresh(
+                app,
+                config,
+                tx,
+                clones_tx,
+                true,
+                Some(Duration::from_secs(5)),
+            );
         }
         Err(e) => {
             app.ui.flash = Some(format!("Could not merge #{number}: {e}"));

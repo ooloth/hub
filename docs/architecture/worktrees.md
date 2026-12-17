@@ -8,13 +8,17 @@ checkout at `~/.hub/repos/<repo name>/pr-<N>/` on the PR's head branch.
 Cleanup runs as part of `fetch::run()`, which only the TUI's own refreshes call; the daemon's
 refreshes do not. After each fetch, any worktree whose
 remote tracking ref has disappeared (branch deleted on GitHub after merge or
-close) is removed automatically. See `workflows/src/fetch.rs`.
+close) is removed, unless it holds uncommitted or unpushed work or a process is
+still working in it ([the invariant](../invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
+A commit the deleted branch held counts as pushed, so a squash-merged PR's
+worktree is still removed. See `workflows/src/worktree_cleanup.rs`.
 
 CI, issue, security, Loki and GCP investigations run in detached worktrees instead, at
 `~/.hub/repos/<repo name>/investigation-<timestamp>/`. That cleanup skips them,
 because they have no branch. The investigation's window removes its worktree
-once the agent exits, unless it holds uncommitted or unpushed work, which it keeps and names
-([the invariant](../invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+once the agent exits, through `hub-tui remove-worktree-if-unused`, unless the same checks find
+work or a process in it, in which case the window says why it kept it
+([the invariant](../invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
 The launch removes it with
-`fetch::remove_investigation_worktree` when the window fails to open. A window
+`worktree_cleanup::remove_investigation_worktree` when the window fails to open. A window
 closed before the agent exits leaves its worktree behind.

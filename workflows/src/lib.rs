@@ -1,6 +1,8 @@
 //! Orchestrated workflows for the hub task and signal pipeline.
 /// One git operation at a time on a bare clone, for the refresh and the launches.
 pub(crate) mod clone_lock;
+/// When the work a caller started must be done by.
+pub mod deadline;
 /// PR investigation worktree management.
 pub mod fetch;
 /// Whether a refresh came back with anything worth caching, for every cache writer.
@@ -14,6 +16,8 @@ pub mod pr_turns;
 pub(crate) mod sources;
 /// Unified status fetch across all configured signal sources.
 pub mod status;
+/// Removing a worktree only when nothing in it would be lost.
+pub mod worktree_cleanup;
 
 /// Private feature workflows (optional integrations).
 #[cfg(feature = "private")]

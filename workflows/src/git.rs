@@ -1,12 +1,9 @@
-//! Low-level git primitives — generic wrappers around `git` subprocess calls.
+//! Small git helpers with no knowledge of hub's domain concepts (investigations, projects).
 //!
-//! This module contains only reusable git operations with no knowledge of hub's
-//! domain concepts (investigations, projects). Feature-specific worktree
-//! logic — where to put worktrees, when to clean them up, branch naming conventions —
-//! belongs in the feature's own module (`fetch.rs`), not here.
+//! Git runs only through the clone lock's runner (`clone_lock/git_run.rs`). Where worktrees go
+//! belongs in `fetch.rs`, and when they are removed in `worktree_cleanup.rs`.
 use anyhow::{Context, Result};
 use std::path::Path;
-use tokio::process::Command;
 
 /// Reads the default branch name from a bare repo's HEAD file.
 /// Returns `None` for detached HEAD or unreadable HEAD.
@@ -16,18 +13,21 @@ pub(crate) fn read_default_branch(bare: &Path) -> Option<String> {
     Some(branch.to_owned())
 }
 
-/// Runs `git worktree add <worktree> <branch>` in `bare_str`, where `branch` already
+/// Runs `git worktree add <worktree> <branch>` in `clone`, where `branch` already
 /// exists. If the add fails but the worktree directory now exists, treats it as
 /// success — another process won the race. Otherwise surfaces the original git error.
 pub(crate) async fn add_worktree_or_recover(
-    bare_str: &str,
+    clone: &crate::clone_lock::LockedClone,
     worktree: &Path,
     branch: &str,
+    deadline: crate::deadline::Deadline,
 ) -> Result<()> {
     let worktree_str = worktree.to_string_lossy();
-    let add = Command::new("git")
-        .args(["-C", bare_str, "worktree", "add", &worktree_str, branch])
-        .output()
+    let add = clone
+        .git(
+            &["worktree", "add", &worktree_str, branch],
+            deadline.limit(crate::clone_lock::GIT_LOCAL_TIMEOUT),
+        )
         .await
         .context("git worktree add invocation failed")?;
     if add.status.success() {
@@ -135,7 +135,6 @@ mod tests {
     async fn add_worktree_or_recover_succeeds_on_fresh_bare() {
         let tmp = tempfile::tempdir().unwrap();
         let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
-        let bare_str = bare.to_string_lossy().into_owned();
 
         run_git_in(&origin, &["checkout", "-b", "feat/x"]).await;
         let _ = push_commit(&origin, "x").await;
@@ -143,9 +142,16 @@ mod tests {
         run_git_in(&bare, &["branch", "pr-9", "refs/remotes/origin/feat/x"]).await;
 
         let worktree = bare.join("pr-9");
-        add_worktree_or_recover(&bare_str, &worktree, "pr-9")
-            .await
-            .unwrap();
+        add_worktree_or_recover(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            &worktree,
+            "pr-9",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
         assert!(worktree.is_dir(), "worktree must be created");
     }
 
@@ -153,12 +159,19 @@ mod tests {
     async fn add_worktree_or_recover_returns_ok_when_directory_already_exists() {
         let tmp = tempfile::tempdir().unwrap();
         let (_origin, bare) = setup_origin_and_bare(tmp.path()).await;
-        let bare_str = bare.to_string_lossy().into_owned();
 
         let worktree = bare.join("pr-7");
         std::fs::create_dir(&worktree).unwrap();
 
-        let result = add_worktree_or_recover(&bare_str, &worktree, "pr-7").await;
+        let result = add_worktree_or_recover(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            &worktree,
+            "pr-7",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await;
         assert!(result.is_ok(), "expected Ok, got {result:?}");
     }
 
@@ -166,10 +179,17 @@ mod tests {
     async fn add_worktree_or_recover_propagates_error_when_directory_absent() {
         let tmp = tempfile::tempdir().unwrap();
         let (_origin, bare) = setup_origin_and_bare(tmp.path()).await;
-        let bare_str = bare.to_string_lossy().into_owned();
 
         let worktree = bare.join("pr-nope");
-        let result = add_worktree_or_recover(&bare_str, &worktree, "nonexistent-branch").await;
+        let result = add_worktree_or_recover(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            &worktree,
+            "nonexistent-branch",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await;
         assert!(result.is_err(), "expected Err, got {result:?}");
     }
 }

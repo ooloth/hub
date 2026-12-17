@@ -23,16 +23,33 @@ impl std::fmt::Display for PauseReason {
     }
 }
 
-/// Whether automatic reviews run.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub enum AutoReviewMode {
-    /// This process starts none, or no repository has them on.
+/// Why automatic reviews are off.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum OffReason {
+    /// No repository has them on, so there is nothing to say.
     #[default]
-    Off,
+    NoRepository,
+    /// A development TUI not asked to start them.
+    DevProfile,
+    /// `HUB_AUTO_REVIEW=0` turned them off.
+    TurnedOff,
+}
+
+/// Whether automatic reviews run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AutoReviewMode {
+    /// This process starts none, with why.
+    Off(OffReason),
     /// The terminal has not answered yet, so hub does not know which sessions are open.
     StartingUp,
     /// They cannot run, with why, until that is resolved, which the status bar shows.
     Paused(PauseReason),
     /// They run.
     On,
+}
+
+impl Default for AutoReviewMode {
+    fn default() -> Self {
+        Self::Off(OffReason::NoRepository)
+    }
 }

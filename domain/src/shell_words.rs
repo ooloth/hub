@@ -1,29 +1,32 @@
 /// A shell command split into words, with heredoc bodies set aside.
 ///
 /// Heredoc bodies are prose, and prose has apostrophes that look like unbalanced quotes
-/// to a word splitter. They are removed before splitting and still scanned as part of
-/// the command text, so setting them aside loses nothing.
+/// to a word splitter, so they are removed before splitting. A caller that needs them, such as
+/// the banned-terms guard, scans the command text itself; `OutboundCall` never sees them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ShellWords {
-    pub(crate) words: Vec<Word>,
+pub struct ShellWords {
+    /// The words, in order, operators included.
+    pub words: Vec<Word>,
     /// Whether the command feeds anything a heredoc, which is a readable stdin body.
-    pub(crate) has_heredoc: bool,
+    pub has_heredoc: bool,
 }
 
 /// One shell word after quote removal, and whether the shell would expand part of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Word {
-    pub(crate) text: String,
+pub struct Word {
+    /// The word as the shell passes it on, quotes removed.
+    pub text: String,
     /// A `$` or backtick sits outside single quotes and is not escaped, so what the shell
     /// passes on is not `text`. Decided here because only here is the quoting still known.
-    pub(crate) expands: bool,
+    pub expands: bool,
     /// Some part of it was quoted, so it is text even when it reads like an operator.
-    pub(crate) quoted: bool,
+    pub quoted: bool,
 }
 
 impl ShellWords {
     /// Splits `command`, or `None` when its quoting does not parse.
-    pub(crate) fn split(command: &str) -> Option<Self> {
+    #[must_use]
+    pub fn split(command: &str) -> Option<Self> {
         let (without_bodies, has_heredoc) = set_aside_heredoc_bodies(command);
         let words = split_words(&separate_operators(&without_bodies))?;
         Some(Self { words, has_heredoc })

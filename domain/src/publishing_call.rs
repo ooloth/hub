@@ -1,8 +1,11 @@
-use super::shell_words::{ShellWords, Word};
+use crate::shell_words::{ShellWords, Word};
 
-/// The kinds of `gh` call that publish text. Each reads its body from different flags.
+/// The kinds of `gh` call that publish text.
+///
+/// Each reads its body from different flags. The banned-terms guard scans their text, and
+/// `OutboundCall` treats each as a send, so a `gh` action missing here is neither scanned nor held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PublishKind {
+pub enum PublishKind {
     /// `issue` or `pr`: create, comment, edit, review, close, merge, reopen.
     IssueOrPr,
     /// `release create` or `release edit`.
@@ -21,15 +24,16 @@ pub(crate) enum PublishKind {
 
 /// One `gh` invocation that would publish text, with the words that follow it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PublishingCall {
-    pub(crate) kind: PublishKind,
+pub struct PublishingCall {
+    /// Which kind of publishing call it is, which says where its body comes from.
+    pub kind: PublishKind,
     /// Every word after the subcommand, up to the next shell operator.
-    pub(crate) args: Vec<Word>,
+    pub args: Vec<Word>,
 }
 
 impl PublishingCall {
     /// Every publishing `gh` call in the command. Reads are never returned.
-    pub(crate) fn find_all(words: &ShellWords) -> Vec<Self> {
+    pub fn find_all(words: &ShellWords) -> Vec<Self> {
         let mut calls = Vec::new();
         let mut rest = words.words.as_slice();
         while let Some(start) = rest.iter().position(is_gh) {
@@ -50,7 +54,8 @@ fn is_gh(word: &Word) -> bool {
     word.text == "gh" || word.text.ends_with("/gh")
 }
 
-fn is_operator(word: &Word) -> bool {
+/// Whether `word` ends one command and starts the next, such as `&&` or `|`.
+pub(crate) fn is_operator(word: &Word) -> bool {
     !word.quoted
         && matches!(
             word.text.as_str(),
@@ -60,6 +65,8 @@ fn is_operator(word: &Word) -> bool {
 
 /// The publishing call `gh <invocation>` makes, if it makes one.
 fn classify(invocation: &[Word]) -> Option<PublishingCall> {
+    let invocation = without_repo_flag(invocation);
+    let invocation = invocation.as_slice();
     let group = invocation.first()?.text.as_str();
     if group == "api" {
         let args = invocation.get(1..).unwrap_or_default().to_vec();
@@ -85,6 +92,23 @@ fn classify(invocation: &[Word]) -> Option<PublishingCall> {
         kind,
         args: invocation.get(2..).unwrap_or_default().to_vec(),
     })
+}
+
+/// `invocation` without its `-R`/`--repo` flag and that flag's value, which can sit before the
+/// group or the action and so would hide which call it is.
+fn without_repo_flag(invocation: &[Word]) -> Vec<Word> {
+    let mut kept = Vec::new();
+    let mut words = invocation.iter();
+    while let Some(word) = words.next() {
+        match word.text.as_str() {
+            "-R" | "--repo" => {
+                let _value = words.next();
+            }
+            text if text.starts_with("--repo=") || (text.starts_with("-R") && text.len() > 2) => {}
+            _ => kept.push(word.clone()),
+        }
+    }
+    kept
 }
 
 /// Whether `gh api` with these arguments sends anything. An explicit method decides;
@@ -150,6 +174,16 @@ mod tests {
     #[case::api_input("gh api repos/o/r/issues --input body.json", PublishKind::Api)]
     #[case::after_an_operator("cd x && gh issue comment 1 -b body", PublishKind::IssueOrPr)]
     #[case::by_path("/opt/homebrew/bin/gh issue comment 1 -b body", PublishKind::IssueOrPr)]
+    #[case::repo_before_the_action("gh pr -R o/r comment 5 -b body", PublishKind::IssueOrPr)]
+    #[case::long_repo_before_the_action(
+        "gh pr --repo o/r review 5 --approve",
+        PublishKind::IssueOrPr
+    )]
+    #[case::joined_repo_before_the_action(
+        "gh issue --repo=o/r create -t t -b b",
+        PublishKind::IssueOrPr
+    )]
+    #[case::repo_before_the_group("gh -R o/r issue comment 1 -b body", PublishKind::IssueOrPr)]
     fn a_publishing_call_is_found(#[case] command: &str, #[case] kind: PublishKind) {
         assert_eq!(kinds(command), vec![kind]);
     }

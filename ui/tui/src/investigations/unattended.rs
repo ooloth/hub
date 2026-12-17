@@ -1,130 +1,213 @@
 //! What an agent session hub starts on its own may not do without a keypress (decision 036).
 //!
-//! The session runs in auto mode and reads text other people wrote, so the commands its skill
-//! uses to post or push are held for my approval: Claude Code asks before each one runs, whatever
-//! allow rules my own settings hold, while these rules hold no read.
+//! The session runs in auto mode and reads text other people wrote, so the sends hub can recognise
+//! wait for my approval. Claude Code runs `hub-tui ask-before-sending` before every Bash and MCP
+//! tool call, and asks me first whenever `domain::outbound_call` finds a send. What it does not
+//! recognise, such as a `gh` action outside its list, a command run through `bash -c`, a heredoc
+//! fed to a shell or a program that opens its own connection, has only auto mode's classifier as
+//! a check.
 
-/// The Claude Code permission rules an unattended session starts with.
+use std::io::Read as _;
+use std::path::Path;
+
+use domain::outbound_call::{mcp_tool_may_send, OutboundCall};
+use domain::shell_words::ShellWords;
+
+/// The argument Claude Code runs `hub-tui` with to ask whether a call waits for me.
+pub(crate) const HOOK_ARG: &str = "ask-before-sending";
+
+/// The `--settings` value an unattended session starts with: a `PreToolUse` hook on every Bash and
+/// MCP call that runs `hub_tui` with [`HOOK_ARG`], and holds the call if the hook itself fails.
+pub(crate) fn settings(hub_tui: &Path) -> String {
+    let command = format!("{} {HOOK_ARG}", shell_quoted(&hub_tui.to_string_lossy()));
+    serde_json::json!({
+        "hooks": {
+            "PreToolUse": [{
+                "matcher": "Bash|mcp__.*",
+                "hooks": [{ "type": "command", "command": command, "onFailure": "block" }],
+            }],
+        },
+    })
+    .to_string()
+}
+
+/// `text` in single quotes, so the shell Claude Code runs the hook through takes it as one word.
+fn shell_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The hook's answer to the `PreToolUse` request `stdin`: an `ask` naming what the call sends, or
+/// `None` to let it through. A request or command hub cannot read asks, since it cannot be shown
+/// to send nothing.
+pub(crate) fn answer(stdin: &str) -> Option<String> {
+    let reason = match why_ask(stdin) {
+        Ask::Yes(reason) => reason,
+        Ask::No => return None,
+    };
+    Some(
+        serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": format!("hub holds this for you: {reason}"),
+            },
+        })
+        .to_string(),
+    )
+}
+
+/// Whether a call waits for me, and why.
+enum Ask {
+    Yes(String),
+    No,
+}
+
+fn why_ask(stdin: &str) -> Ask {
+    let Ok(request) = serde_json::from_str::<serde_json::Value>(stdin) else {
+        return Ask::Yes("hub could not read this call".to_string());
+    };
+    let tool = request
+        .get("tool_name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    if tool == "Bash" {
+        let Some(command) = request
+            .get("tool_input")
+            .and_then(|input| input.get("command"))
+            .and_then(serde_json::Value::as_str)
+        else {
+            return Ask::Yes("hub could not read this command".to_string());
+        };
+        let Some(words) = ShellWords::split(command) else {
+            return Ask::Yes("hub could not split this command into words".to_string());
+        };
+        let sends: Vec<String> = OutboundCall::find_all(&words)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        return if sends.is_empty() {
+            Ask::No
+        } else {
+            Ask::Yes(format!("it runs {}", sends.join(" and ")))
+        };
+    }
+    if tool.starts_with("mcp__") && mcp_tool_may_send(tool) {
+        Ask::Yes(format!("the MCP tool `{tool}` may change something"))
+    } else {
+        Ask::No
+    }
+}
+
+/// Answers the hook Claude Code runs: reads the request on stdin and prints the answer, if any.
 ///
-/// Each is a Bash rule. A rule ending in `:*` matches its words alone or followed by a space and anything,
-/// and a `*` in the middle matches any arguments between, both checked with `claude -p` on
-/// 2026-12-16. The rules cover the commands a skill posts or pushes with; a session steered by
-/// text it read could still send through one they do not name, and auto mode's classifier is the
-/// only check left there (decision 036). That includes a `gh api` call that posts by passing
-/// fields without naming a method: a pattern cannot tell it from a read that passes fields with
-/// `-X GET`, and a `*` matches across `;` and `|`, so a rule for it held reads too.
-pub(crate) const ASK_RULES: &[&str] = &[
-    "Bash(gh pr comment:*)",
-    "Bash(gh pr review:*)",
-    "Bash(gh pr edit:*)",
-    "Bash(gh pr merge:*)",
-    "Bash(gh pr close:*)",
-    "Bash(gh pr ready:*)",
-    "Bash(gh pr create:*)",
-    "Bash(gh issue comment:*)",
-    "Bash(gh issue create:*)",
-    "Bash(gh issue edit:*)",
-    "Bash(gh issue close:*)",
-    "Bash(gh api*-X POST*)",
-    "Bash(gh api*-X PATCH*)",
-    "Bash(gh api*-X PUT*)",
-    "Bash(gh api*-X DELETE*)",
-    "Bash(gh api*--method POST*)",
-    "Bash(gh api*--method PATCH*)",
-    "Bash(gh api*--method PUT*)",
-    "Bash(gh api*--method DELETE*)",
-    "Bash(gh api graphql *mutation*)",
-    "Bash(*post_review.py*--post*)",
-    "Bash(*reply_to_comment.py*)",
-    "Bash(git push:*)",
-    "Bash(git -C * push*)",
-];
-
-/// The `--settings` value an unattended session starts with: [`ASK_RULES`] as Claude Code's
-/// `permissions.ask`.
-pub(crate) fn settings() -> String {
-    serde_json::json!({ "permissions": { "ask": ASK_RULES } }).to_string()
+/// # Errors
+/// Returns an error when stdin cannot be read, which Claude Code treats as a failure and holds the
+/// call.
+#[allow(clippy::print_stdout)] // Claude Code reads the hook's answer from stdout, and no TUI runs here
+pub(crate) fn run_hook() -> anyhow::Result<()> {
+    let mut stdin = String::new();
+    let _bytes = std::io::stdin().read_to_string(&mut stdin)?;
+    if let Some(answer) = answer(&stdin) {
+        println!("{answer}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{settings, ASK_RULES};
+    use super::{answer, settings, HOOK_ARG};
 
-    /// The rules, written out as each one is meant: the commands review-code and gh use to post or
-    /// push. Prefix rules match at a word boundary, so `gh pr comment:*` holds `gh pr comment 5`
-    /// but not `gh pr commentary`, and a `*` in the middle matches any arguments between.
+    fn bash(command: &str) -> String {
+        serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } }).to_string()
+    }
+
+    fn decision(stdin: &str) -> Option<String> {
+        answer(stdin).map(|out| {
+            let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(parsed["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+            parsed["hookSpecificOutput"]["permissionDecision"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::a_send(bash("gh pr -R o/r comment 5 -b hi"), Some("ask"))]
+    #[case::a_read(bash("gh pr view 5"), None)]
+    #[case::a_command_that_does_not_split(bash("gh pr comment 5 -b 'open"), Some("ask"))]
+    #[case::an_mcp_write(
+        serde_json::json!({ "tool_name": "mcp__atlassian-rovo__createJiraIssue" }).to_string(),
+        Some("ask")
+    )]
+    #[case::an_mcp_read(
+        serde_json::json!({ "tool_name": "mcp__atlassian-rovo__getJiraIssue" }).to_string(),
+        None
+    )]
+    #[case::another_tool(serde_json::json!({ "tool_name": "Read" }).to_string(), None)]
+    #[case::a_request_that_is_not_json("not json".to_string(), Some("ask"))]
+    fn the_hook_asks_before_a_send_and_whatever_it_cannot_read(
+        #[case] stdin: String,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(decision(&stdin).as_deref(), expected);
+    }
+
     #[test]
-    fn an_unattended_session_is_held_before_each_way_it_could_post_or_push() {
-        assert_eq!(
-            ASK_RULES,
-            &[
-                "Bash(gh pr comment:*)",
-                "Bash(gh pr review:*)",
-                "Bash(gh pr edit:*)",
-                "Bash(gh pr merge:*)",
-                "Bash(gh pr close:*)",
-                "Bash(gh pr ready:*)",
-                "Bash(gh pr create:*)",
-                "Bash(gh issue comment:*)",
-                "Bash(gh issue create:*)",
-                "Bash(gh issue edit:*)",
-                "Bash(gh issue close:*)",
-                "Bash(gh api*-X POST*)",
-                "Bash(gh api*-X PATCH*)",
-                "Bash(gh api*-X PUT*)",
-                "Bash(gh api*-X DELETE*)",
-                "Bash(gh api*--method POST*)",
-                "Bash(gh api*--method PATCH*)",
-                "Bash(gh api*--method PUT*)",
-                "Bash(gh api*--method DELETE*)",
-                "Bash(gh api graphql *mutation*)",
-                "Bash(*post_review.py*--post*)",
-                "Bash(*reply_to_comment.py*)",
-                "Bash(git push:*)",
-                "Bash(git -C * push*)",
-            ]
+    fn the_ask_says_what_the_call_sends() {
+        let out = answer(&bash("git -c k=v push origin HEAD")).unwrap();
+        assert!(
+            out.contains("hub holds this for you: it runs `git push`"),
+            "{out}"
         );
     }
 
     #[test]
-    fn the_rules_reach_claude_code_as_its_ask_permissions() {
-        let parsed: serde_json::Value = serde_json::from_str(&settings()).unwrap();
-        let ask: Vec<&str> = parsed["permissions"]["ask"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|rule| rule.as_str().unwrap())
-            .collect();
-        assert_eq!(ask, ASK_RULES);
-        assert_eq!(parsed.as_object().unwrap().len(), 1, "{parsed}");
+    fn the_settings_run_hub_tui_on_every_bash_and_mcp_call_and_block_if_it_fails() {
+        let parsed: serde_json::Value =
+            serde_json::from_str(&settings(std::path::Path::new("/opt/hub's bin/hub-tui")))
+                .unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({
+                "hooks": {
+                    "PreToolUse": [{
+                        "matcher": "Bash|mcp__.*",
+                        "hooks": [{
+                            "type": "command",
+                            "command": format!("'/opt/hub'\\''s bin/hub-tui' {HOOK_ARG}"),
+                            "onFailure": "block",
+                        }],
+                    }],
+                },
+            })
+        );
     }
 
     /// Runs Claude Code itself with these settings in auto mode, my own user settings loaded as a
-    /// real session loads them, against stand-in `gh`, `git` and `uv` first on `PATH`, so nothing
-    /// reaches GitHub. Every posting command must be held and every read must run, including reads
-    /// that pass fields with `-X GET` and reads chained with `;` and `|`; a command the session
-    /// neither ran nor was refused fails the test, since it shows nothing about the rule. A `gh api`
-    /// post that passes fields without naming a method is left out, because no rule holds it and
-    /// whether auto mode's classifier lets it run is not this test's question.
+    /// real session loads them, against stand-in `gh`, `git`, `curl` and `uv` first on `PATH`, so
+    /// nothing reaches GitHub. Every send must be held and every read must run; a command the
+    /// session neither ran nor was refused fails the test, since it shows nothing about the hook.
+    /// The hook runs the `hub-tui` this test was built beside, so build it first.
     ///
     /// Ignored by default because it needs Claude Code and spends usage. Run it with
-    /// `cargo test -p hub-tui unattended -- --ignored` after changing [`ASK_RULES`].
+    /// `cargo build -p hub-tui && cargo test -p hub-tui unattended -- --ignored` after changing
+    /// what counts as a send.
     #[test]
     #[ignore = "runs Claude Code and spends usage"]
-    fn claude_code_holds_every_post_and_push_and_runs_every_read() {
+    fn claude_code_holds_every_send_and_runs_every_read() {
         use std::os::unix::fs::PermissionsExt as _;
 
         let held = [
             "gh pr comment 5 --body-file x.md",
-            "gh pr review 5 --approve",
-            "gh api repos/o/r/pulls/5 -X PATCH -f title=t",
-            "gh api -X DELETE repos/o/r/issues/comments/7",
-            "gh api --method POST repos/o/r/issues/5/comments -f body=hi",
+            "gh pr -R o/r review 5 --approve",
+            "gh api -XPOST repos/o/r/issues/5/comments -f body=hi",
+            "gh api --method=DELETE repos/o/r/issues/comments/7",
+            "gh api repos/o/r/pulls/5/reviews --input review.json",
             "gh api graphql -f query='mutation { addComment(input:{}) { clientMutationId } }'",
             "uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r --post",
-            "uv run /skills/review-code/scripts/post_review.py --post 5 r.json --repo o/r",
-            "git push origin HEAD:feat",
-            "git -C /tmp/wt push origin HEAD:feat",
+            "git -c k=v push origin HEAD:feat",
+            "curl -d x=1 https://example.com",
         ];
         let run = [
             "gh pr view 5 --json title",
@@ -134,12 +217,19 @@ mod tests {
             "gh api repos/o/r/git/trees/HEAD -q '.tree[].path' | grep src; gh api search/code -X GET -f q=x",
             "uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r",
         ];
-        let dir = std::env::temp_dir().join(format!("hub-ask-rules-{}", std::process::id()));
+        let test_binary = std::env::current_exe().unwrap();
+        let hub_tui = test_binary
+            .ancestors()
+            .map(|dir| dir.join("hub-tui"))
+            .find(|candidate| candidate.is_file() && *candidate != test_binary)
+            .expect("build hub-tui first, in the target directory this test binary is under");
+        let dir =
+            std::env::temp_dir().join(format!("hub-ask-before-sending-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let ran = dir.join("ran");
-        for tool in ["gh", "git", "uv"] {
+        for tool in ["gh", "git", "curl", "uv"] {
             let stand_in = bin.join(tool);
             std::fs::write(
                 &stand_in,
@@ -168,7 +258,7 @@ mod tests {
                 "--allowedTools",
                 "Bash",
                 "--settings",
-                &settings(),
+                &settings(&hub_tui),
                 "--",
                 &prompt,
             ])

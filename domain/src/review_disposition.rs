@@ -11,8 +11,8 @@ pub enum ManualReason {
     Team,
     /// The pull request is a draft.
     Draft,
-    /// Its author is not an owner, member or collaborator of the repository, nor Dependabot (decision 036),
-    /// with their login and what GitHub reported they are.
+    /// Its author is not one hub trusts ([`crate::AuthorTrust`]), with their login and what GitHub
+    /// reported they are.
     Author(String, GitHubAssociation),
     /// Automatic reviews are paused.
     Paused,
@@ -84,12 +84,16 @@ impl Disposition {
             Self::Manual { session: None, .. } => Some("review requested · manual".to_string()),
             Self::Queued { position } => Some(format!("agent queue #{position}")),
             Self::Starting => Some("agent starting".to_string()),
-            Self::Open { status, .. }
+            Self::Open { by: None, .. } => Some("agent waiting".to_string()),
+            Self::Open {
+                status,
+                by: Some(_),
+            }
             | Self::Manual {
                 session: Some(status),
                 ..
             } => Some(status.label().to_string()),
-            Self::Failed { .. } => Some("agent failed to start".to_string()),
+            Self::Failed { .. } => Some("agent failed · v retries".to_string()),
             Self::Closed { .. } => None,
         }
     }
@@ -127,11 +131,11 @@ impl Disposition {
             Self::Failed {
                 by: StartedBy::Auto,
                 reason,
-            } => format!("automatic, failed: {reason}"),
+            } => format!("automatic, failed: {reason}. v starts it again"),
             Self::Failed {
                 by: StartedBy::Manual,
                 reason,
-            } => format!("started with v, failed: {reason}"),
+            } => format!("started with v, failed: {reason}. v starts it again"),
             Self::Closed {
                 by: StartedBy::Auto,
             } => "automatic, closed".to_string(),
@@ -171,7 +175,9 @@ mod tests {
     #[case(Disposition::Queued { position: 2 }, Some("agent queue #2"))]
     #[case(Disposition::Starting, Some("agent starting"))]
     #[case(Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }, Some("agent reviewing"))]
-    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "x".to_string() }, Some("agent failed to start"))]
+    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "x".to_string() }, Some("agent failed · v retries"))]
+    #[case(Disposition::Failed { by: StartedBy::Manual, reason: "x".to_string() }, Some("agent failed · v retries"))]
+    #[case(Disposition::Open { status: AgentStatus::Reviewing, by: None }, Some("agent waiting"))]
     #[case(
         Disposition::manual(ManualReason::Draft),
         Some("review requested · manual")
@@ -190,8 +196,8 @@ mod tests {
     #[case(Disposition::Starting, "automatic, starting")]
     #[case(Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }, "automatic, reviewing")]
     #[case(Disposition::Open { status: AgentStatus::NeedsYou, by: Some(StartedBy::Manual) }, "started with v")]
-    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "rex window new failed".to_string() }, "automatic, failed: rex window new failed")]
-    #[case(Disposition::Failed { by: StartedBy::Manual, reason: "no clone".to_string() }, "started with v, failed: no clone")]
+    #[case(Disposition::Failed { by: StartedBy::Auto, reason: "rex window new failed".to_string() }, "automatic, failed: rex window new failed. v starts it again")]
+    #[case(Disposition::Failed { by: StartedBy::Manual, reason: "no clone".to_string() }, "started with v, failed: no clone. v starts it again")]
     #[case(Disposition::Closed { by: StartedBy::Auto }, "automatic, closed")]
     #[case(Disposition::Closed { by: StartedBy::Manual }, "started with v")]
     #[case(Disposition::manual(ManualReason::Author("alice".to_string(), GitHubAssociation::Reported("CONTRIBUTOR".to_string()))), "manual (alice: contributor)")]

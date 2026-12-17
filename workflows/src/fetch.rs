@@ -3,19 +3,19 @@
 //! This covers fetching each tracked repository, its default-branch worktree,
 //! PR worktrees, and detached investigation worktrees.
 //!
-//! A PR worktree is removed when its remote head branch is deleted. An
-//! investigation worktree is removed by its window's command when the agent
-//! exits and it holds no uncommitted or unpushed work, or by
-//! `remove_investigation_worktree` when the window never opened.
+//! A PR worktree is removed when its remote head branch is deleted, and an
+//! investigation worktree by its window's command when the agent exits, each
+//! only when nothing in it would be lost (`crate::worktree_cleanup`). A launch
+//! whose window never opened removes its worktree with
+//! `worktree_cleanup::remove_investigation_worktree`.
 //! See `docs/architecture/worktrees.md`.
 
+use crate::clone_lock::{LockedClone, GIT_LOCAL_TIMEOUT, LOCK_WAIT};
+use crate::deadline::Deadline;
+use crate::git::{add_worktree_or_recover, read_default_branch};
 use anyhow::{Context, Result};
 use domain::RepoSlug;
 use std::{path::Path, path::PathBuf};
-use tokio::process::Command;
-
-use crate::clone_lock::{CloneLock, LOCK_WAIT};
-use crate::git::{add_worktree_or_recover, read_default_branch};
 
 /// The `~/.hub/repos` directory where bare git repositories are stored.
 ///
@@ -36,22 +36,45 @@ pub fn bare_clone(repo: &RepoSlug) -> PathBuf {
 /// Creates or updates a bare clone for each project under `~/.hub/repos/<repo name>/`.
 ///
 /// On each call, fetches latest refs and prunes deleted remote branches. After
-/// fetching, removes any linked worktrees whose remote tracking ref is gone
-/// (indicating a merged or closed PR branch).
+/// fetching, removes each linked worktree whose remote tracking ref is gone
+/// (a merged or closed PR branch), unless something in it would be lost.
+///
+/// Every project is tried, and each one whose clone or worktrees could not be updated is returned
+/// with why, so one failure neither stops the rest nor goes unreported.
 ///
 /// # Errors
-/// Returns an error if any git operation fails.
-pub async fn run(projects: &[(String, RepoSlug)]) -> Result<()> {
-    let dir = repos_dir();
-    tokio::fs::create_dir_all(&dir)
+/// Returns an error only when `~/.hub/repos` itself cannot be made.
+pub async fn run(projects: &[(String, RepoSlug)]) -> Result<Vec<CloneUpdateFailure>> {
+    run_in(&repos_dir(), projects).await
+}
+
+/// A project whose clone or worktrees could not be updated, and why.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CloneUpdateFailure {
+    /// The project's name in `hub.toml`.
+    pub project: String,
+    /// The error, with its whole chain.
+    pub reason: String,
+}
+
+/// [`run`], with the clones under `repos_dir`.
+async fn run_in(
+    repos_dir: &Path,
+    projects: &[(String, RepoSlug)],
+) -> Result<Vec<CloneUpdateFailure>> {
+    tokio::fs::create_dir_all(repos_dir)
         .await
-        .context("failed to create ~/.hub/repos")?;
-
+        .with_context(|| format!("failed to create {}", repos_dir.display()))?;
+    let mut failures = Vec::new();
     for (name, repo) in projects {
-        fetch_project(name, repo, &dir).await?;
+        if let Err(err) = fetch_project(name, repo, repos_dir, Deadline::unbounded()).await {
+            failures.push(CloneUpdateFailure {
+                project: name.clone(),
+                reason: format!("{err:#}"),
+            });
+        }
     }
-
-    Ok(())
+    Ok(failures)
 }
 
 fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
@@ -72,66 +95,43 @@ fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
     path
 }
 
-async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<()> {
+async fn fetch_project(
+    name: &str,
+    repo: &RepoSlug,
+    repos_dir: &Path,
+    deadline: Deadline,
+) -> Result<()> {
     let dir = bare_clone_path(repos_dir, repo);
-    let dir_str = dir.to_string_lossy().into_owned();
-    let _lock = CloneLock::acquire(&dir, LOCK_WAIT).await?;
+    let clone = LockedClone::acquire(&dir, deadline.limit(LOCK_WAIT)).await?;
 
     if dir.exists() {
-        let out = output_within(
-            Command::new("git").args(["-C", &dir_str, "fetch", "--prune", "origin"]),
-            GIT_FETCH_TIMEOUT,
-        )
-        .await
-        .with_context(|| format!("git fetch failed for {name}"))?;
+        // Where each remote branch pointed before this fetch prunes the deleted ones, so a merged
+        // pull request's commits still count as pushed once its branch is gone.
+        let known_heads = remote_heads(&clone, deadline).await?;
+        let out = clone
+            .git(
+                &["fetch", "--prune", "origin"],
+                deadline.limit(GIT_FETCH_TIMEOUT),
+            )
+            .await
+            .with_context(|| format!("git fetch failed for {name}"))?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             anyhow::bail!("git fetch failed for {name}: {stderr}");
         }
-        clean_merged_worktrees(&dir_str).await?;
+        clean_merged_worktrees(&clone, &known_heads, deadline).await?;
     } else {
-        let ssh_url = format!("git@github.com:{repo}.git");
-        let out = output_within(
-            Command::new("git").args(["clone", "--bare", &ssh_url, &dir_str]),
-            GIT_CLONE_TIMEOUT,
-        )
-        .await
-        .with_context(|| format!("git clone failed for {name}"))?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            anyhow::bail!("git clone failed for {name}: {stderr}");
-        }
-        // Reconfigure the refspec so subsequent fetches go into refs/remotes/origin/*
-        // rather than refs/heads/*. This avoids git refusing to update a branch that
-        // is checked out in the default-branch worktree.
-        let cfg = Command::new("git")
-            .args([
-                "-C",
-                &dir_str,
-                "config",
-                "remote.origin.fetch",
-                "+refs/heads/*:refs/remotes/origin/*",
-            ])
-            .output()
+        clone
+            .clone_from(
+                &format!("git@github.com:{repo}.git"),
+                deadline,
+                GIT_CLONE_TIMEOUT,
+                GIT_FETCH_TIMEOUT,
+            )
             .await
-            .with_context(|| format!("git config refspec failed for {name}"))?;
-        if !cfg.status.success() {
-            let stderr = String::from_utf8_lossy(&cfg.stderr);
-            anyhow::bail!("git config refspec failed for {name}: {stderr}");
-        }
-        // Populate refs/remotes/origin/* with the new refspec.
-        let fetch = output_within(
-            Command::new("git").args(["-C", &dir_str, "fetch", "origin"]),
-            GIT_FETCH_TIMEOUT,
-        )
-        .await
-        .with_context(|| format!("initial git fetch failed for {name}"))?;
-        if !fetch.status.success() {
-            let stderr = String::from_utf8_lossy(&fetch.stderr);
-            anyhow::bail!("initial git fetch failed for {name}: {stderr}");
-        }
+            .with_context(|| format!("cloning {name} failed"))?;
     }
-    ensure_default_branch_worktree(&dir).await?;
+    ensure_default_branch_worktree(&clone, deadline).await?;
 
     Ok(())
 }
@@ -145,10 +145,17 @@ async fn fetch_project(name: &str, repo: &RepoSlug, repos_dir: &Path) -> Result<
 /// (`pull/<number>/head`), a `git worktree add`, and setting the upstream tracking
 /// branch so `git push` targets the real PR branch, not a phantom `origin/pr-<number>`.
 ///
+/// Every wait stops in time for `deadline`.
+///
 /// # Errors
 /// Returns an error if a git operation fails.
-pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> Result<PathBuf> {
-    ensure_pr_worktree_within(bare, number, head_branch, GIT_FETCH_TIMEOUT).await
+pub async fn ensure_pr_worktree(
+    bare: &Path,
+    number: u64,
+    head_branch: &str,
+    deadline: Deadline,
+) -> Result<PathBuf> {
+    ensure_pr_worktree_within(bare, number, head_branch, GIT_FETCH_TIMEOUT, deadline).await
 }
 
 /// How long any `git fetch` hub runs in a bare clone may take before it fails instead of waiting
@@ -162,27 +169,23 @@ const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60
 /// `clone_lock::LOCK_WAIT`.
 const GIT_CLONE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 
-/// [`ensure_pr_worktree`], with each `git fetch` given `limit` to finish.
+/// [`ensure_pr_worktree`], with each `git fetch` given up to `limit` to finish.
 async fn ensure_pr_worktree_within(
     bare: &Path,
     number: u64,
     head_branch: &str,
     limit: std::time::Duration,
+    deadline: Deadline,
 ) -> Result<PathBuf> {
-    let bare_str = bare.to_string_lossy().into_owned();
     let branch = format!("pr-{number}");
     let worktree = bare.join(&branch);
-    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
+    let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
 
     let worktree_exists = worktree.is_dir();
 
     // Update all remote tracking refs. Non-fatal on re-entry: a failed fetch, or one that
-    // stalls for up to `GIT_FETCH_TIMEOUT`, still leaves the existing worktree to be used.
-    let fetch_all = output_within(
-        Command::new("git").args(["-C", &bare_str, "fetch", "origin"]),
-        limit,
-    )
-    .await;
+    // stalls until its limit, still leaves the existing worktree to be used.
+    let fetch_all = clone.git(&["fetch", "origin"], deadline.limit(limit)).await;
 
     if worktree_exists {
         return Ok(worktree);
@@ -199,88 +202,38 @@ async fn ensure_pr_worktree_within(
         }
     }
 
-    let fetch = output_within(
-        Command::new("git").args([
-            "-C",
-            &bare_str,
-            "fetch",
-            "origin",
-            &format!("pull/{number}/head:{branch}"),
-        ]),
-        limit,
-    )
-    .await
-    .context("git fetch PR ref failed")?;
+    let pull_ref = format!("pull/{number}/head:{branch}");
+    let fetch = clone
+        .git(&["fetch", "origin", &pull_ref], deadline.limit(limit))
+        .await
+        .context("git fetch PR ref failed")?;
     if !fetch.status.success() {
         let stderr = String::from_utf8_lossy(&fetch.stderr);
         anyhow::bail!("git fetch PR ref failed for #{number}: {stderr}");
     }
 
-    add_worktree_or_recover(&bare_str, &worktree, &branch)
+    add_worktree_or_recover(&clone, &worktree, &branch, deadline)
         .await
         .with_context(|| format!("git worktree add failed for PR #{number}"))?;
 
     // Set upstream so `git push` targets the real PR branch, not origin/pr-<number>.
     let upstream = format!("origin/{head_branch}");
-    let _ = Command::new("git")
-        .args([
-            "-C",
-            &bare_str,
-            "branch",
-            "--set-upstream-to",
-            &upstream,
-            &branch,
-        ])
-        .output()
+    let _ = clone
+        .git(
+            &["branch", "--set-upstream-to", &upstream, &branch],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
         .await;
 
     Ok(worktree)
 }
 
-/// Runs `command` to the end, or stops it and fails once `limit` has passed. The TUI's blocking
-/// twin is `output_within` in `ui/tui/src/terminal/process.rs`.
-///
-/// git runs in a process group of its own, so stopping it also stops what it started, such as
-/// `ssh`, which would otherwise run on after the launch had failed.
-async fn output_within(
-    command: &mut Command,
-    limit: std::time::Duration,
-) -> Result<std::process::Output> {
-    let child = command
-        .process_group(0)
-        .kill_on_drop(true)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .context("failed to run git")?;
-    let group = child.id();
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
-        Ok(out) => out.context("failed to run git"),
-        Err(_) => {
-            if let Some(group) = group {
-                stop_group(group).await;
-            }
-            anyhow::bail!("git timed out after {}s", limit.as_secs_f32())
-        }
-    }
-}
-
-/// Sends SIGKILL to every process in group `group`. A group that has already exited leaves
-/// nothing to stop, so a failure is not reported.
-async fn stop_group(group: u32) {
-    let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{group}")])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await;
-}
-
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
 ///
 /// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
-/// its agent exits, unless it holds work that is not pushed
-/// (`docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md`), or
-/// [`remove_investigation_worktree`] when that window never opened.
+/// its agent exits, unless something in it would be lost
+/// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`), or
+/// [`crate::worktree_cleanup::remove_investigation_worktree`] when that window never opened.
 ///
 /// Every investigation that runs in a repository uses this at launch, because the agent
 /// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
@@ -288,24 +241,26 @@ async fn stop_group(group: u32) {
 /// unconditionally by every TUI refresh, so it is not safe for any agent that runs
 /// longer than the refresh interval.
 ///
+/// Every wait stops in time for `deadline`.
+///
 /// # Errors
 /// Returns an error if a git or filesystem operation fails.
-pub async fn fetch_and_create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
-    let bare_str = bare.to_string_lossy().into_owned();
-    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
+pub async fn fetch_and_create_investigation_worktree(
+    bare: &Path,
+    deadline: Deadline,
+) -> Result<PathBuf> {
+    let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
 
-    let fetch = output_within(
-        Command::new("git").args(["-C", &bare_str, "fetch", "origin"]),
-        GIT_FETCH_TIMEOUT,
-    )
-    .await
-    .context("git fetch origin failed")?;
+    let fetch = clone
+        .git(&["fetch", "origin"], deadline.limit(GIT_FETCH_TIMEOUT))
+        .await
+        .context("git fetch origin failed")?;
     if !fetch.status.success() {
         let stderr = String::from_utf8_lossy(&fetch.stderr);
         anyhow::bail!("git fetch origin failed: {stderr}");
     }
 
-    create_investigation_worktree(bare).await
+    create_investigation_worktree(&clone, deadline).await
 }
 
 /// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`. Only
@@ -313,7 +268,8 @@ pub async fn fetch_and_create_investigation_worktree(bare: &Path) -> Result<Path
 ///
 /// # Errors
 /// Returns an error if a git or filesystem operation fails.
-async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
+async fn ensure_default_branch_worktree(clone: &LockedClone, deadline: Deadline) -> Result<()> {
+    let bare = clone.path();
     let bare_str = bare.to_string_lossy().into_owned();
     let branch = read_default_branch(bare)
         .ok_or_else(|| anyhow::anyhow!("could not detect default branch in {bare_str}"))?;
@@ -321,9 +277,11 @@ async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
     let worktree_str = worktree.to_string_lossy().into_owned();
 
     if !worktree.is_dir() {
-        let add = Command::new("git")
-            .args(["-C", &bare_str, "worktree", "add", &worktree_str, &branch])
-            .output()
+        let add = clone
+            .git(
+                &["worktree", "add", &worktree_str, &branch],
+                deadline.limit(GIT_LOCAL_TIMEOUT),
+            )
             .await
             .with_context(|| format!("git worktree add failed for {branch}"))?;
         if !add.status.success() {
@@ -332,15 +290,13 @@ async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
         }
     }
 
-    let reset = Command::new("git")
-        .args([
-            "-C",
-            &worktree_str,
-            "reset",
-            "--hard",
-            &format!("origin/{branch}"),
-        ])
-        .output()
+    let origin_branch = format!("origin/{branch}");
+    let reset = clone
+        .git_in(
+            &worktree,
+            &["reset", "--hard", &origin_branch],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
         .await
         .with_context(|| format!("git reset failed for {branch} worktree"))?;
     if !reset.status.success() {
@@ -352,9 +308,12 @@ async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
         anyhow::bail!("git reset failed for {branch} worktree: {stderr}");
     }
 
-    let clean = Command::new("git")
-        .args(["-C", &worktree_str, "clean", "-fd"])
-        .output()
+    let clean = clone
+        .git_in(
+            &worktree,
+            &["clean", "-fd"],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
         .await
         .with_context(|| format!("git clean failed for {branch} worktree"))?;
     if !clean.status.success() {
@@ -372,8 +331,8 @@ async fn ensure_default_branch_worktree(bare: &Path) -> Result<()> {
 ///
 /// # Errors
 /// Returns an error if a git operation fails.
-async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
-    let bare_str = bare.to_string_lossy().into_owned();
+async fn create_investigation_worktree(clone: &LockedClone, deadline: Deadline) -> Result<PathBuf> {
+    let bare = clone.path();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -381,16 +340,11 @@ async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     let worktree = bare.join(format!("investigation-{ts}"));
     let worktree_str = worktree.to_string_lossy().into_owned();
 
-    let add = Command::new("git")
-        .args([
-            "-C",
-            &bare_str,
-            "worktree",
-            "add",
-            "--detach",
-            &worktree_str,
-        ])
-        .output()
+    let add = clone
+        .git(
+            &["worktree", "add", "--detach", &worktree_str],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
         .await
         .context("git worktree add failed for investigation")?;
     if !add.status.success() {
@@ -401,39 +355,42 @@ async fn create_investigation_worktree(bare: &Path) -> Result<PathBuf> {
     Ok(worktree)
 }
 
-/// Removes an investigation worktree from `bare`, whatever it holds.
-///
-/// Only for a launch that created the worktree and then could not open the window that was to
-/// remove it, since nothing could have been written there. A window that opened removes its
-/// worktree only when it holds no unpushed work.
-///
-/// # Errors
-/// Returns an error if git cannot remove it, with git's stderr.
-pub async fn remove_investigation_worktree(bare: &Path, worktree: &Path) -> Result<()> {
-    let _lock = CloneLock::acquire(bare, LOCK_WAIT).await?;
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(bare)
-        .args(["worktree", "remove", "--force"])
-        .arg(worktree)
-        .output()
+/// The commit each `origin/*` branch points at, as the clone has it now.
+async fn remote_heads(clone: &LockedClone, deadline: Deadline) -> Result<Vec<String>> {
+    let out = clone
+        .git(
+            &[
+                "for-each-ref",
+                "--format=%(objectname)",
+                "refs/remotes/origin",
+            ],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
         .await
-        .with_context(|| format!("git worktree remove failed for {}", worktree.display()))?;
+        .context("git for-each-ref failed")?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
         anyhow::bail!(
-            "git worktree remove failed for {}: {}",
-            worktree.display(),
-            stderr.trim()
+            "git for-each-ref failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(())
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect())
 }
 
-async fn clean_merged_worktrees(bare_dir: &str) -> Result<()> {
-    let out = Command::new("git")
-        .args(["-C", bare_dir, "worktree", "list", "--porcelain"])
-        .output()
+/// Removes each worktree whose branch is gone from origin, when nothing in it would be lost.
+/// `known_heads` are commits origin held before the fetch pruned its deleted branches, which
+/// count as pushed.
+async fn clean_merged_worktrees(
+    clone: &LockedClone,
+    known_heads: &[String],
+    deadline: Deadline,
+) -> Result<()> {
+    let local = || deadline.limit(GIT_LOCAL_TIMEOUT);
+    let out = clone
+        .git(&["worktree", "list", "--porcelain"], local())
         .await
         .context("git worktree list failed")?;
 
@@ -445,9 +402,9 @@ async fn clean_merged_worktrees(bare_dir: &str) -> Result<()> {
 
         // Skip branches that were never pushed: no upstream means the missing
         // remote tracking ref is expected, not a signal that the branch was merged.
-        let has_upstream = Command::new("git")
-            .args(["-C", bare_dir, "config", &format!("branch.{branch}.remote")])
-            .output()
+        let remote_key = format!("branch.{branch}.remote");
+        let has_upstream = clone
+            .git(&["config", &remote_key], local())
             .await
             .context("git config branch.remote check failed")?
             .status
@@ -459,9 +416,9 @@ async fn clean_merged_worktrees(bare_dir: &str) -> Result<()> {
         // PR worktrees use a local name like `pr-N` but track the real head
         // branch (e.g. `origin/feat/my-pr`). Read branch.<branch>.merge to find
         // the actual tracked branch rather than assuming it matches the local name.
-        let merge_out = Command::new("git")
-            .args(["-C", bare_dir, "config", &format!("branch.{branch}.merge")])
-            .output()
+        let merge_key = format!("branch.{branch}.merge");
+        let merge_out = clone
+            .git(&["config", &merge_key], local())
             .await
             .context("git config branch.merge check failed")?;
         let tracking_branch = if merge_out.status.success() {
@@ -475,20 +432,21 @@ async fn clean_merged_worktrees(bare_dir: &str) -> Result<()> {
         };
 
         let remote_ref = format!("refs/remotes/origin/{tracking_branch}");
-        let ref_gone = !Command::new("git")
-            .args(["-C", bare_dir, "rev-parse", "--verify", &remote_ref])
-            .output()
+        let ref_gone = !clone
+            .git(&["rev-parse", "--verify", &remote_ref], local())
             .await
             .context("git rev-parse failed")?
             .status
             .success();
 
         if ref_gone {
-            let _ = Command::new("git")
-                .args(["-C", bare_dir, "worktree", "remove", "--force", &wt_path])
-                .output()
-                .await
-                .context("git worktree remove failed")?;
+            let _ = crate::worktree_cleanup::remove_if_unused(
+                clone,
+                Path::new(&wt_path),
+                known_heads,
+                deadline,
+            )
+            .await?;
         }
     }
 
@@ -527,19 +485,6 @@ mod tests {
         git_rev_parse, push_commit, run_git, run_git_in, setup_origin_and_bare,
     };
 
-    /// Every git command hub bounds reads the same way when it runs out of time, a clone as much
-    /// as a fetch, and the caller's context names which one it was.
-    #[tokio::test]
-    async fn a_git_command_past_its_limit_says_git_timed_out() {
-        let err = output_within(
-            Command::new("sleep").arg("5"),
-            std::time::Duration::from_millis(100),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(err.to_string(), "git timed out after 0.1s");
-    }
-
     proptest::proptest! {
         /// Every launch finds a clone by this path, so for any repository it
         /// must be the repository's own directory, directly inside `repos_dir`,
@@ -568,13 +513,141 @@ mod tests {
         run_git_in(&bare, &["remote", "add", "origin", "ext::sleep 30"]).await;
 
         let started = std::time::Instant::now();
-        let result =
-            ensure_pr_worktree_within(&bare, 7, "feature", std::time::Duration::from_millis(300))
-                .await;
+        let result = ensure_pr_worktree_within(
+            &bare,
+            7,
+            "feature",
+            std::time::Duration::from_millis(300),
+            Deadline::unbounded(),
+        )
+        .await;
 
         let message = format!("{:#}", result.unwrap_err());
         assert!(message.contains("timed out"), "{message}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    /// A launch whose deadline is nearer than the fetch's own limit fails at the deadline, naming
+    /// the fetch, rather than running on until the launch as a whole gives up.
+    #[tokio::test]
+    async fn a_fetch_stops_at_the_launch_deadline_and_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bare = tmp.path().join("hung.git");
+        run_git(&["init", "--bare", "-q", bare.to_str().unwrap()]).await;
+        run_git_in(&bare, &["config", "protocol.ext.allow", "always"]).await;
+        run_git_in(&bare, &["remote", "add", "origin", "ext::sleep 30"]).await;
+
+        let started = std::time::Instant::now();
+        let result = ensure_pr_worktree(
+            &bare,
+            7,
+            "feature",
+            Deadline::after(std::time::Duration::from_millis(300)),
+        )
+        .await;
+
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(message.contains("git fetch timed out"), "{message}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// One project whose clone cannot be fetched is reported, and the next project is still
+    /// updated, rather than the first failure stopping the rest.
+    #[tokio::test]
+    async fn every_project_is_updated_and_each_failure_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repos = tmp.path().join("repos");
+        std::fs::create_dir(&repos).unwrap();
+        let (origin, _bare) = setup_origin_and_bare(&repos).await;
+        let broken = repos.join("broken");
+        run_git(&[
+            "clone",
+            "--bare",
+            "-q",
+            &repos.join("bare").to_string_lossy(),
+            &broken.to_string_lossy(),
+        ])
+        .await;
+        run_git_in(
+            &broken,
+            &["remote", "set-url", "origin", "/nonexistent/origin"],
+        )
+        .await;
+        let newer = push_commit(&origin, "newer").await;
+
+        let failures = run_in(
+            &repos,
+            &[
+                ("broken".to_string(), "o/broken".parse().unwrap()),
+                ("bare".to_string(), "o/bare".parse().unwrap()),
+            ],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            failures
+                .iter()
+                .map(|failure| failure.project.as_str())
+                .collect::<Vec<_>>(),
+            vec!["broken"]
+        );
+        assert!(
+            failures[0].reason.contains("git fetch failed for broken"),
+            "{failures:?}"
+        );
+        assert_eq!(
+            git_rev_parse(&repos.join("bare"), "refs/remotes/origin/main").await,
+            newer,
+            "the project after the failing one was not fetched"
+        );
+    }
+
+    /// Each way a refresh or launch reaches a clone waits while another hub process holds the
+    /// clone's lock, and says so once its deadline is up.
+    #[tokio::test]
+    async fn every_way_into_a_clone_waits_for_another_process_holding_its_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let worktree = bare.join("investigation-held");
+        let mut holder =
+            crate::clone_lock::test_support::hold_in_another_process(&bare, tmp.path()).await;
+        let soon = || Deadline::after(std::time::Duration::from_millis(300));
+        let repo: RepoSlug = "o/bare".parse().unwrap();
+        let refused = [
+            (
+                "refresh",
+                fetch_project("bare", &repo, tmp.path(), soon()).await.err(),
+            ),
+            (
+                "investigation worktree",
+                fetch_and_create_investigation_worktree(&bare, soon())
+                    .await
+                    .err(),
+            ),
+            (
+                "worktree removal",
+                crate::worktree_cleanup::remove_investigation_worktree(&bare, &worktree, soon())
+                    .await
+                    .err(),
+            ),
+            (
+                "PR worktree",
+                ensure_pr_worktree(&bare, 7, "main", soon()).await.err(),
+            ),
+        ];
+        holder.kill().unwrap();
+        let _ = holder.wait();
+        for (way, error) in refused {
+            let message = match error {
+                Some(error) => format!("{error:#}"),
+                None => String::new(),
+            };
+            assert!(
+                message.contains("waited"),
+                "{way} did not wait for the lock: {message:?}"
+            );
+        }
     }
 
     /// Giving up on a fetch stops what git started too: its transport helper, such as `ssh`, would
@@ -592,9 +665,14 @@ mod tests {
         );
         run_git_in(&bare, &["remote", "add", "origin", &remote]).await;
 
-        let result =
-            ensure_pr_worktree_within(&bare, 7, "feature", std::time::Duration::from_millis(500))
-                .await;
+        let result = ensure_pr_worktree_within(
+            &bare,
+            7,
+            "feature",
+            std::time::Duration::from_millis(500),
+            Deadline::unbounded(),
+        )
+        .await;
         assert!(result.is_err());
 
         let pid = std::fs::read_to_string(&pid_file).unwrap();
@@ -631,8 +709,14 @@ mod tests {
         run_git_in(&bare, &["remote", "set-url", "origin", &remote]).await;
 
         let started = std::time::Instant::now();
-        let result =
-            ensure_pr_worktree_within(&bare, 7, "main", std::time::Duration::from_secs(2)).await;
+        let result = ensure_pr_worktree_within(
+            &bare,
+            7,
+            "main",
+            std::time::Duration::from_secs(2),
+            Deadline::unbounded(),
+        )
+        .await;
 
         let message = format!("{:#}", result.unwrap_err());
         assert!(
@@ -671,7 +755,9 @@ mod tests {
         let launches: Vec<_> = (1..=6)
             .map(|pr| {
                 let bare = bare.clone();
-                tokio::spawn(async move { ensure_pr_worktree(&bare, pr, "main").await })
+                tokio::spawn(async move {
+                    ensure_pr_worktree(&bare, pr, "main", Deadline::unbounded()).await
+                })
             })
             .collect();
         for launch in launches {
@@ -694,7 +780,9 @@ mod tests {
 
         let message = format!(
             "{:#}",
-            ensure_pr_worktree(&bare, 7, "feature").await.unwrap_err()
+            ensure_pr_worktree(&bare, 7, "feature", Deadline::unbounded())
+                .await
+                .unwrap_err()
         );
         assert!(message.contains("no-such-origin"), "{message}");
     }
@@ -705,14 +793,25 @@ mod tests {
     async fn an_investigation_worktree_is_removed_with_its_record() {
         let tmp = tempfile::tempdir().unwrap();
         let (_origin, bare) = setup_origin_and_bare(tmp.path()).await;
-        let worktree = create_investigation_worktree(&bare).await.unwrap();
+        let worktree = create_investigation_worktree(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
 
-        remove_investigation_worktree(&bare, &worktree)
-            .await
-            .unwrap();
+        crate::worktree_cleanup::remove_investigation_worktree(
+            &bare,
+            &worktree,
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
 
         assert!(!worktree.exists(), "{} is still there", worktree.display());
-        let list = Command::new("git")
+        let list = tokio::process::Command::new("git")
             .args([
                 "-C",
                 &bare.to_string_lossy(),
@@ -747,7 +846,9 @@ mod tests {
             "setup: bare should be stale before the call"
         );
 
-        let _ = ensure_pr_worktree(&bare, 42, "feat/test").await.unwrap();
+        let _ = ensure_pr_worktree(&bare, 42, "feat/test", Deadline::unbounded())
+            .await
+            .unwrap();
 
         let after = git_rev_parse(&bare, "refs/remotes/origin/main").await;
         assert_eq!(
@@ -843,13 +944,20 @@ mod tests {
 
     #[tokio::test]
     async fn clean_merged_worktrees_preserves_pr_worktree_while_head_branch_alive() {
+        let known_heads: Vec<String> = Vec::new();
         let tmp = tempfile::tempdir().unwrap();
         let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
         let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
 
-        clean_merged_worktrees(&bare.to_string_lossy())
-            .await
-            .unwrap();
+        clean_merged_worktrees(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            &known_heads,
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
 
         assert!(
             wt.is_dir(),
@@ -865,16 +973,86 @@ mod tests {
         let origin_str = origin.to_string_lossy().into_owned();
         let bare_str = bare.to_string_lossy().into_owned();
 
+        let known_heads = vec![git_rev_parse(&bare, "refs/remotes/origin/feat/my-pr").await];
         // Merge the PR: delete the head branch on origin and fetch --prune.
         run_git(&["-C", &origin_str, "checkout", "main"]).await;
         run_git(&["-C", &origin_str, "branch", "-D", "feat/my-pr"]).await;
         run_git(&["-C", &bare_str, "fetch", "--prune", "origin"]).await;
 
-        clean_merged_worktrees(&bare_str).await.unwrap();
+        clean_merged_worktrees(
+            &crate::clone_lock::LockedClone::acquire(&bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap(),
+            &known_heads,
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
 
         assert!(
             !wt.is_dir(),
             "pr worktree must be removed after head branch is deleted"
         );
+    }
+
+    /// A merged PR's worktree whose branch is gone, as the update finds it, with its lock held.
+    async fn merged_pr_worktree(tmp: &Path) -> (PathBuf, PathBuf, Vec<String>) {
+        let (origin, bare) = setup_origin_and_bare(tmp).await;
+        let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
+        let known_heads = vec![git_rev_parse(&bare, "refs/remotes/origin/feat/my-pr").await];
+        let origin_str = origin.to_string_lossy().into_owned();
+        run_git(&["-C", &origin_str, "checkout", "main"]).await;
+        run_git(&["-C", &origin_str, "branch", "-D", "feat/my-pr"]).await;
+        run_git(&["-C", &bare.to_string_lossy(), "fetch", "--prune", "origin"]).await;
+        (bare, wt, known_heads)
+    }
+
+    async fn clean(bare: &Path, known_heads: &[String]) {
+        let clone =
+            crate::clone_lock::LockedClone::acquire(bare, std::time::Duration::from_secs(5))
+                .await
+                .unwrap();
+        clean_merged_worktrees(&clone, known_heads, Deadline::unbounded())
+            .await
+            .unwrap();
+    }
+
+    /// A merged PR's worktree that still holds a change, or a commit no remote holds, is kept: a
+    /// session's fix in it would otherwise be lost.
+    #[rstest]
+    #[case::uncommitted_file(false)]
+    #[case::unpushed_commit(true)]
+    #[tokio::test]
+    async fn a_merged_prs_worktree_holding_work_is_kept(#[case] commit_it: bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bare, wt, known_heads) = merged_pr_worktree(tmp.path()).await;
+        std::fs::write(wt.join("fix.txt"), "a fix").unwrap();
+        if commit_it {
+            run_git_in(&wt, &["add", "fix.txt"]).await;
+            run_git_in(&wt, &["commit", "-q", "-m", "fix"]).await;
+        }
+        clean(&bare, &known_heads).await;
+        assert!(
+            wt.join("fix.txt").is_file(),
+            "the worktree holding work was removed"
+        );
+    }
+
+    /// A merged PR's worktree with a process working inside it, such as a session still running,
+    /// is kept.
+    #[tokio::test]
+    async fn a_merged_prs_worktree_a_process_works_in_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bare, wt, known_heads) = merged_pr_worktree(tmp.path()).await;
+        let mut inside = std::process::Command::new("sleep")
+            .arg("30")
+            .current_dir(&wt)
+            .spawn()
+            .unwrap();
+        clean(&bare, &known_heads).await;
+        let kept = wt.is_dir();
+        inside.kill().unwrap();
+        let _ = inside.wait();
+        assert!(kept, "the worktree a process works in was removed");
     }
 }

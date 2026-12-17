@@ -65,9 +65,10 @@ impl CallerPath {
 /// Every program the daemon's code runs by name. The daemon's `PATH` holds where these are and
 /// nothing else of the caller's. `daemon_tools_are_every_program_the_daemon_runs` holds this
 /// list equal to the programs the code spawns.
-pub(crate) const DAEMON_TOOLS: [&str; 8] = [
+pub(crate) const DAEMON_TOOLS: [&str; 9] = [
     "git",
     "kill",
+    "lsof",
     "op",
     "gcloud",
     "osascript",
