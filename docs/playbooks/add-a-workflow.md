@@ -27,8 +27,7 @@ and return `anyhow::Result<Vec<YourDomainType>>`.
 
 ## 2. Add domain types (if needed)
 
-Put each new concept in its own `domain/src/<concept>.rs`, declared and re-exported in
-`domain/src/lib.rs` (which holds only module declarations and re-exports). Keep the types
+Put each new concept in the folder of the part of hub it belongs to, in a file named for the concept, such as `domain/src/pull_requests/reviewers.rs`, and declare it in that folder's `mod.rs`. Keep the types
 pure — no I/O, no imports from other hub crates.
 
 Each domain type that surfaces items in the status list needs two standard fields:
