@@ -6,7 +6,6 @@
 //! belongs in the feature's own module (`fetch.rs`), not here.
 use anyhow::{Context, Result};
 use std::path::Path;
-use tokio::process::Command;
 
 /// Reads the default branch name from a bare repo's HEAD file.
 /// Returns `None` for detached HEAD or unreadable HEAD.
@@ -23,13 +22,15 @@ pub(crate) async fn add_worktree_or_recover(
     bare_str: &str,
     worktree: &Path,
     branch: &str,
+    deadline: crate::deadline::Deadline,
 ) -> Result<()> {
     let worktree_str = worktree.to_string_lossy();
-    let add = Command::new("git")
-        .args(["-C", bare_str, "worktree", "add", &worktree_str, branch])
-        .output()
-        .await
-        .context("git worktree add invocation failed")?;
+    let add = crate::git_run::git(
+        &["-C", bare_str, "worktree", "add", &worktree_str, branch],
+        deadline.limit(crate::git_run::GIT_LOCAL_TIMEOUT),
+    )
+    .await
+    .context("git worktree add invocation failed")?;
     if add.status.success() {
         return Ok(());
     }
@@ -143,9 +144,14 @@ mod tests {
         run_git_in(&bare, &["branch", "pr-9", "refs/remotes/origin/feat/x"]).await;
 
         let worktree = bare.join("pr-9");
-        add_worktree_or_recover(&bare_str, &worktree, "pr-9")
-            .await
-            .unwrap();
+        add_worktree_or_recover(
+            &bare_str,
+            &worktree,
+            "pr-9",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
         assert!(worktree.is_dir(), "worktree must be created");
     }
 
@@ -158,7 +164,13 @@ mod tests {
         let worktree = bare.join("pr-7");
         std::fs::create_dir(&worktree).unwrap();
 
-        let result = add_worktree_or_recover(&bare_str, &worktree, "pr-7").await;
+        let result = add_worktree_or_recover(
+            &bare_str,
+            &worktree,
+            "pr-7",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await;
         assert!(result.is_ok(), "expected Ok, got {result:?}");
     }
 
@@ -169,7 +181,13 @@ mod tests {
         let bare_str = bare.to_string_lossy().into_owned();
 
         let worktree = bare.join("pr-nope");
-        let result = add_worktree_or_recover(&bare_str, &worktree, "nonexistent-branch").await;
+        let result = add_worktree_or_recover(
+            &bare_str,
+            &worktree,
+            "nonexistent-branch",
+            crate::deadline::Deadline::unbounded(),
+        )
+        .await;
         assert!(result.is_err(), "expected Err, got {result:?}");
     }
 }

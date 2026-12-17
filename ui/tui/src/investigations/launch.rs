@@ -125,26 +125,40 @@ pub(crate) async fn launch(
     spec: WorktreeSpec,
     hub_config: &config::Config,
 ) -> Result<WindowPlace> {
+    let deadline = launch_deadline();
     let launcher = &hub_config.investigation_launcher;
     config::investigation::ensure_launcher_runs(launcher)?;
 
-    let vacant = match &launched_by {
-        LaunchedBy::Keypress(_) => match claim(window, "investigation")? {
-            WindowClaim::Reused(place) => return Ok(place),
-            WindowClaim::Vacant(vacant) => vacant,
-        },
-        LaunchedBy::Unattended(_) => match claim_quietly(window, "investigation")? {
-            QuietClaim::Occupied => return Ok(WindowPlace::AlreadyOpen(window.clone())),
-            QuietClaim::Vacant(vacant) => vacant,
-        },
+    // The terminal calls block, each within its own limit, so they run on a blocking thread
+    // rather than on the async worker the launch runs on.
+    let quiet = matches!(launched_by, LaunchedBy::Unattended(_));
+    let checked = window.clone();
+    let vacant = match tokio::task::spawn_blocking(move || -> Result<Claimed> {
+        if quiet {
+            Ok(match claim_quietly(&checked, "investigation")? {
+                QuietClaim::Occupied => Claimed::Open(WindowPlace::AlreadyOpen(checked.clone())),
+                QuietClaim::Vacant(vacant) => Claimed::Vacant(vacant),
+            })
+        } else {
+            Ok(match claim(&checked, "investigation")? {
+                WindowClaim::Reused(place) => Claimed::Open(place),
+                WindowClaim::Vacant(vacant) => Claimed::Vacant(vacant),
+            })
+        }
+    })
+    .await
+    .context("checking the window stopped")??
+    {
+        Claimed::Open(place) => return Ok(place),
+        Claimed::Vacant(vacant) => vacant,
     };
 
-    let (cwd, ephemeral) = resolve_worktree(spec).await?;
+    let (cwd, ephemeral) = resolve_worktree(spec, deadline).await?;
 
     let supporting_data_path = match config.supporting_data {
         Some(ref data) => match write_supporting_data(data) {
             Ok(path) => Some(path),
-            Err(err) => return Err(discard(err, ephemeral.as_ref(), None).await),
+            Err(err) => return Err(discard(err, ephemeral.as_ref(), None, deadline).await),
         },
         None => None,
     };
@@ -155,7 +169,13 @@ pub(crate) async fn launch(
     {
         Ok(path) => path,
         Err(err) => {
-            return Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await)
+            return Err(discard(
+                err,
+                ephemeral.as_ref(),
+                supporting_data_path.as_deref(),
+                deadline,
+            )
+            .await)
         }
     };
     let command = compose(
@@ -169,10 +189,36 @@ pub(crate) async fn launch(
         &hub_tui,
     );
 
-    match vacant.open(Some(&command.cwd), &command.env, &command.shell) {
+    let opened = tokio::task::spawn_blocking(move || {
+        vacant.open(Some(&command.cwd), &command.env, &command.shell)
+    })
+    .await
+    .context("opening the window stopped")
+    .and_then(|opened| opened);
+    match opened {
         Ok(place) => Ok(place),
-        Err(err) => Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await),
+        Err(err) => Err(discard(
+            err,
+            ephemeral.as_ref(),
+            supporting_data_path.as_deref(),
+            deadline,
+        )
+        .await),
     }
+}
+
+/// What checking a launch's window found: one already open, or a vacant one to open.
+enum Claimed {
+    Open(WindowPlace),
+    Vacant(crate::terminal::VacantWindow),
+}
+
+/// The deadline every wait inside a launch keeps: a little under `domain::LAUNCH_GIVE_UP`, so a
+/// wait that runs out fails with its own cause and the launch still has time to tidy up and report
+/// before the launch as a whole is given up.
+fn launch_deadline() -> workflows::deadline::Deadline {
+    const TIME_TO_REPORT: std::time::Duration = std::time::Duration::from_secs(10);
+    workflows::deadline::Deadline::after(domain::LAUNCH_GIVE_UP.saturating_sub(TIME_TO_REPORT))
 }
 
 /// Writes `data` where the investigation's agent will read it, returning the path.
@@ -196,11 +242,16 @@ async fn discard(
     err: anyhow::Error,
     ephemeral: Option<&EphemeralWorktree>,
     supporting_data: Option<&Path>,
+    deadline: workflows::deadline::Deadline,
 ) -> anyhow::Error {
     let mut left = Vec::new();
     if let Some(worktree) = ephemeral {
-        if let Err(removal) =
-            workflows::fetch::remove_investigation_worktree(&worktree.bare, &worktree.path).await
+        if let Err(removal) = workflows::fetch::remove_investigation_worktree(
+            &worktree.bare,
+            &worktree.path,
+            deadline,
+        )
+        .await
         {
             left.push(format!("{removal:#}"));
         }
@@ -270,7 +321,7 @@ pub(crate) async fn open_in_lazygit(
     };
 
     let bare = synced_clone(project)?;
-    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch)
+    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch, launch_deadline())
         .await
         .context("Failed to create PR worktree")?;
 
@@ -297,7 +348,7 @@ pub(crate) async fn open_in_octo(
     };
 
     let bare = synced_clone(project)?;
-    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch)
+    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch, launch_deadline())
         .await
         .context("Failed to create PR worktree")?;
 
@@ -308,11 +359,14 @@ pub(crate) async fn open_in_octo(
     )
 }
 
-async fn resolve_worktree(spec: WorktreeSpec) -> Result<(PathBuf, Option<EphemeralWorktree>)> {
+async fn resolve_worktree(
+    spec: WorktreeSpec,
+    deadline: workflows::deadline::Deadline,
+) -> Result<(PathBuf, Option<EphemeralWorktree>)> {
     match spec {
         WorktreeSpec::EphemeralFresh { project } => {
             let bare = synced_clone(&project)?;
-            let path = workflows::fetch::fetch_and_create_investigation_worktree(&bare)
+            let path = workflows::fetch::fetch_and_create_investigation_worktree(&bare, deadline)
                 .await
                 .context("Failed to create investigation worktree")?;
             Ok((path.clone(), Some(EphemeralWorktree { bare, path })))
@@ -323,7 +377,7 @@ async fn resolve_worktree(spec: WorktreeSpec) -> Result<(PathBuf, Option<Ephemer
             head_branch,
         } => {
             let bare = synced_clone(&project)?;
-            let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, &head_branch)
+            let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, &head_branch, deadline)
                 .await
                 .context("Failed to create PR worktree")?;
             Ok((cwd, None))
@@ -431,7 +485,13 @@ mod tests {
         let path = dir.join("supporting-data.json");
         std::fs::write(&path, "{}").unwrap();
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            workflows::deadline::Deadline::unbounded(),
+        )
+        .await;
 
         assert!(!path.exists(), "{} is still there", path.display());
         assert_eq!(format!("{err:#}"), "rex window new failed");
@@ -446,7 +506,13 @@ mod tests {
             std::process::id()
         ));
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            workflows::deadline::Deadline::unbounded(),
+        )
+        .await;
 
         let shown = format!("{err:#}");
         assert!(

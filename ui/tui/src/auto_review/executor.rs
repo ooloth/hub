@@ -248,17 +248,27 @@ pub(super) async fn launch_within_give_up(
     spec: investigations::WorktreeSpec,
     config: &config::Config,
 ) -> anyhow::Result<WindowPlace> {
-    tokio::time::timeout(
+    given_up_at(
         domain::LAUNCH_GIVE_UP,
         investigations::launch(launch_config, by, window, spec, config),
     )
     .await
-    .unwrap_or_else(|_| {
-        Err(anyhow::anyhow!(
-            "timed out after {} minutes",
-            domain::LAUNCH_GIVE_UP.as_secs() / 60
-        ))
-    })
+}
+
+/// Runs `launch`, failing with how long it was given once `limit` has passed. Dropping the launch
+/// there stops what it started, as `workflows::git_run` kills git's whole process group.
+async fn given_up_at(
+    limit: std::time::Duration,
+    launch: impl std::future::Future<Output = anyhow::Result<WindowPlace>>,
+) -> anyhow::Result<WindowPlace> {
+    tokio::time::timeout(limit, launch)
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow::anyhow!(
+                "timed out after {} minutes",
+                limit.as_secs() / 60
+            ))
+        })
 }
 
 /// What the status bar says when a launch's report found its row replaced by another start, such
@@ -294,9 +304,22 @@ pub(super) fn outcome_of(result: &anyhow::Result<WindowPlace>) -> LaunchOutcome 
 
 #[cfg(test)]
 mod tests {
-    use super::outcome_of;
+    use super::{given_up_at, outcome_of};
     use crate::terminal::WindowPlace;
     use domain::LaunchOutcome;
+
+    /// A launch that is still running when its time is up is given up and recorded as failed,
+    /// so no launch runs on after other hub processes stop counting it as starting.
+    #[tokio::test(start_paused = true)]
+    async fn a_launch_that_outlives_the_give_up_is_recorded_failed() {
+        let started = tokio::time::Instant::now();
+        let result = given_up_at(domain::LAUNCH_GIVE_UP, std::future::pending()).await;
+        assert_eq!(started.elapsed(), domain::LAUNCH_GIVE_UP);
+        assert_eq!(
+            outcome_of(&result),
+            LaunchOutcome::Failed("timed out after 5 minutes".to_string())
+        );
+    }
 
     #[test]
     fn a_window_that_opened_records_the_session_as_opened() {

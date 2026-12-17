@@ -12,6 +12,8 @@ mod decision_numbers;
 mod decision_status;
 /// `domain/` reads no ambient state.
 mod domain_purity;
+/// Only `workflows::git_run` starts git in code that ships.
+mod git_runner;
 /// Every workspace member inherits the workspace lints.
 mod lint_inheritance;
 /// Debug builds pack their debug information, so rebuilds leave no object files behind.

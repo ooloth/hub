@@ -8,5 +8,5 @@ mod window;
 
 pub(crate) use window::{
     claim, claim_quietly, launch_notice, show, show_notice, tabs, window_name, QuietClaim,
-    WindowClaim, WindowPlace,
+    VacantWindow, WindowClaim, WindowPlace,
 };

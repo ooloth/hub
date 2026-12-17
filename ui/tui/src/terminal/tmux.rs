@@ -73,15 +73,20 @@ fn parse_every_window(listing: &str) -> Vec<ListedWindow> {
 /// `pr:92` of session `media` instead of the window actually called
 /// `media:pr:92`. A window id never contains one.
 pub(super) fn select_window(id: &str) -> Result<()> {
-    let status = Command::new("tmux")
-        .args(["select-window", "-t", id])
-        .status()
-        .context("failed to run tmux select-window")?;
-    if !status.success() {
-        bail!("tmux select-window failed for {id} with {status}");
+    let out = output_within(
+        Command::new("tmux").args(["select-window", "-t", id]),
+        ACTION_TIMEOUT,
+    )
+    .context("failed to run tmux select-window")?;
+    if !out.status.success() {
+        bail!("tmux select-window failed for {id} with {}", out.status);
     }
     Ok(())
 }
+
+/// How long tmux may take to open or select a window, which it does at once when it answers at
+/// all; a tmux that does not answer fails the step rather than holding it.
+const ACTION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Opens a window named `name` running `command`, moving the session to it when `focus` is
 /// `Take`, and leaving the window in view as it was when it is `Keep`.
@@ -92,12 +97,13 @@ pub(super) fn new_window(
     command: &str,
     focus: Focus,
 ) -> Result<()> {
-    let status = Command::new("tmux")
-        .args(new_window_args(name, cwd, env, command, focus))
-        .status()
-        .context("failed to start tmux new-window")?;
-    if !status.success() {
-        bail!("tmux new-window failed for {name} with {status}");
+    let out = output_within(
+        Command::new("tmux").args(new_window_args(name, cwd, env, command, focus)),
+        ACTION_TIMEOUT,
+    )
+    .context("failed to start tmux new-window")?;
+    if !out.status.success() {
+        bail!("tmux new-window failed for {name} with {}", out.status);
     }
     Ok(())
 }
