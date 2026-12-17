@@ -28,7 +28,10 @@ would then be recorded as `partial`, and `no_source_answered` could never occur 
 - Loki and GCP are asked once per configured environment, so an unconfigured one has nothing to ask.
 - Jira is asked once per project `[jira]` lists (`each_jira_project_is_its_own_source_named_after_it`),
   and not at all without a `[jira]` table (`without_jira_configured_no_jira_source_is_asked`), both in
-  `workflows/src/status.rs`.
+  `workflows/src/status.rs`. That a missing table reads as no Jira configuration, and that Jira
+  credentials without one are refused, is checked by
+  `without_a_jira_table_or_jira_credentials_there_is_nothing_to_read` and
+  `jira_credentials_without_a_jira_table_are_refused` in `config/src/jira.rs`.
 - Dependabot alerts are asked once per repo whose project lists `github-dependabot-alerts`
   (`dependabot_alerts_are_asked_once_for_each_repo_that_lists_them`), and not at all when none does
   (`dependabot_alerts_are_not_asked_when_no_repo_lists_them`), both in `workflows/src/status.rs`.

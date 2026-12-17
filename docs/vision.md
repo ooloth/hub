@@ -181,7 +181,7 @@ Current:
 | GitHub PRs        | PRs awaiting my review, my open and draft PRs, others' PRs in watched repos |
 | GitHub issues     | Open issues assigned to me or open in watched repos                         |
 | GitHub CI         | Failing workflow runs on watched repos                                      |
-| Jira              | Unresolved issues in listed projects: mine as rows, the rest by status      |
+| Jira              | Issues not done in listed projects: mine as rows, the rest by status        |
 | Linear            | Incomplete issues assigned to me                                            |
 | Production errors | Error-level log entries (Loki)                                              |
 | GCP logs          | Error-level log entries (Google Cloud Logging)                              |

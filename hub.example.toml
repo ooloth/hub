@@ -18,9 +18,8 @@ github_username = "your-github-username"                      # the login that o
 # jira_token    = "op://Scripts/Jira/token"        # with [jira] only; an API token created with scopes, choosing read:jira-work
 
 # ── Jira ──────────────────────────────────────────────────────────────────────
-# hub asks Jira only when this table is present, and refuses jira_email or
-# jira_token without it. Every unresolved issue in each project appears in the
-# list: yours as rows, everyone else's grouped by project and status.
+# hub asks Jira only when this table is present. Write each project key in
+# upper case, as Jira shows it.
 
 # [jira]
 # site = "example.atlassian.net"

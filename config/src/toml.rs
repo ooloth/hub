@@ -47,11 +47,11 @@ pub struct CredentialsToml {
     pub linear_token: Option<String>,
     /// Optional Loki API token.
     pub loki_token: Option<String>,
-    /// The Atlassian account's email address, which Jira pairs with `jira_token`. Required with
-    /// a `[jira]` table, and written as plain text.
+    /// The Atlassian account's email address, which Jira pairs with `jira_token`, as plain text.
+    /// [`crate::jira`] checks it goes with a `[jira]` table.
     pub jira_email: Option<String>,
-    /// A Jira API token scoped to `read:jira-work` (plain value or `op://` reference). Required
-    /// with a `[jira]` table.
+    /// A Jira API token (plain value or `op://` reference), as [`domain::JiraConfig::token`]
+    /// describes. [`crate::jira`] checks it goes with a `[jira]` table.
     pub jira_token: Option<String>,
     /// Additional named credentials for private integrations.
     #[serde(flatten)]

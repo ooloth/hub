@@ -13,6 +13,14 @@ use crate::status::StatusItem;
 pub(crate) enum SourceAnswer {
     /// The source answered for itself, with the signals it found.
     Own(Vec<StatusItem>),
+    /// The source answered for itself, and recovered from faults on the way, which the refresh
+    /// records beside its answer.
+    Noted {
+        /// The signals it found.
+        items: Vec<StatusItem>,
+        /// What it recovered from, each in a few words.
+        notes: Vec<String>,
+    },
     /// The source is a check on `hub.toml`'s author lists, not a source of signals, and GitHub
     /// answered it. It counts as neither answered nor failed, whatever it found: a refresh where
     /// every source of signals failed has still had no source answer, and a misspelled author is
@@ -100,6 +108,8 @@ pub(crate) struct Gathered {
     pub(crate) errors: Vec<SourceError>,
     /// Authors `hub.toml` names that GitHub has no account for.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
+    /// Faults sources recovered from while answering, each as `<source>: <note>`.
+    pub(crate) notes: Vec<String>,
 }
 
 /// Asks every source at once and waits at most `limit` for each.
@@ -119,6 +129,13 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
         match answer {
             Ok(Ok(SourceAnswer::Own(items))) => {
                 gathered.items.extend(items);
+                gathered.answered.push(name);
+            }
+            Ok(Ok(SourceAnswer::Noted { items, notes })) => {
+                gathered.items.extend(items);
+                gathered
+                    .notes
+                    .extend(notes.into_iter().map(|note| format!("{name}: {note}")));
                 gathered.answered.push(name);
             }
             Ok(Ok(SourceAnswer::Checked { unknown_authors })) => {
@@ -308,5 +325,25 @@ mod tests {
 
         assert_eq!(gathered.answered, vec!["inner one"]);
         assert_eq!(failures(&gathered), vec!["inner two: down"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_source_that_answered_with_notes_counts_as_answered_and_its_notes_name_it() {
+        let item = ci_failure("from noted");
+        let sources = vec![Source::new("jira issues (PROJ)", async move {
+            Ok(SourceAnswer::Noted {
+                items: vec![item],
+                notes: vec!["1 done issue left out".to_string()],
+            })
+        })];
+
+        let gathered = gather(sources, LIMIT).await;
+
+        assert_eq!(workflows(&gathered.items), vec!["from noted"]);
+        assert_eq!(gathered.answered, vec!["jira issues (PROJ)"]);
+        assert_eq!(
+            gathered.notes,
+            vec!["jira issues (PROJ): 1 done issue left out"]
+        );
     }
 }

@@ -1,6 +1,6 @@
 ---
-source: clients/src/jira/fetch.rs
-expression: joined
+source: clients/src/jira/join.rs
+expression: read.issues
 ---
 [
     JiraIssue {

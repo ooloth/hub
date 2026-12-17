@@ -5,14 +5,20 @@ use workflows::status::StatusItem;
 use super::format::format_age_short;
 use super::types::{GroupKey, LineParts, RowSeparator};
 
-/// `Jira · In Review · Fix the login page PROJ-12`, with the issue's project as its source. `/`
-/// also matches the fields the row does not show.
+/// `Jira · In Review · Fix the login page PROJ-12`, with the issue's project as its source, and
+/// the assignee after the key on an issue that is not mine, such as `PROJ-12 · Alice`, so a row
+/// for someone else's issue never reads as one of mine. `/` also matches its type, priority,
+/// labels and parent.
 pub(super) fn jira_line(issue: &domain::JiraIssue) -> LineParts {
-    let assignee = match &issue.assignee {
-        domain::JiraAssignee::Me => "me".to_string(),
-        domain::JiraAssignee::Someone(name) => name.clone(),
-        domain::JiraAssignee::Nobody => "unassigned".to_string(),
+    let (assignee, shown_assignee) = match &issue.assignee {
+        domain::JiraAssignee::Me => ("me".to_string(), None),
+        domain::JiraAssignee::Someone(name) => (name.clone(), Some(name.clone())),
+        domain::JiraAssignee::Nobody => ("unassigned".to_string(), Some("unassigned".to_string())),
     };
+    let secondary = std::iter::once(format!(" {}", issue.key))
+        .chain(shown_assignee)
+        .map(Into::into)
+        .collect();
     let parent = match &issue.parent {
         Some(parent) => vec![parent.key.to_string(), parent.summary.clone()],
         None => vec![],
@@ -20,7 +26,7 @@ pub(super) fn jira_line(issue: &domain::JiraIssue) -> LineParts {
     LineParts {
         separator: RowSeparator::Bullet,
         primary: vec![issue.summary.clone().into()],
-        secondary: vec![format!(" {}", issue.key).into()],
+        secondary,
         source: Some(issue.project().to_string()),
         search_only: [issue.issue_type.clone(), assignee]
             .into_iter()
@@ -68,14 +74,31 @@ pub(super) fn jira_group_key(issue: &domain::JiraIssue) -> Option<GroupKey> {
     )))
 }
 
-/// Orders a group of Jira issues as the team ordered them: by priority, then the board's rank,
-/// with any issue missing from that order last, by key.
+/// Where an item sits in a Jira group. The variants are in the order the group shows them.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum PlaceInGroup {
+    /// An issue with a due date: earliest first, then the team's order, then the key.
+    Due(
+        chrono::NaiveDate,
+        domain::JiraTeamOrder,
+        domain::JiraIssueKey,
+    ),
+    /// An issue with no due date: the team's order, then the key.
+    Undated(domain::JiraTeamOrder, domain::JiraIssueKey),
+    /// Anything that is not a Jira issue, which a Jira group never holds, last.
+    NotJira,
+}
+
+/// Orders a group of Jira issues: those with a due date first, earliest first, then the rest, each
+/// in the team's order ([`domain::JiraTeamOrder`]), with any issue missing from that order last, by
+/// key.
 pub(super) fn order_by_team(group: &mut [StatusItem]) {
-    group.sort_by(|a, b| match (a, b) {
-        (StatusItem::Jira(a), StatusItem::Jira(b)) => {
-            (a.team_order, &a.key).cmp(&(b.team_order, &b.key))
-        }
-        _ => unreachable!("a Jira group holds only Jira issues, because its key names Jira"),
+    group.sort_by_cached_key(|item| match item {
+        StatusItem::Jira(issue) => match issue.due {
+            Some(due) => PlaceInGroup::Due(due, issue.team_order, issue.key.clone()),
+            None => PlaceInGroup::Undated(issue.team_order, issue.key.clone()),
+        },
+        _ => PlaceInGroup::NotJira,
     });
 }
 
@@ -116,6 +139,88 @@ mod tests {
         super::order_by_team(&mut group);
 
         assert_eq!(keys(&group), ["PROJ-7", "PROJ-3", "PROJ-9", "PROJ-10"]);
+    }
+
+    #[test]
+    fn issues_with_a_due_date_come_first_earliest_first_then_the_team_order() {
+        let due = |day| chrono::NaiveDate::from_ymd_opt(2026, 12, day);
+        let mut group = vec![
+            with("PROJ-1", |i| i.team_order = JiraTeamOrder::Ranked(0)),
+            with("PROJ-2", |i| {
+                i.team_order = JiraTeamOrder::Ranked(5);
+                i.due = due(20);
+            }),
+            with("PROJ-3", |i| {
+                i.team_order = JiraTeamOrder::Ranked(9);
+                i.due = due(10);
+            }),
+            with("PROJ-4", |i| {
+                i.team_order = JiraTeamOrder::Ranked(1);
+                i.due = due(20);
+            }),
+        ];
+
+        super::order_by_team(&mut group);
+
+        assert_eq!(
+            keys_or_other(&group),
+            ["PROJ-3", "PROJ-4", "PROJ-2", "PROJ-1"]
+        );
+    }
+
+    #[test]
+    fn something_other_than_a_jira_issue_in_a_jira_group_sorts_last_rather_than_crashing() {
+        let mut group = vec![
+            crate::test_support::linear_issue(),
+            with("PROJ-2", |i| i.team_order = JiraTeamOrder::Ranked(1)),
+            with("PROJ-1", |i| i.team_order = JiraTeamOrder::Ranked(0)),
+        ];
+
+        super::order_by_team(&mut group);
+
+        assert_eq!(keys_or_other(&group), ["PROJ-1", "PROJ-2", "not Jira"]);
+    }
+
+    fn keys_or_other(group: &[StatusItem]) -> Vec<String> {
+        group
+            .iter()
+            .map(|item| match item {
+                StatusItem::Jira(issue) => issue.key.to_string(),
+                _ => "not Jira".to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_jira_group_built_from_the_list_shows_its_issues_in_the_team_order() {
+        let items = vec![
+            with("PROJ-1", |i| i.team_order = JiraTeamOrder::Ranked(2)),
+            with("PROJ-2", |i| i.team_order = JiraTeamOrder::Ranked(0)),
+            with("PROJ-3", |i| i.team_order = JiraTeamOrder::Ranked(1)),
+        ];
+
+        let shown = build_unified(items, &Filter::default(), |_| None);
+
+        let [DisplayItem::Group { items, .. }] = shown.as_slice() else {
+            panic!("expected one group, got {shown:?}");
+        };
+        assert_eq!(keys(items), ["PROJ-2", "PROJ-3", "PROJ-1"]);
+    }
+
+    #[rstest]
+    #[case::someone_elses(JiraAssignee::Someone("Alice".into()), " PROJ-4 · Alice")]
+    #[case::nobodys(JiraAssignee::Nobody, " PROJ-4 · unassigned")]
+    #[case::mine(JiraAssignee::Me, " PROJ-4")]
+    fn a_row_shows_whose_issue_it_is_unless_it_is_mine(
+        #[case] assignee: JiraAssignee,
+        #[case] after_summary: &str,
+    ) {
+        let mut issue = jira_issue("PROJ-4");
+        issue.assignee = assignee;
+
+        let shown = super::jira_line(&issue).flat();
+
+        assert_eq!(shown, format!("{}{after_summary}", issue.summary));
     }
 
     #[test]

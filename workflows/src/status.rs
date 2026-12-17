@@ -48,7 +48,7 @@ pub enum StatusItem {
     Ci(CiFailure),
     /// A Linear issue.
     Linear(LinearIssue),
-    /// An unresolved Jira issue.
+    /// A Jira issue that is not done.
     Jira(domain::JiraIssue),
     /// A Loki log alert entry.
     Loki(domain::LokiEntry),
@@ -223,6 +223,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
         answered,
         errors,
         unknown_authors,
+        notes,
     } = gathered;
     dedupe_prs(&mut items);
     items.sort_by_key(|i| (i.urgency(), Reverse(i.age())));
@@ -240,7 +241,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
             errors,
             unknown_authors,
         },
-        sources: SourceOutcomes::new(answered, failures),
+        sources: SourceOutcomes::new(answered, failures).with_notes(notes),
     }
 }
 
@@ -391,27 +392,60 @@ fn linear_source(token: Option<Secret<String>>) -> Option<Source> {
 
 /// One source per project, so a project Jira refuses is named as failed and the others' issues
 /// still show.
-fn jira_sources(jira: domain::JiraConfig) -> impl Iterator<Item = Source> {
+fn jira_sources(jira: domain::JiraConfig) -> Vec<Source> {
     let domain::JiraConfig {
         site,
         projects,
         email,
         token,
     } = jira;
-    projects.into_iter().map(move |project| {
-        let (site, email, token) = (site.clone(), email.clone(), token.clone());
-        Source::new(format!("jira issues ({project})"), async move {
-            let issues = clients::jira::issues(
-                &site,
-                &email,
-                token.expose_secret(),
-                &project,
-                chrono::Utc::now(),
-            )
-            .await?;
-            Ok(answer(issues.into_iter().map(StatusItem::Jira)))
+    projects
+        .iter()
+        .map(|project| {
+            let (site, email, token, project) =
+                (site.clone(), email.clone(), token.clone(), project.clone());
+            Source::new(format!("jira issues ({project})"), async move {
+                let read = clients::jira::issues(
+                    &site,
+                    &email,
+                    token.expose_secret(),
+                    &project,
+                    chrono::Utc::now(),
+                )
+                .await?;
+                Ok(SourceAnswer::Noted {
+                    notes: jira_notes(&read.recovered),
+                    items: read.issues.into_iter().map(StatusItem::Jira).collect(),
+                })
+            })
         })
+        .collect()
+}
+
+/// What a Jira read recovered from, one note per kind of fault that happened.
+fn jira_notes(recovered: &clients::jira::Recovered) -> Vec<String> {
+    let clients::jira::Recovered {
+        duplicates,
+        done,
+        missing_from_details,
+        unranked,
+    } = recovered;
+    [
+        (*duplicates, "returned more than once, kept once"),
+        (*done, "done, left out"),
+        (
+            *missing_from_details,
+            "in the team's order but missing from the details search, so not shown",
+        ),
+        (*unranked, "with no place in the team's order, sorted last"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, what)| {
+        let noun = if count == 1 { "issue" } else { "issues" };
+        format!("{count} {noun} {what}")
     })
+    .collect()
 }
 
 /// A source's own answer, holding `items`.
@@ -473,10 +507,13 @@ mod tests {
     fn jira(projects: &[&str]) -> domain::JiraConfig {
         domain::JiraConfig {
             site: domain::JiraSite::parse("example.atlassian.net").unwrap(),
-            projects: projects
-                .iter()
-                .map(|key| domain::JiraProjectKey::parse(key).unwrap())
-                .collect(),
+            projects: domain::JiraProjects::new(
+                projects
+                    .iter()
+                    .map(|key| domain::JiraProjectKey::parse(key).unwrap())
+                    .collect(),
+            )
+            .unwrap(),
             email: domain::AtlassianEmail::parse("me@example.com").unwrap(),
             token: Secret::new("test-jira-token".to_string()),
         }
@@ -490,6 +527,85 @@ mod tests {
             names.iter().all(|name| !name.starts_with("jira")),
             "{names:?}"
         );
+    }
+
+    #[test]
+    fn a_jira_read_that_recovered_from_nothing_leaves_no_note() {
+        assert_eq!(
+            jira_notes(&clients::jira::Recovered::default()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn each_kind_of_fault_a_jira_read_recovered_from_is_one_note_with_its_count() {
+        let notes = jira_notes(&clients::jira::Recovered {
+            duplicates: 1,
+            done: 2,
+            missing_from_details: 0,
+            unranked: 3,
+        });
+
+        assert_eq!(
+            notes,
+            [
+                "1 issue returned more than once, kept once",
+                "2 issues done, left out",
+                "3 issues with no place in the team's order, sorted last",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_jira_client_gives_up_before_the_refresh_gives_up_on_it() {
+        assert!(clients::jira::DEADLINE < SOURCE_TIMEOUT);
+    }
+
+    #[test]
+    fn notes_reach_the_refresh_beside_its_sources() {
+        let gathered = Gathered {
+            answered: vec!["jira issues (PROJ)".to_string()],
+            notes: vec!["jira issues (PROJ): 1 issue done, left out".to_string()],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+
+        assert_eq!(
+            refresh.sources.notes(),
+            ["jira issues (PROJ): 1 issue done, left out"]
+        );
+    }
+
+    fn jira_item(assignee: domain::JiraAssignee) -> StatusItem {
+        StatusItem::Jira(domain::JiraIssue {
+            key: domain::JiraIssueKey::parse("PROJ-1").unwrap(),
+            summary: "a jira issue".to_string(),
+            url: "https://example.atlassian.net/browse/PROJ-1".to_string(),
+            status: domain::JiraStatus {
+                name: "Ready".to_string(),
+                category: domain::JiraStatusCategory::ToDo,
+            },
+            issue_type: "Task".to_string(),
+            priority: None,
+            labels: vec![],
+            parent: None,
+            due: None,
+            age: chrono::Duration::days(1),
+            assignee,
+            team_order: domain::JiraTeamOrder::Ranked(0),
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::mine(domain::JiraAssignee::Me, Urgency::Medium)]
+    #[case::someone_elses(domain::JiraAssignee::Someone("Alice".to_string()), Urgency::Low)]
+    #[case::nobodys(domain::JiraAssignee::Nobody, Urgency::Low)]
+    fn a_jira_issue_ranks_medium_when_mine_and_low_otherwise(
+        #[case] assignee: domain::JiraAssignee,
+        #[case] urgency: Urgency,
+    ) {
+        assert_eq!(jira_item(assignee).urgency(), urgency);
     }
 
     #[test]
@@ -603,6 +719,7 @@ mod tests {
                 failed("linear issues", "timeout"),
             ],
             unknown_authors: vec![],
+            notes: vec![],
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
@@ -627,6 +744,7 @@ mod tests {
             answered: vec!["github issues".to_string(), "loki (app · prod)".to_string()],
             errors: vec![failed("linear issues", "timeout")],
             unknown_authors: vec![],
+            notes: vec![],
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
@@ -659,6 +777,7 @@ mod tests {
                 "sent ghp-token-value lin-token-value test-jira-token loki-token-value to media.internal",
             )],
             unknown_authors: vec![],
+            notes: vec![],
         };
 
         let refresh = refresh_from(gathered, &known_secrets(&params));

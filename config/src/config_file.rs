@@ -341,7 +341,13 @@ pub(crate) mod tests {
         let resolved = file.unwrap().resolve(OpResponsibility::Inherited).await;
         let jira = resolved.unwrap().config.jira.unwrap();
         assert_eq!(jira.site.host(), "example.atlassian.net");
-        assert_eq!(jira.projects[0].as_str(), "PROJ");
+        assert_eq!(
+            jira.projects
+                .iter()
+                .next()
+                .map(domain::JiraProjectKey::as_str),
+            Some("PROJ")
+        );
         assert_eq!(jira.email.as_str(), "me@example.com");
         assert_eq!(jira.token.expose_secret(), "jira-tok");
     }

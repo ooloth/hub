@@ -11,7 +11,7 @@ use crate::toml::CredentialsToml;
 pub struct JiraToml {
     /// The Jira Cloud site, such as `example.atlassian.net`.
     pub site: String,
-    /// The keys of the projects whose unresolved issues hub shows.
+    /// The keys of the projects whose issues hub shows.
     pub projects: Vec<String>,
 }
 
@@ -20,7 +20,7 @@ pub struct JiraToml {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JiraFile {
     pub site: domain::JiraSite,
-    pub projects: Vec<domain::JiraProjectKey>,
+    pub projects: domain::JiraProjects,
     pub email: domain::AtlassianEmail,
     pub token: String,
 }
@@ -53,8 +53,9 @@ pub(crate) fn resolve(
     };
     let email = domain::AtlassianEmail::parse(email)
         .map_err(|reason| anyhow!("credentials.jira_email: {reason}"))?;
-    let Some(token) = credentials.jira_token.clone() else {
-        bail!("credentials.jira_token is required with a [jira] table");
+    let token = match credentials.jira_token.clone() {
+        Some(token) if !token.is_empty() => token,
+        _ => bail!("credentials.jira_token is required with a [jira] table"),
     };
     Ok(Some(JiraFile {
         site,
@@ -64,21 +65,16 @@ pub(crate) fn resolve(
     }))
 }
 
-/// The project keys `[jira] projects` lists: at least one, each a key, none twice.
-fn project_keys(raw: &[String]) -> Result<Vec<domain::JiraProjectKey>> {
-    if raw.is_empty() {
-        bail!("[jira] projects lists no project, so hub would read nothing from Jira");
-    }
-    let mut keys: Vec<domain::JiraProjectKey> = Vec::with_capacity(raw.len());
-    for value in raw {
-        let key = domain::JiraProjectKey::parse(value)
-            .map_err(|reason| anyhow!("[jira] projects: {reason}"))?;
-        if keys.contains(&key) {
-            bail!("[jira] projects lists {key} more than once");
-        }
-        keys.push(key);
-    }
-    Ok(keys)
+/// The projects `[jira] projects` lists.
+fn project_keys(raw: &[String]) -> Result<domain::JiraProjects> {
+    let keys = raw
+        .iter()
+        .map(|value| {
+            domain::JiraProjectKey::parse(value)
+                .map_err(|reason| anyhow!("[jira] projects: {reason}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    domain::JiraProjects::new(keys).map_err(|reason| anyhow!("[jira] projects {reason}"))
 }
 
 #[cfg(test)]
@@ -116,7 +112,7 @@ mod tests {
     #[test]
     fn a_jira_table_with_both_credentials_names_the_site_projects_and_account() {
         let file = resolve(
-            Some(&table("Example.atlassian.net", &["proj", "OTHER"])),
+            Some(&table("Example.atlassian.net", &["PROJ", "OTHER"])),
             &credentials(Some("me@example.com"), Some("op://Vault/Jira/token")),
         )
         .unwrap()
@@ -136,6 +132,7 @@ mod tests {
 
     #[rstest]
     #[case::no_token(Some("me@example.com"), None, "credentials.jira_token")]
+    #[case::empty_token(Some("me@example.com"), Some(""), "credentials.jira_token")]
     #[case::no_email(None, Some("tok"), "credentials.jira_email")]
     #[case::bad_email(Some("op://Vault/Jira/email"), Some("tok"), "credentials.jira_email")]
     fn a_jira_table_without_usable_credentials_is_refused_naming_the_setting(
@@ -156,7 +153,8 @@ mod tests {
     #[case::bad_site("https://example.atlassian.net", &["PROJ"], "[jira] site")]
     #[case::no_projects("example.atlassian.net", &[], "[jira] projects")]
     #[case::bad_project("example.atlassian.net", &["PRO J"], "[jira] projects")]
-    #[case::repeated_project("example.atlassian.net", &["PROJ", "proj"], "PROJ")]
+    #[case::repeated_project("example.atlassian.net", &["PROJ", "PROJ"], "names PROJ twice")]
+    #[case::lowercase_project("example.atlassian.net", &["proj"], "upper case")]
     fn a_jira_table_hub_cannot_read_is_refused_naming_the_setting(
         #[case] site: &str,
         #[case] projects: &[&str],

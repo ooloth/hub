@@ -9,6 +9,7 @@ use crate::source_failure::SourceFailure;
 pub struct SourceOutcomes {
     answered: Vec<String>,
     failed: Vec<SourceFailure>,
+    notes: Vec<String>,
 }
 
 /// How far a refresh reached.
@@ -33,7 +34,18 @@ impl SourceOutcomes {
             !answered.is_empty() || !failed.is_empty(),
             "a refresh asks at least one source"
         );
-        Self { answered, failed }
+        Self {
+            answered,
+            failed,
+            notes: Vec::new(),
+        }
+    }
+
+    /// These outcomes with `notes`: faults sources recovered from while still answering, each
+    /// as `<source>: <what happened>`.
+    #[must_use]
+    pub fn with_notes(self, notes: Vec<String>) -> Self {
+        Self { notes, ..self }
     }
 
     /// The sources that answered, even if with nothing.
@@ -46,6 +58,12 @@ impl SourceOutcomes {
     #[must_use]
     pub fn failed(&self) -> &[SourceFailure] {
         &self.failed
+    }
+
+    /// Faults sources recovered from while still answering, each as `<source>: <what happened>`.
+    #[must_use]
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// How far the refresh reached.

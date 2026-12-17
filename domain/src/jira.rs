@@ -1,4 +1,4 @@
-//! Jira Cloud issues: the site and projects hub reads, and each unresolved issue as a signal.
+//! Jira Cloud issues: the site and projects hub reads, and each issue that is not done as a signal.
 
 use std::fmt;
 
@@ -11,9 +11,10 @@ use crate::Urgency;
 /// A Jira Cloud site's address, such as `example.atlassian.net`: one lowercase label of letters,
 /// digits and hyphens, then `.atlassian.net`.
 ///
-/// Every Jira Cloud site has an `atlassian.net` address, so a custom domain is refused rather
-/// than trusted, and no scheme, port or path can reach a URL hub builds from the site. Host names
-/// ignore case, so the site is lowercased when it is read.
+/// hub reads only sites with an `atlassian.net` address, the address every new Jira Cloud site
+/// gets: a custom domain, a legacy `jira.com` site and a Government Cloud site are refused, and no
+/// scheme, port or path can reach a URL hub builds from the site. Host names ignore case, so the
+/// site is lowercased when it is read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JiraSite(String);
 
@@ -65,15 +66,16 @@ impl fmt::Display for JiraSite {
 /// A Jira project's key, such as `PROJ`: an uppercase letter, then uppercase letters, digits or
 /// underscores, at most [`Self::MAX_LEN`] characters.
 ///
-/// Jira matches keys without regard to case, so a key is uppercased when it is read. A key goes
-/// into a JQL query only as one of these, so nothing but those characters can reach the query.
+/// Jira shows every key in upper case, and a key in lower case is refused rather than converted,
+/// so two keys hub holds are the same project exactly when they are equal. A key goes into a JQL
+/// query only as one of these, so nothing but those characters can reach the query.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct JiraProjectKey(String);
 
 impl JiraProjectKey {
-    /// The longest project key hub accepts: the most any Jira deployment can be configured to
-    /// allow. Jira Cloud's own limit is lower.
+    /// The longest project key hub accepts: the most a Jira Cloud site can be configured to allow
+    /// (<https://support.atlassian.com/jira-cloud-administration/docs/configure-jira-application-options/>).
     pub const MAX_LEN: usize = 255;
 
     /// The project key `raw` names, or why it is not one.
@@ -81,16 +83,15 @@ impl JiraProjectKey {
     /// # Errors
     /// Returns why `raw` is not a Jira project key.
     pub fn parse(raw: &str) -> Result<Self, String> {
-        let key = raw.to_ascii_uppercase();
-        let mut bytes = key.bytes();
-        let well_formed = key.len() <= Self::MAX_LEN
+        let mut bytes = raw.bytes();
+        let well_formed = raw.len() <= Self::MAX_LEN
             && bytes.next().is_some_and(|b| b.is_ascii_uppercase())
             && bytes.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
         if well_formed {
-            Ok(Self(key))
+            Ok(Self(raw.to_string()))
         } else {
             Err(format!(
-                "{raw:?} is not a Jira project key: a letter, then letters, digits or _, at most {} characters",
+                "{raw:?} is not a Jira project key: an uppercase letter, then uppercase letters, digits or _, at most {} characters, written in upper case as Jira shows it",
                 Self::MAX_LEN
             ))
         }
@@ -123,8 +124,6 @@ impl From<JiraProjectKey> for String {
 }
 
 /// A Jira issue's key, such as `PROJ-123`: its project's key and its number in that project.
-///
-/// Keys order by project, then by number, so `PROJ-9` comes before `PROJ-10`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct JiraIssueKey {
@@ -176,8 +175,10 @@ impl From<JiraIssueKey> for String {
     }
 }
 
-/// The email address of the Atlassian account a Jira token belongs to, which Jira's basic
-/// authentication pairs with the token.
+/// The email address of the Atlassian account a Jira token belongs to.
+///
+/// Jira's basic authentication pairs it with the token
+/// (<https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/>).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtlassianEmail(String);
 
@@ -185,19 +186,23 @@ impl AtlassianEmail {
     /// The address `raw` names, or why it cannot be one.
     ///
     /// # Errors
-    /// Returns why `raw` cannot be an email address.
+    /// Returns which rule `raw` breaks, without repeating `raw`: a value in the wrong place can
+    /// be a token.
     pub fn parse(raw: &str) -> Result<Self, String> {
-        let well_formed = raw
+        let has_both_parts = raw
             .split_once('@')
-            .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
-            && !raw.chars().any(char::is_whitespace);
-        if well_formed {
-            Ok(Self(raw.to_string()))
-        } else {
-            Err(format!(
-                "{raw:?} is not an email address: write the Atlassian account's address as plain text"
-            ))
+            .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty());
+        if !has_both_parts {
+            return Err(
+                "is not an email address: it needs text on both sides of an @. Write the \
+                 Atlassian account's address as plain text"
+                    .to_string(),
+            );
         }
+        if raw.chars().any(char::is_whitespace) {
+            return Err("is not an email address: it holds a space".to_string());
+        }
+        Ok(Self(raw.to_string()))
     }
 
     /// The address as text.
@@ -207,27 +212,57 @@ impl AtlassianEmail {
     }
 }
 
-/// Where hub reads Jira issues on this device, and the credentials it reads them with, from
-/// `hub.toml`'s `[jira]` table.
+/// The projects hub reads on a site: at least one, none twice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JiraProjects(Vec<JiraProjectKey>);
+
+impl JiraProjects {
+    /// `keys` as the projects hub reads, or why they cannot be.
+    ///
+    /// # Errors
+    /// Returns why when `keys` is empty or names a project twice.
+    pub fn new(keys: Vec<JiraProjectKey>) -> Result<Self, String> {
+        if keys.is_empty() {
+            return Err("names no project, so hub would read nothing from Jira".to_string());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for key in &keys {
+            if !seen.insert(key) {
+                return Err(format!("names {key} twice"));
+            }
+        }
+        Ok(Self(keys))
+    }
+
+    /// The projects, in the order `hub.toml` lists them.
+    pub fn iter(&self) -> impl Iterator<Item = &JiraProjectKey> {
+        self.0.iter()
+    }
+}
+
+/// Where hub reads Jira issues on this device, from `hub.toml`'s `[jira]` table, and the
+/// credentials it reads them with, from its `jira_email` and `jira_token` credentials.
 #[derive(Clone, Debug)]
 pub struct JiraConfig {
     /// The site the projects belong to.
     pub site: JiraSite,
-    /// The projects whose unresolved issues hub shows, each read as its own source. Reading
-    /// `hub.toml` refuses an empty list or a repeated project.
-    pub projects: Vec<JiraProjectKey>,
+    /// The projects whose issues hub shows.
+    pub projects: JiraProjects,
     /// The account the token belongs to.
     pub email: AtlassianEmail,
-    /// An API token scoped to `read:jira-work`.
+    /// The account's API token, which needs only the `read:jira-work` scope: it is the scope
+    /// Jira's REST spec lists for `GET /rest/api/3/search/jql`.
     pub token: Secret<String>,
 }
 
-/// The category Jira sorts an unresolved issue's status into.
+/// The category Jira sorts the status of an issue that is not done into.
 ///
-/// Jira sorts every status into To Do, In Progress, Done or No Category. hub reads only
-/// unresolved issues, so a done issue in an answer is an error, and so is a key hub does not know.
-/// A status with no category is kept as one, rather than read as To Do, so ranking never treats a
-/// status nobody categorised as one that was.
+/// Jira sorts every status into To Do, In Progress, Done or No Category, keyed `new`,
+/// `indeterminate`, `done` and `undefined` (`GET /rest/api/3/statuscategory`, seen 2026-12-17).
+/// hub reads the issues whose status category is not Done, which it calls not done. That is not
+/// Jira's "unresolved", which means no resolution is set, and the two sets can differ
+/// (<https://support.atlassian.com/jira/kb/best-practices-on-using-the-resolution-field-in-jira-cloud/>).
+/// A status with no category is kept apart from To Do rather than read as one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JiraStatusCategory {
     /// Not started, Jira's `new`.
@@ -238,19 +273,26 @@ pub enum JiraStatusCategory {
     NoCategory,
 }
 
-impl JiraStatusCategory {
-    /// The category Jira's `statusCategory.key` names.
+/// What Jira's `statusCategory.key` says about an issue: it is done, or which category it is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JiraCategoryKey {
+    /// The issue is done, so hub does not show it.
+    Done,
+    /// The issue is not done, and its status is in this category.
+    NotDone(JiraStatusCategory),
+}
+
+impl JiraCategoryKey {
+    /// What `key` says, or why hub cannot read it.
     ///
     /// # Errors
-    /// Returns why `key` is not an unresolved category: `done`, or a key hub does not know.
-    pub fn from_jira_key(key: &str) -> Result<Self, String> {
+    /// Returns why when `key` is not one Jira documents.
+    pub fn parse(key: &str) -> Result<Self, String> {
         match key {
-            "new" => Ok(Self::ToDo),
-            "indeterminate" => Ok(Self::InProgress),
-            "undefined" => Ok(Self::NoCategory),
-            "done" => Err(format!(
-                "status category {key:?} is resolved, and hub reads only unresolved issues"
-            )),
+            "new" => Ok(Self::NotDone(JiraStatusCategory::ToDo)),
+            "indeterminate" => Ok(Self::NotDone(JiraStatusCategory::InProgress)),
+            "undefined" => Ok(Self::NotDone(JiraStatusCategory::NoCategory)),
+            "done" => Ok(Self::Done),
             other => Err(format!("status category {other:?} is not one hub knows")),
         }
     }
@@ -259,7 +301,7 @@ impl JiraStatusCategory {
 /// An issue's status: the name its workflow gives it and the category Jira sorts it into.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JiraStatus {
-    /// The status as the board shows it, such as `In Review`.
+    /// The name its workflow gives the status, such as `In Review`.
     pub name: String,
     /// The category Jira sorts the status into.
     pub category: JiraStatusCategory,
@@ -276,11 +318,11 @@ pub enum JiraAssignee {
     Nobody,
 }
 
-/// Where an issue sits in its project's order, priority first and then the board's rank.
+/// Where an issue sits in its project's order as the team set it: priority first, then the
+/// board's rank.
 ///
-/// The order and the issues are read by separate searches, so an issue created while they run
-/// can be missing from the order. It then has no place in it, and sorts after every issue that
-/// does.
+/// The order and the issues are read by separate searches, so an issue that entered the project's
+/// list while they ran, such as one created or reopened, can be missing from the order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum JiraTeamOrder {
     /// The issue's position in the order, counted from 0.
@@ -298,7 +340,7 @@ pub struct JiraParent {
     pub summary: String,
 }
 
-/// One unresolved Jira issue.
+/// One Jira issue that is not done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JiraIssue {
     /// The issue's key, which names its project.
@@ -339,8 +381,7 @@ impl JiraIssue {
         }
     }
 
-    /// Whether the issue is assigned to me, which decides both its urgency and whether the list
-    /// shows it on its own or folds it into its status's group.
+    /// Whether the issue is assigned to me.
     #[must_use]
     pub const fn is_mine(&self) -> bool {
         matches!(self.assignee, JiraAssignee::Me)
@@ -367,8 +408,8 @@ mod tests {
         assert_eq!(JiraSite::parse(raw).unwrap().host(), host);
     }
 
-    /// Each of these would put something other than an Atlassian host into a URL the token is
-    /// sent to.
+    /// Each of these would send hub's cloud ID lookup, and the issue links it builds, to a host
+    /// that is not a Jira Cloud site's `atlassian.net` address.
     #[rstest]
     #[case::empty("")]
     #[case::scheme("https://example.atlassian.net")]
@@ -398,12 +439,39 @@ mod tests {
     }
 
     #[rstest]
-    #[case("PROJ", "PROJ")]
-    #[case("proj", "PROJ")]
-    #[case("A", "A")]
-    #[case("AB_2", "AB_2")]
-    fn a_project_key_is_read_uppercased(#[case] raw: &str, #[case] key: &str) {
-        assert_eq!(JiraProjectKey::parse(raw).unwrap().as_str(), key);
+    #[case("PROJ")]
+    #[case("A")]
+    #[case("AB_2")]
+    fn a_project_key_is_read_as_written(#[case] raw: &str) {
+        assert_eq!(JiraProjectKey::parse(raw).unwrap().as_str(), raw);
+    }
+
+    #[rstest]
+    #[case::lowercase("proj")]
+    #[case::mixed("Proj")]
+    fn a_project_key_in_lower_case_is_refused_asking_for_upper_case(#[case] raw: &str) {
+        let reason = JiraProjectKey::parse(raw).unwrap_err();
+        assert!(reason.contains("written in upper case"), "{reason}");
+    }
+
+    fn keys(raw: &[&str]) -> Vec<JiraProjectKey> {
+        raw.iter()
+            .map(|key| JiraProjectKey::parse(key).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn projects_keep_the_order_they_are_listed_in() {
+        let projects = JiraProjects::new(keys(&["PROJ", "OTHER"])).unwrap();
+        let listed: Vec<&str> = projects.iter().map(JiraProjectKey::as_str).collect();
+        assert_eq!(listed, ["PROJ", "OTHER"]);
+    }
+
+    #[rstest]
+    #[case::none(&[], "names no project, so hub would read nothing from Jira")]
+    #[case::repeated(&["PROJ", "OTHER", "PROJ"], "names PROJ twice")]
+    fn an_empty_or_repeated_project_list_is_refused(#[case] raw: &[&str], #[case] reason: &str) {
+        assert_eq!(JiraProjects::new(keys(raw)).unwrap_err(), reason);
     }
 
     /// Each of these could change a JQL query the key is placed in, or is not a key Jira makes.
@@ -504,20 +572,34 @@ mod tests {
         assert!(reason.contains("is not an email address"), "{reason}");
     }
 
-    #[rstest]
-    #[case("new", JiraStatusCategory::ToDo)]
-    #[case("indeterminate", JiraStatusCategory::InProgress)]
-    #[case("undefined", JiraStatusCategory::NoCategory)]
-    fn jira_status_category_keys_are_read(#[case] key: &str, #[case] category: JiraStatusCategory) {
-        assert_eq!(JiraStatusCategory::from_jira_key(key).unwrap(), category);
+    proptest! {
+        /// A refusal never repeats the value, which may be a token written in the wrong place.
+        #[test]
+        fn a_refused_email_is_never_repeated_in_the_reason(
+            raw in "[A-Z0-9]{12,40}( [A-Z0-9]{1,8})?",
+        ) {
+            let reason = AtlassianEmail::parse(&raw).unwrap_err();
+            prop_assert!(!reason.contains(&raw), "{reason}");
+        }
     }
 
     #[rstest]
-    #[case::done("done")]
+    #[case("new", JiraCategoryKey::NotDone(JiraStatusCategory::ToDo))]
+    #[case(
+        "indeterminate",
+        JiraCategoryKey::NotDone(JiraStatusCategory::InProgress)
+    )]
+    #[case("undefined", JiraCategoryKey::NotDone(JiraStatusCategory::NoCategory))]
+    #[case("done", JiraCategoryKey::Done)]
+    fn jira_status_category_keys_are_read(#[case] key: &str, #[case] read: JiraCategoryKey) {
+        assert_eq!(JiraCategoryKey::parse(key).unwrap(), read);
+    }
+
+    #[rstest]
     #[case::unknown("blocked")]
     #[case::empty("")]
-    fn a_done_or_unknown_category_is_refused_by_name(#[case] key: &str) {
-        let reason = JiraStatusCategory::from_jira_key(key).unwrap_err();
+    fn an_unknown_category_is_refused_by_name(#[case] key: &str) {
+        let reason = JiraCategoryKey::parse(key).unwrap_err();
         assert!(reason.contains(&format!("{key:?}")), "{reason}");
     }
 

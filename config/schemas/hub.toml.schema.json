@@ -5,6 +5,21 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["credentials"],
+  "if": { "required": ["jira"] },
+  "then": {
+    "properties": {
+      "credentials": { "required": ["jira_email", "jira_token"] }
+    }
+  },
+  "else": {
+    "properties": {
+      "credentials": {
+        "not": {
+          "anyOf": [{ "required": ["jira_email"] }, { "required": ["jira_token"] }]
+        }
+      }
+    }
+  },
   "properties": {
     "credentials": {
       "type": "object",
@@ -31,31 +46,33 @@
         },
         "jira_email": {
           "type": "string",
-          "description": "Email address of the Atlassian account jira_token belongs to, as plain text. Required with a [jira] table, and refused without one."
+          "description": "Email address of the Atlassian account jira_token belongs to, as plain text. Goes with a [jira] table.",
+          "pattern": "^[^@\\s]+@[^@\\s]+$"
         },
         "jira_token": {
           "type": "string",
-          "description": "Jira API token scoped to read:jira-work. Required with a [jira] table, and refused without one."
+          "description": "Jira API token, created as hub.example.toml says. Goes with a [jira] table.",
+          "minLength": 1
         }
       }
     },
     "jira": {
       "type": "object",
-      "description": "Where hub reads Jira issues. Without this table hub never asks Jira. Each project is read as its own source, and every unresolved issue in it appears in the list.",
+      "description": "Where hub reads Jira issues. Without this table hub never asks Jira. Each project is read as its own source.",
       "additionalProperties": false,
       "required": ["site", "projects"],
       "properties": {
         "site": {
           "type": "string",
           "description": "The Jira Cloud site, as <name>.atlassian.net with no scheme or path.",
-          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.atlassian\\.net$"
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\\.[Aa][Tt][Ll][Aa][Ss][Ss][Ii][Aa][Nn]\\.[Nn][Ee][Tt]$"
         },
         "projects": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
-          "description": "Keys of the projects whose unresolved issues hub shows, such as PROJ."
+          "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 255 },
+          "description": "Keys of the projects whose not-done issues hub shows, in upper case as Jira shows them, such as PROJ."
         }
       }
     },

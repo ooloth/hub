@@ -29,4 +29,6 @@ Types and pure business logic. The shared vocabulary of the system.
 `lib.rs` names every module with a line on what it holds, including those this list leaves out,
 such as the daemon's health records, credential failures and whose turn a pull request is.
 
-Config structs are in `config/`, not here.
+`hub.toml`'s structs and their parsing are in `config/`, not here. The resolved configuration a
+workflow is handed, such as `JiraConfig` and `LokiEnv`, is here, because `workflows` takes it and
+does not depend on `config/`.
