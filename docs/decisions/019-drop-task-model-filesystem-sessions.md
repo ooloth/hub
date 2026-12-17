@@ -131,6 +131,9 @@ what they can actually review, which is the real constraint. Hub deliberately do
 the hub boundary — a distinct, time-triggered concept — not as a resurrected task
 backlog.
 
+Amended by [036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md):
+sessions hub starts on its own wait in a queue, within `[prs] auto_review_max_sessions`.
+
 **What is lost:** The split-pane experience of watching an investigation happen
 alongside the TUI. Reading the session and reading the signal list are separate
 views. This tradeoff is accepted in exchange for concurrent sessions and a

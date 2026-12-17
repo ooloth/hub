@@ -299,7 +299,7 @@ async fn run_loop(
     // advances without requiring a keypress, and reads the database.
     let mut display_interval = tokio::time::interval(tokio::time::Duration::from_mins(1));
     let _ = display_interval.tick().await;
-    // Asks the terminal which tabs are open beside the TUI, often enough that a row follows its
+    // Asks the terminal which tabs are open in every session, often enough that a row follows its
     // session within seconds and the next automatic review starts as a tab closes. Each ask runs
     // off the loop, and one at a time.
     let mut poll_interval = tokio::time::interval(auto_review::POLL_INTERVAL);
@@ -586,8 +586,8 @@ fn show_pr_diff(
     vacant.open(None, &[], &cmd)
 }
 
-/// Opens `window` for a session a key started, hub records nothing about, and brings it into
-/// view.
+/// Opens `window` for a session a key started and hub records nothing about. tmux brings it into
+/// view; Rex opens it beside the TUI (decision 035).
 async fn launch_in_view(
     launch_config: investigations::LaunchConfig,
     window: &domain::InvestigationWindow,
@@ -767,8 +767,9 @@ async fn handle_launch_pr(
 /// or failing that its investigation (decision 038).
 ///
 /// The reviews come first, `review-code` before the others, because `review-code` is the session
-/// hub starts on its own (decision 036). In tmux every one of these shares the PR's window, so
-/// the order matters only in Rex.
+/// hub starts on its own (decision 036). In tmux the reviews share one window and an investigation
+/// has another, so the order picks the review in both terminals; only Rex also tells the review
+/// skills apart.
 fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReviewTarget) {
     let Some(authorship) = authorship(
         app,

@@ -235,11 +235,8 @@ mod tests {
         assert_eq!(project.short_name.as_str(), "h");
     }
 
-    /// A review request can come from a repository that shares a tracked one's
-    /// name, and launching it in the tracked clone would investigate the wrong
-    /// repository's pull request.
-    /// GitHub spells a repository `ooloth/hub` however `hub.toml` cased it, so a launch on it
-    /// finds its project.
+    /// GitHub may spell a repository in a different case from `hub.toml`, and a launch on it
+    /// still finds its project.
     #[test]
     fn a_tracked_repo_is_found_whatever_case_either_spells_it_in() {
         let projects = Projects::resolve(vec![raw("Ooloth/Hub", None, Some("h"))]).unwrap();
@@ -247,6 +244,9 @@ mod tests {
         assert_eq!(found.repo.to_string(), "Ooloth/Hub");
     }
 
+    /// A review request can come from a repository that shares a tracked one's
+    /// name, and launching it in the tracked clone would investigate the wrong
+    /// repository's pull request.
     #[test]
     fn a_repo_sharing_a_tracked_repos_name_is_not_tracked() {
         let projects = Projects::resolve(vec![raw("ooloth/hub", None, Some("h"))]).unwrap();

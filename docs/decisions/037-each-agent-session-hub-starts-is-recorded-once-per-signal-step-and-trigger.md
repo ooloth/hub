@@ -21,7 +21,7 @@ _Status: accepted; built for review-code sessions only (`investigations::pr::rev
 - The instructions a step runs, and the agent tool that runs it, are expected to change: hub may
   come to own its instructions, and another tool may carry some steps. Neither change makes an old
   trigger new.
-- The store's only versioned table, `daemon_health`, is dropped and recreated when its shape
+- The store's only table whose shape is versioned, `daemon_health`, is dropped and recreated when its shape
   changes, which loses at most one pass. A record of sessions dropped that way would restart every
   session it held.
 
@@ -49,12 +49,13 @@ if that write added the row, so two TUIs, or a refresh and a keypress, cannot st
 twice, and it never writes over a row that is there. A session started with `v` for a pending
 request is recorded the same way when it can be: its write replaces a row whose launch failed, or
 whose `launching` row is older than the longest a launch may take, which is how `v` retries. A `v`
-press on a pull request with no pending request, or whose row is taken, opens a session that is not
-recorded. A launch that outlives that limit fails, so every hub process reading the record agrees on
-whether a launch is still starting. The launch outcome is the one fact about a session nothing else
-knows; whether its tab is open is read from the terminal each time, by its `window_label`, so a
-session stays tracked after its pull request leaves the list. An `opened` launch counts as starting
-until a listing of the terminal taken after it reported back shows whether its tab is there.
+press on a pull request with no pending request, or whose row holds a session that opened, opens a
+session that is not recorded; one whose row another start holds opens nothing and says so. A launch
+that outlives that limit fails, so every hub process reading the record agrees on whether a launch
+is still starting. The launch outcome is the one fact about a session nothing else knows; whether
+its tab is open is read from the terminal each time, by its `window_label`, so a session stays
+tracked after its pull request leaves the list. An `opened` launch counts as starting until a
+listing of the terminal taken after it reported back shows whether its tab is there.
 
 When the table's shape differs from the one this build writes, hub stops starting sessions on its
 own and says so, rather than dropping the table. A change to the shape comes with a migration.

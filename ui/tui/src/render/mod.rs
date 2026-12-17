@@ -1234,7 +1234,7 @@ mod tests {
         insta::assert_snapshot!(screen_text(&buf));
     }
 
-    /// Requests in a repository with automatic reviews, one for each disposition a row shows: a
+    /// One row for each disposition, fed to rows of any kind so each one's row text shows: a
     /// queued one gives its place, a starting, open or failed session says so, one hub leaves for
     /// me says it is manual, and a closed session's row keeps its turn reason.
     #[test]

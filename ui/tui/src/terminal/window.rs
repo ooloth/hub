@@ -1,5 +1,5 @@
 //! The windows hub opens, found by name or label: claiming one (finding it if it is open, or the
-//! right to open it), bringing one into view, listing the tabs open beside the TUI, and what the
+//! right to open it), bringing one into view, listing the tabs open in every session, and what the
 //! status bar says about each.
 
 use super::detect::Terminal;
@@ -266,8 +266,8 @@ pub(crate) enum Shown {
 /// Brings the first of `windows` that is open into view, trying them in order.
 ///
 /// In tmux the window is selected. In Rex the app is asked to show the tab, which needs Remote
-/// Control (decision 038), and only the session that holds the TUI's pane is searched
-/// (decision 035).
+/// Control (decision 038). Only a window in the TUI's session is brought into view (decision 035);
+/// in either terminal, one open in another session is reported by its session's name.
 ///
 /// `purpose` names what the caller was trying to do, so a missing terminal stays actionable.
 pub(crate) fn show(windows: &[InvestigationWindow], purpose: &str) -> Result<Shown> {

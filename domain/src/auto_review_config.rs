@@ -75,7 +75,7 @@ impl AutoReviewRules {
 
 /// Whether this process starts review sessions on its own at all.
 ///
-/// The installed hub's `default` profile does. A development TUI does only with
+/// The `default` profile does. The `dev` profile, which every `just` recipe uses, does only with
 /// `HUB_AUTO_REVIEW=1`, so a `just tui` beside the installed hub does not start a second session
 /// for the same request.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

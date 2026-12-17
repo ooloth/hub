@@ -2,11 +2,11 @@
 //!
 //! The session runs in auto mode and reads text other people wrote, so the commands its skill
 //! uses to post or push are held for my approval: Claude Code asks before each one runs, whatever
-//! allow rules my own settings hold, while every read runs without asking.
+//! allow rules my own settings hold, while these rules hold no read.
 
 /// The Claude Code permission rules an unattended session starts with.
 ///
-/// Each is a Bash rule. A rule ending in `:*` matches its words followed by a space and anything,
+/// Each is a Bash rule. A rule ending in `:*` matches its words alone or followed by a space and anything,
 /// and a `*` in the middle matches any arguments between, both checked with `claude -p` on
 /// 2026-12-16. The rules cover the commands a skill posts or pushes with; a session steered by
 /// text it read could still send through one they do not name, and auto mode's classifier is the

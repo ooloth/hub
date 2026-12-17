@@ -1959,7 +1959,7 @@ mod tests {
     }
 
     /// A window that opened is in flight until a listing started after its launch reported back,
-    /// so the row does not read closed in between (seen live in tmux, 2026-12-16). A listing
+    /// so the row does not read closed in between. A listing
     /// already running when the report arrived may predate the window.
     #[test]
     fn an_opened_launch_stays_in_flight_until_a_listing_started_after_its_report() {

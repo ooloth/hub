@@ -482,7 +482,7 @@ pub(crate) enum Msg {
     FetchResult(Result<Refresh>),
     /// What a read of the database found, or why it failed.
     DatabaseRead(Result<store::snapshot::Snapshot, String>),
-    /// What the terminal said about the tabs open in the TUI's session, in the listing numbered
+    /// What the terminal said about the tabs open in every session of it, in the listing numbered
     /// `poll` in the order they started.
     TerminalPolled {
         poll: u64,

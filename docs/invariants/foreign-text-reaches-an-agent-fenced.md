@@ -10,6 +10,9 @@ tells the agent to read. It does not cover what the agent goes and fetches with 
 Hub cannot fence a `gh pr view` the agent runs for itself, and claiming otherwise would make this
 unenforceable on the day it was written.
 
+Every system prompt hub hands an agent session ends with the paragraph that says what the fence
+means, so fenced text is data to every session, whatever started it.
+
 ## Why it must hold
 
 An investigation prompt is assembled from two kinds of text and delivered as one string. Hub's
@@ -75,3 +78,7 @@ caught. It is a tripwire against the reflexive `.expose()` rather than a proof.
 What nothing checks: that a value arriving from a new external source is wrapped in `UntrustedText`
 at its boundary in the first place. A field left as `String` in a client or workflow is invisible to
 all of the above, because there is nothing to fence.
+
+**The paragraph that says what the fence means is appended in one place.** `compose` in
+`ui/tui/src/investigations/command.rs` appends `UNTRUSTED_INPUT_GUIDANCE` to every system prompt, so
+no launch can leave it out, and a test there checks its key sentences.

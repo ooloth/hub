@@ -4,7 +4,7 @@
 //! Every automatic-review decision comes from [`decide`], one pure function over a snapshot of
 //! the cached pull requests, the session record, the terminal's tabs, the configuration and the
 //! launches this TUI has in flight. Nothing about a session is stored that the terminal already
-//! reports: only the launch outcome, which nothing else knows.
+//! reports; [`crate::SessionRecord`] holds what is.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -144,9 +144,7 @@ pub struct AutoReviewView {
 /// What hub does about the requests for my review, given `snapshot`.
 ///
 /// # Panics
-/// Panics if what it reached would pass the session limit, start a recorded, untrusted, draft or
-/// team request, start requests out of order, or number the queue with a gap, which only a bug
-/// here can cause.
+/// Panics if an assertion in `check` fails, which only a bug here can cause.
 #[must_use]
 pub fn decide(snapshot: &AutoReviewSnapshot) -> AutoReviewView {
     let rules = &snapshot.config.rules;

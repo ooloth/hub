@@ -11,8 +11,8 @@ use super::pr_reviewers::reviewer_lines;
 
 /// Metadata lines for the right column of the two-column PR detail pane.
 ///
-/// Returned in one order for every pull request: author, status, review (for a request in a
-/// repository with automatic reviews), blocker (if any), checks, a reviewers row per kind of
+/// Returned in one order for every pull request: author, status, review (when `review` is
+/// given; `domain::decide` says which requests get one), blocker (if any), checks, a reviewers row per kind of
 /// reviewer (if any), comments, diff, updated, repo, branch, then a separator and the per-file
 /// list. Files that don't fit within `available_height` are clipped with a "+N more…" hint.
 pub(super) fn pr_right_column_lines(

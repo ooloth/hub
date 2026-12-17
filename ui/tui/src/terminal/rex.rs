@@ -4,6 +4,7 @@
 //! the session that holds the TUI's pane (decision 035). hub asks Rex which
 //! session holds the pane, lists that session's tabs, and a new tab names
 //! the session by the id the listing printed, so the tab opens where hub looked.
+//! The poll and automatic starts find hub's tabs in every session (`every_tab`).
 
 use super::process::output_within;
 use super::window::OpenWindow;
@@ -34,19 +35,16 @@ pub(super) struct SessionWindows {
 
 /// A Rex app client's id, such as `client:01a24c89-…`, as `rex client ls --json` prints it.
 ///
-/// Opaque: hub relies on no format, so it is checked only by reading it from Rex's answer, which
-/// refuses one starting with `-` that `rex` would read as an option.
+/// Opaque: hub relies on no format, so it is checked only by reading it from Rex's answer in
+/// `parse_app_client`, which refuses one starting with `-` that `rex` would read as an option.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RexClientId(String);
 
 /// Brings the tab `window_id` of `session` into view in the Rex app that shows that session.
 ///
-/// The app changes the tab it shows through actions such as `session.select`, which hub uses,
-/// and `client.tab.goto`, `client.tab.next` and `client.tab.previous`. It takes actions only with
-/// Remote Control on (decision 038). With it off, the error carries the app's
-/// own message saying to turn it on. `rex window focus` is not used: it changes the tab Rex
-/// records as active without the app showing it, which sends key-bound actions to a pane nobody
-/// can see.
+/// Uses the app's `session.select` action, which needs Remote Control on; decision 038 says why,
+/// and why not `rex window focus`. With it off, the error carries the app's own message saying to
+/// turn it on.
 pub(super) fn show_window(session: &RexSessionId, window_id: &str) -> Result<()> {
     let listing =
         run(&["client".into(), "ls".into(), "--json".into()]).context("rex client ls failed")?;
@@ -120,9 +118,8 @@ fn show_window_args(
 /// session.
 ///
 /// A tab's state comes from the `program_status` of the pane it has focused, which Claude Code
-/// reports to Rex. Rex's schema lists five states, `idle`, `working`, `done`, `blocked` and
-/// `error`; only `working` and `done` map to labels of their own, and the rest, or none, read as
-/// waiting on me ([`AgentStatus::of_rex_state`]). A tab whose status call fails has no status,
+/// reports to Rex (`rex api describe com.superlogical.terminal.program_status` lists its states),
+/// mapped by [`AgentStatus::of_rex_state`]. A tab whose status call fails has no status,
 /// rather than failing the whole listing, and a tab not in `wanted` is not asked.
 pub(super) fn every_tab(wanted: &[String]) -> Result<Vec<SessionTab>> {
     let sessions = parse_sessions(&run(&["ls".into(), "--json".into()]).context("rex ls failed")?)?;
@@ -306,7 +303,7 @@ fn run(args: &[OsString]) -> Result<String> {
 const OPTIONS: [&str; 3] = ["--timeout", "2s", "--autostart=false"];
 
 /// How long hub lets one `rex` run, whatever its own `--timeout` does, so a `rex` that never
-/// returns cannot hold the poll, or a start, forever. Above `--timeout`, which covers the
+/// returns cannot hold the poll, a start or a keypress such as `s` forever. Above `--timeout`, which covers the
 /// connection and the request each, so a working call never meets it.
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 

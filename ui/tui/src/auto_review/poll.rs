@@ -1,4 +1,4 @@
-//! Asking the terminal which tabs are open beside the TUI, off the event loop.
+//! Asking the terminal which tabs are open in every session, off the event loop.
 
 use domain::{TerminalProblem, TerminalView};
 use tokio::sync::mpsc;
@@ -6,9 +6,9 @@ use tokio::sync::mpsc;
 use super::snapshot::{listed_prs, review_window};
 use crate::state::App;
 
-/// How often the TUI asks the terminal which tabs are open. One ask in Rex is a lookup of the
-/// TUI's session, a tab listing and one status call per tab that belongs to a recorded session or
-/// a listed pull request, about 30 ms each (Rex 1.0.1, 2026-12-15).
+/// How often the TUI asks the terminal which tabs are open. One ask in Rex is a listing of every
+/// session, a tab listing per session and one status call per tab that belongs to a recorded
+/// session or a listed pull request (`rex::every_tab`), each about 30 ms (Rex 1.0.1, 2026-12-15).
 pub(crate) const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The Rex labels whose tabs' status the poll asks for: each listed pull request's `review-code`

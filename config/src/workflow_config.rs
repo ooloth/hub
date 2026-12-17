@@ -38,8 +38,8 @@ pub enum WorkflowConfig {
         /// by name.
         #[serde(default)]
         exclude_authors: Vec<String>,
-        /// Whether a request for my review by name here starts a review session without a
-        /// keypress while the TUI is open (decision 036). Defaults to `false`.
+        /// Opts this repository into automatic review sessions; decision 036 says which requests
+        /// start one.
         #[serde(default)]
         auto_review: bool,
     },

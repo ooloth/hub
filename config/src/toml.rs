@@ -28,7 +28,8 @@ pub struct PrsToml {
     /// they ask for my review by name.
     #[serde(default)]
     pub exclude_authors: Vec<String>,
-    /// How many automatic review sessions may be open at once, 3 when unset (decision 036).
+    /// How many automatic review sessions may be open at once (decision 036); unset means
+    /// `domain::AutoReviewMaxSessions::default`.
     pub auto_review_max_sessions: Option<u64>,
 }
 

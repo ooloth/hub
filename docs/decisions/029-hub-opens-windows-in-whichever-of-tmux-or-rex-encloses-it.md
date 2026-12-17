@@ -31,7 +31,10 @@ session, so the `REX_SESSION` rule below no longer holds._
     3.8 refuses a `-e` value of 17 KB (`command too long`) while accepting 10 KB. *Measured.* Rex's
     limit is the looser of the two.
   - **A Rex tab closes when its command exits**, as a tmux window does, and `rex window focus <id>`
-    makes the window the session's active one. *Measured.*
+    makes the window the session's active one. *Measured.* Hub no longer focuses a tab it opens
+    ([decision 035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)), and brings
+    one into view as [decision 038](038-hub-brings-a-rex-tab-into-view-through-remote-control.md)
+    says.
 
 ## Decision
 

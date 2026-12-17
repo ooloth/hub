@@ -261,7 +261,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     .join(" · ")
 }
 
-/// What the status bar says while automatic reviews cannot run, with why, or nothing otherwise, so
+/// What the status bar says while automatic reviews are paused, with why, or nothing otherwise, so
 /// running adds no permanent text.
 fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
     match mode {

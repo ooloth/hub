@@ -8,7 +8,9 @@ use crate::pr_activity::{Opinion, PrActivity};
 /// Deserializing validates exactly as parsing does, so a slug read from
 /// `hub.toml` or the cache is as trustworthy as one parsed in code.
 ///
-/// GitHub matches owner and repository names without regard to ASCII case, so two slugs that
+/// GitHub matches owner and repository names without regard to ASCII case (read 2026-12-16:
+/// `gh api repos/OOLOTH/HUB` and the GraphQL `repository(owner: "OOLOTH", name: "HUB")` both
+/// answer `ooloth/hub`), so two slugs that
 /// differ only in case are one repository: equality, hashing and ordering all compare the
 /// lowercased slug, while display keeps the spelling it was given.
 #[derive(Clone, Debug, Serialize, Deserialize)]

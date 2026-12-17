@@ -7,10 +7,11 @@ use anyhow::{anyhow, Result};
 use crate::toml;
 
 /// The repositories whose `github-prs` workflow sets `auto_review = true`, with the limit
-/// `[prs] auto_review_max_sessions` sets, 3 when it sets none.
+/// `[prs] auto_review_max_sessions` sets, or [`domain::AutoReviewMaxSessions::default`] when it
+/// sets none.
 ///
 /// # Errors
-/// Returns an error naming the setting when the limit is not from 1 to 255.
+/// Returns an error naming the setting when [`domain::AutoReviewMaxSessions::parse`] refuses it.
 pub(crate) fn resolve(
     prs: &toml::PrsToml,
     projects: &crate::Projects,

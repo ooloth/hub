@@ -204,7 +204,7 @@ mod tests {
     #[case::another_kind_of_signal("ci:ooloth/hub#12", "review", "review_request", "RRE_abc")]
     #[case::another_step("pr:ooloth/hub#12", "answer-feedback", "review_request", "RRE_abc")]
     #[case::another_trigger("pr:ooloth/hub#12", "review", "schedule", "x")]
-    #[case::a_keypress_row_an_earlier_build_wrote(
+    #[case::an_unknown_trigger_kind(
         "pr:ooloth/hub#12",
         "review",
         "keypress",

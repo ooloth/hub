@@ -28,9 +28,10 @@ pub(crate) struct DataState {
     /// the check's failure shows among the failed sources instead.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
     /// What each listed pull request's `review-code` session is doing, as the terminal last
-    /// reported it. A pull request with no such tab open beside the TUI is absent.
+    /// reported it. A pull request with no such tab, or whose request has a disposition, which its
+    /// row shows instead, is absent.
     pub(crate) agent_statuses: std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
-    /// What the terminal last said about the tabs open in the TUI's session.
+    /// What the terminal last said about the tabs open in every session of it.
     pub(crate) terminal: domain::TerminalView,
     /// What automatic reviews last decided: the mode and each request's disposition.
     pub(crate) auto_review: domain::AutoReviewView,

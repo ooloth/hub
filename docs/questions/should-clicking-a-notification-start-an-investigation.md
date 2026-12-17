@@ -58,4 +58,4 @@ into a decision record._
 - *Sourced* ([Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)):
   in a repository that opts in, a request for my review starts its review session on its own
   while the TUI is open, and 036 rejects starting it from a notification click instead. Option B
-  still applies to every other kind of signal.
+  still applies to every request hub does not review on its own.

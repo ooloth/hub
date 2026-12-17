@@ -54,8 +54,8 @@ pub(super) fn record_state(
 }
 
 /// What each listed pull request's `review-code` session is doing, for those whose tab the
-/// terminal last listed, so every such row shows it, in a repository with automatic reviews or
-/// not.
+/// terminal last listed, in a repository with automatic reviews or not. A row whose request has a
+/// disposition shows that instead (`executor::run`).
 pub(super) fn statuses(
     prs: &[PullRequest],
     config: &config::Config,

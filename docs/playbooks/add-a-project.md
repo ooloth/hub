@@ -62,6 +62,15 @@ with its suffix, as `dependabot[bot]`. Each refresh asks GitHub about every
 author named in `teammates` or an `include_authors`, and the TUI's status bar
 names any GitHub has no account for, as `! hub.toml: unknown author alcie`.
 
+To have hub review pull requests in this repository on its own, set
+`auto_review = true` on `github-prs`. The installed TUI then starts a
+`review-code` session for each request for your review by name, on a pull
+request that is not a draft, from an owner, member or collaborator of the
+repository, or Dependabot, at most `[prs] auto_review_max_sessions` at once. A
+TUI on the `dev` profile, as every `just` recipe runs it, starts them only with
+`HUB_AUTO_REVIEW=1`. See
+[decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).
+
 ## 3. Add environments (if the project is deployed)
 
 If the project runs in one or more environments, add `[[project.environment]]`

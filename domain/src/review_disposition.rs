@@ -4,7 +4,7 @@
 
 use crate::{AgentStatus, GitHubAssociation, StartedBy};
 
-/// Why hub leaves a request for me to start with `v`.
+/// Why hub leaves a request for me to start from the review picker `v` opens.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ManualReason {
     /// The request reached me through a team, not by name (decision 036).
@@ -19,8 +19,8 @@ pub enum ManualReason {
     /// hub has no window name for the pull request, such as when its author's login is not one
     /// a tab label may hold.
     NoWindow,
-    /// No request for my review by name has been read: the cache predates the field, the request
-    /// is older than the last events read, or GitHub's time for it did not parse.
+    /// No request for my review by name has been read; the GitHub client's
+    /// `latest_request_naming` says when that happens.
     NoRequestRead,
 }
 
@@ -51,7 +51,8 @@ pub enum Disposition {
         /// Who started the session, when it is this request's.
         by: Option<StartedBy>,
     },
-    /// Its session did not start, with who started it and why. `v` starts one.
+    /// Its session did not start, with who started it and why. The review picker `v` opens starts
+    /// one.
     Failed {
         /// Who started the session that failed.
         by: StartedBy,

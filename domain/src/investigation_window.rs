@@ -53,7 +53,7 @@ impl AlertSource {
 }
 
 /// A window hub opens, named so that a later launch finds it again: by its tmux name in tmux,
-/// and by its label in the TUI's session in Rex.
+/// and by its label in Rex.
 ///
 /// Every tmux name is `<project>:<kind>:<discriminator>`, built through one
 /// constructor per signal kind. The project segment is always a
@@ -62,8 +62,8 @@ impl AlertSource {
 /// The kind segment comes from the constructor rather than the caller. It is
 /// what keeps the windows one pull request can have apart in tmux: its
 /// investigation, lazygit, Octo and diff windows share a project and a number
-/// and differ only in kind. Its investigation and reviews share the kind `pr`,
-/// and so one tmux window.
+/// and differ only in kind. Its investigation has the kind `pr` and every
+/// review the kind `review`.
 ///
 /// Construction is deterministic in its inputs. That is the property that lets
 /// a later launch find the window an earlier one opened, by building the same
@@ -71,8 +71,7 @@ impl AlertSource {
 ///
 /// Each window also carries its Rex tab's label, by which hub finds the tab
 /// again (decisions 033 and 035). It starts with the same short name as the
-/// tmux name, so two projects' tabs never share a label in the one session
-/// that holds them. In Rex each review skill has its own label, and so its own
+/// tmux name, so two projects' tabs never share a label. In Rex each review skill has its own label, and so its own
 /// tab. tmux ignores it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvestigationWindow {
@@ -728,7 +727,8 @@ mod tests {
     /// In tmux a pull request's investigation and its reviews open separate windows, as their
     /// Rex tabs already are, so a review started while the investigation is open starts (#425),
     /// and an investigation window is never read as a recorded review session. Every review
-    /// skill shares `hub:review:12`, as hub starts only one review on a pull request at a time.
+    /// skill shares `hub:review:12`, so in tmux a second review on the same pull request finds the
+    /// first one's window; Rex tells them apart by label.
     #[test]
     fn a_prs_investigation_and_its_reviews_have_separate_tmux_windows() {
         let investigation = on_pr(

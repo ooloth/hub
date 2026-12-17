@@ -1,4 +1,5 @@
-//! One git operation at a time on a bare clone, across every hub process.
+//! One git operation at a time on a bare clone, for the refresh and the launches of every hub
+//! process.
 //!
 //! Two `git fetch` runs in one clone fail with `cannot lock ref … is at X but expected Y` once the
 //! remote's refs have moved, and a launch whose fetch fails that way cannot make its PR worktree.

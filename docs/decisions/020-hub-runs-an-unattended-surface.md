@@ -7,7 +7,7 @@ amended: 2026-12-15
 
 # 020 — Hub runs an unattended surface
 
-> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** hub starts an agent session without a keypress in repos that opt in, within 036's limits. The rest of this record stands.
+> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** 036 replaces this record's rule that a keypress starts every investigation, for `review-code` sessions in repos that opt in. The rest of this record stands.
 
 ## Forced by
 

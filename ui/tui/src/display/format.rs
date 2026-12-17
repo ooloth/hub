@@ -408,7 +408,8 @@ pub(crate) const fn flat_row_urgency(row: &FlatRow) -> domain::Urgency {
 /// status, in place of its turn reason.
 ///
 /// A request in a repository with automatic reviews shows its disposition: its place in the
-/// queue, its session starting or open, a failed start, or that hub leaves it for me. Any other
+/// queue, its session starting or open, a failed start, or that hub leaves it for me, while a
+/// closed session's row keeps its turn reason (`Disposition::row_text`). Any other
 /// pull request with a `review-code` session open shows what its agent is doing.
 ///
 /// Drawn over the row rather than computed into it, because neither is part of the pull request's

@@ -177,6 +177,9 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_unknown_author` | a misspelled author named as a problem in `hub.toml` at the right of the status bar |
 | `full_screen_unified_list_turn_reasons_{80,200}` | a turn's reason after `PR`, in one column, never truncated |
 | `full_screen_unified_list_agent_statuses` | three PRs' agent statuses in place of their turn reasons |
+| `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
+| `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
+| `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -287,17 +290,15 @@ unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `revie
 session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
 starts under the recorded session id (decision 037). One started with `v` on a pending
 request is recorded the same way when it can be; it opens unrecorded when there is no pending
-request, its row is already taken by a session that opened, or the table has another shape. A
-`v` press on a request whose session is starting, in this TUI or another, opens nothing and
-says so.
+request, its row is already taken by a session that opened, the table has another shape, or
+writing the row fails. A `v` press on a request whose session is starting, in this TUI or
+another, opens nothing and says so.
 
-Each such request's row says what hub does about it in place of its turn reason:
-`agent queue #N`, `agent starting`, `agent reviewing`, `agent needs you`,
-`agent review ready` or `agent session open` while its tab is open, `agent failed to start`
-(`v` retries it), or `review requested · manual` when hub leaves it for you. The detail pane's
-`review` field says why, such as `automatic, 2nd in queue` or `manual (alice: contributor)`.
-While automatic reviews cannot run, such as outside tmux and Rex, the status bar ends with
-`! auto-review paused: <reason>`. Any other PR with a `review-code` tab open shows its
+Each such request's row says what hub does about it in place of its turn reason, such as
+`agent queue #N`, `agent reviewing` or `review requested · manual`
+(`domain::Disposition::row_text`). The detail pane's `review` field says why, such as
+`automatic, 2nd in queue` (`Disposition::detail_text`). While automatic reviews are paused,
+such as outside tmux and Rex, the status bar shows `! auto-review paused: <reason>`. Any other PR with a `review-code` tab open shows its
 agent's status the same way, from Rex's `program_status`; tmux reports no state, so a PR
 window there reads `agent session open`. `s` brings the PR's session into view
 (decision 038).

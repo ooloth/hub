@@ -121,7 +121,7 @@ Running ten sessions at once is a _trust outcome_, not a feature to switch on.
 Concurrency is throttled: I start as many `i` sessions as I can review, and
 hub starts review sessions on its own only in repositories I opt in, up to a
 limit I set ([Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)).
-Further machine-initiated dispatch (scheduled routines) and auto-merge follow
+Further machine-initiated dispatch (scheduled routines, not yet built) and auto-merge follow
 earned trust, never the reverse: enabling them before the flywheel has
 turned enough just ships bad changes faster.
 

@@ -1,6 +1,7 @@
 # PR investigation worktrees
 
-Hub creates git worktrees when a human opens a PR for investigation. The bare
+Hub creates git worktrees when a PR session opens, whether a keypress opened it
+or hub started an automatic review ([decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)). The bare
 repo at `~/.hub/repos/<repo name>/` is the parent; the worktree is a linked
 checkout at `~/.hub/repos/<repo name>/pr-<N>/` on the PR's head branch.
 

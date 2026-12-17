@@ -8,8 +8,8 @@
 pub enum AgentStatus {
     /// The agent is working.
     Reviewing,
-    /// The agent is waiting on me: it asked a question or needs a permission, or its tab reports
-    /// no state, which is assumed, not yet observed, to mean Claude Code has left the tab (#468).
+    /// The agent may be waiting on me: its tab reports any state but working or done, or none,
+    /// as [`AgentStatus::of_rex_state`] maps it.
     NeedsYou,
     /// The agent finished its turn.
     ReviewReady,
@@ -22,8 +22,8 @@ impl AgentStatus {
     /// state, and reads as waiting on me. That an exited Claude Code reports none is an assumption
     /// nobody has observed yet (#468): a shell tab reports none.
     ///
-    /// A state hub does not know reads as waiting on me, never as working, so a new state Rex adds
-    /// can only make a row ask for my attention.
+    /// Every state but `working` and `done` reads as waiting on me, never as working, including
+    /// one hub does not know, so a new state Rex adds can only make a row ask for my attention.
     #[must_use]
     pub fn of_rex_state(state: Option<&str>) -> Self {
         match state {

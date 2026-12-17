@@ -29,7 +29,7 @@ impl std::fmt::Display for TerminalProblem {
     }
 }
 
-/// Every tab open in the TUI's session, with what its agent is doing where the terminal said.
+/// Every tab open in every session of the terminal around the TUI, with what its agent is doing where the terminal said.
 ///
 /// Each is named as the terminal calls it: its tmux name in tmux, its label in Rex. A tab whose
 /// status was not asked for, or whose ask failed, has none.
@@ -70,6 +70,6 @@ pub enum TerminalView {
     Unknown,
     /// The terminal could not be asked, with why.
     Unavailable(TerminalProblem),
-    /// The tabs open in the TUI's session.
+    /// The tabs open in every session of the terminal around the TUI.
     Known(OpenTabs),
 }

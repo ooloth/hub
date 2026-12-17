@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 /// GitHub records each request as its own event, so asking again makes a new id while a push does
 /// not (a GraphQL read of `timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT])` on ooloth/hub PRs,
 /// 2026-12-15). That makes it the trigger a review session is recorded against
-/// (decision 037). hub relies on no format beyond its being non-empty, and reads it only from
-/// GitHub's answer.
+/// (decision 037). hub relies on no format beyond its being non-empty, and never makes one up: each
+/// comes from GitHub's answer or a stored copy of it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ReviewRequestId(String);

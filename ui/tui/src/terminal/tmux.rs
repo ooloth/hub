@@ -16,8 +16,8 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(2);
 /// Windows open in the current tmux session.
 ///
 /// Scoped to the current session, which is `list-windows`' default. A window in
-/// another session could not be brought into view by `select-window` anyway, and
-/// hub's TUI and its investigations share one session.
+/// another session could not be brought into view by `select-window` anyway;
+/// `every_window` lists every session where hub needs that.
 pub(super) fn open_windows() -> Result<Vec<OpenWindow>> {
     let out = output_within(
         Command::new("tmux").args(["list-windows", "-F", "#{window_id} #W"]),
