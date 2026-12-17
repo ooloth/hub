@@ -38,19 +38,42 @@ pub fn bare_clone(repo: &RepoSlug) -> PathBuf {
 /// fetching, removes any linked worktrees whose remote tracking ref is gone
 /// (indicating a merged or closed PR branch).
 ///
+/// Every project is tried, and each one whose clone or worktrees could not be updated is returned
+/// with why, so one failure neither stops the rest nor goes unreported.
+///
 /// # Errors
-/// Returns an error if any git operation fails.
-pub async fn run(projects: &[(String, RepoSlug)]) -> Result<()> {
-    let dir = repos_dir();
-    tokio::fs::create_dir_all(&dir)
+/// Returns an error only when `~/.hub/repos` itself cannot be made.
+pub async fn run(projects: &[(String, RepoSlug)]) -> Result<Vec<CloneUpdateFailure>> {
+    run_in(&repos_dir(), projects).await
+}
+
+/// A project whose clone or worktrees could not be updated, and why.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CloneUpdateFailure {
+    /// The project's name in `hub.toml`.
+    pub project: String,
+    /// The error, with its whole chain.
+    pub reason: String,
+}
+
+/// [`run`], with the clones under `repos_dir`.
+async fn run_in(
+    repos_dir: &Path,
+    projects: &[(String, RepoSlug)],
+) -> Result<Vec<CloneUpdateFailure>> {
+    tokio::fs::create_dir_all(repos_dir)
         .await
-        .context("failed to create ~/.hub/repos")?;
-
+        .with_context(|| format!("failed to create {}", repos_dir.display()))?;
+    let mut failures = Vec::new();
     for (name, repo) in projects {
-        fetch_project(name, repo, &dir, Deadline::unbounded()).await?;
+        if let Err(err) = fetch_project(name, repo, repos_dir, Deadline::unbounded()).await {
+            failures.push(CloneUpdateFailure {
+                project: name.clone(),
+                reason: format!("{err:#}"),
+            });
+        }
     }
-
-    Ok(())
+    Ok(failures)
 }
 
 fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
@@ -522,6 +545,58 @@ mod tests {
         let message = format!("{:#}", result.unwrap_err());
         assert!(message.contains("git fetch timed out"), "{message}");
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// One project whose clone cannot be fetched is reported, and the next project is still
+    /// updated, rather than the first failure stopping the rest.
+    #[tokio::test]
+    async fn every_project_is_updated_and_each_failure_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repos = tmp.path().join("repos");
+        std::fs::create_dir(&repos).unwrap();
+        let (origin, _bare) = setup_origin_and_bare(&repos).await;
+        let broken = repos.join("broken");
+        run_git(&[
+            "clone",
+            "--bare",
+            "-q",
+            &repos.join("bare").to_string_lossy(),
+            &broken.to_string_lossy(),
+        ])
+        .await;
+        run_git_in(
+            &broken,
+            &["remote", "set-url", "origin", "/nonexistent/origin"],
+        )
+        .await;
+        let newer = push_commit(&origin, "newer").await;
+
+        let failures = run_in(
+            &repos,
+            &[
+                ("broken".to_string(), "o/broken".parse().unwrap()),
+                ("bare".to_string(), "o/bare".parse().unwrap()),
+            ],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            failures
+                .iter()
+                .map(|failure| failure.project.as_str())
+                .collect::<Vec<_>>(),
+            vec!["broken"]
+        );
+        assert!(
+            failures[0].reason.contains("git fetch failed for broken"),
+            "{failures:?}"
+        );
+        assert_eq!(
+            git_rev_parse(&repos.join("bare"), "refs/remotes/origin/main").await,
+            newer,
+            "the project after the failing one was not fetched"
+        );
     }
 
     /// Each way a refresh or launch reaches a clone waits while another hub process holds the

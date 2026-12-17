@@ -1,4 +1,8 @@
 //! Hub TUI — the human-facing terminal dashboard for signal triage and launching investigations.
+
+// The TUI owns the terminal's alternate screen, so anything printed behind it is never seen: a
+// failure reaches the status bar instead.
+#![deny(clippy::print_stderr, clippy::print_stdout)]
 use anyhow::{Context, Result};
 use chrono::Utc;
 use crossterm::{
@@ -185,7 +189,6 @@ async fn main() -> Result<()> {
     if start_refresh {
         spawn_fetch(&config, tx.clone());
     }
-    spawn_git_fetch(&config);
 
     let mut terminal = TerminalSession::start()?;
 
@@ -221,24 +224,40 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
     }));
 }
 
-fn spawn_git_fetch(config: &config::Config) {
-    let projects: Vec<(String, domain::RepoSlug)> = config
+/// Updates every project's repository clone and its worktrees off the loop, and reports what it
+/// found, so a failure reaches the status bar.
+fn spawn_clone_updates(config: &config::Config, clones: &mpsc::Sender<ClonesUpdated>) {
+    let projects = clone_projects(config);
+    let clones = clones.clone();
+    drop(tokio::spawn(async move {
+        let _ = clones.send(update_clones(&projects).await).await;
+    }));
+}
+
+/// What an update of the repository clones reports back to the loop.
+pub(crate) type ClonesUpdated = Result<Vec<workflows::fetch::CloneUpdateFailure>, String>;
+
+/// Each project's name and repository, for the clone update.
+fn clone_projects(config: &config::Config) -> Vec<(String, domain::RepoSlug)> {
+    config
         .projects
         .as_slice()
         .iter()
         .map(|p| (p.name.clone(), p.repo.clone()))
-        .collect();
-    drop(tokio::spawn(async move {
-        if let Err(e) = workflows::fetch::run(&projects).await {
-            eprintln!("hub fetch: {e}");
-        }
-    }));
+        .collect()
+}
+
+async fn update_clones(projects: &[(String, domain::RepoSlug)]) -> ClonesUpdated {
+    workflows::fetch::run(projects)
+        .await
+        .map_err(|err| format!("{err:#}"))
 }
 
 fn request_refresh(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones: &mpsc::Sender<ClonesUpdated>,
     include_git_fetch: bool,
     delay: Option<Duration>,
 ) {
@@ -257,22 +276,14 @@ fn request_refresh(
             gcp_envs: config.gcp_envs(),
             extra_credentials: config.extra_credentials.clone(),
         };
-        let git_params = include_git_fetch.then(|| {
-            config
-                .projects
-                .as_slice()
-                .iter()
-                .map(|p| (p.name.clone(), p.repo.clone()))
-                .collect::<Vec<(String, domain::RepoSlug)>>()
-        });
+        let git_params = include_git_fetch.then(|| clone_projects(config));
         let tx = tx.clone();
+        let clones = clones.clone();
         drop(tokio::spawn(async move {
             tokio::time::sleep(d).await;
             let _ = tx.send(workflows::status::run(params).await).await;
             if let Some(projects) = git_params {
-                if let Err(e) = workflows::fetch::run(&projects).await {
-                    eprintln!("hub fetch: {e}");
-                }
+                let _ = clones.send(update_clones(&projects).await).await;
             }
         }));
     } else {
@@ -282,7 +293,7 @@ fn request_refresh(
         app.data.refresh_state = RefreshState::InProgress;
         spawn_fetch(config, tx.clone());
         if include_git_fetch {
-            spawn_git_fetch(config);
+            spawn_clone_updates(config, clones);
         }
     }
 }
@@ -296,6 +307,10 @@ async fn run_loop(
     tx: &mpsc::Sender<Result<Refresh>>,
     rx: &mut mpsc::Receiver<Result<Refresh>>,
 ) -> Result<()> {
+    // The repository clones are updated at startup and with each refresh that asks for it, and
+    // each update reports back here, so a failure reaches the status bar.
+    let (clones_tx, mut clones_rx) = mpsc::channel::<ClonesUpdated>(1);
+    spawn_clone_updates(config, &clones_tx);
     let mut events = EventStream::new();
     let mut refresh_interval =
         tokio::time::interval(tokio::time::Duration::from_secs(REFRESH_INTERVAL_SECS));
@@ -320,6 +335,7 @@ async fn run_loop(
     let keys = key_launch::Keys {
         launched: &key_tx,
         shown: &shown_tx,
+        clones: &clones_tx,
         config,
     };
     'run: loop {
@@ -367,6 +383,7 @@ async fn run_loop(
             Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished(report))?,
             Some(report) = key_rx.recv() => handle_msg(app, Msg::KeyLaunchFinished(report))?,
             Some(notice) = shown_rx.recv() => handle_msg(app, Msg::SessionShown(notice))?,
+            Some(updated) = clones_rx.recv() => handle_msg(app, Msg::ClonesUpdated(updated))?,
         };
 
         for effect in effects {
@@ -405,6 +422,7 @@ async fn handle_effect(
     keys: &key_launch::Keys<'_>,
 ) -> Result<bool> {
     let config: &config::Config = shared_config;
+    let clones_tx = keys.clones;
     match effect {
         Effect::Quit => return Ok(true),
         Effect::OpenUrl(url) => {
@@ -444,12 +462,12 @@ async fn handle_effect(
             number,
             labels,
         } => {
-            handle_set_issue_labels(app, config, tx, repo, number, labels).await;
+            handle_set_issue_labels(app, config, tx, clones_tx, repo, number, labels).await;
         }
         Effect::MergePullRequest { repo, number } => {
-            handle_merge_pull_request(app, config, tx, repo, number).await;
+            handle_merge_pull_request(app, config, tx, clones_tx, repo, number).await;
         }
-        Effect::StartRefresh => request_refresh(app, config, tx, true, None),
+        Effect::StartRefresh => request_refresh(app, config, tx, clones_tx, true, None),
         Effect::WriteCache(fresh) => {
             let payload = fresh.payload();
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
@@ -971,6 +989,7 @@ async fn handle_set_issue_labels(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones_tx: &mpsc::Sender<ClonesUpdated>,
     repo: String,
     number: u64,
     labels: Vec<String>,
@@ -985,7 +1004,7 @@ async fn handle_set_issue_labels(
     {
         Ok(()) => {
             app.ui.flash = Some(format!("Marked #{number} ready for agent"));
-            request_refresh(app, config, tx, false, None);
+            request_refresh(app, config, tx, clones_tx, false, None);
         }
         Err(e) => {
             app.ui.flash = Some(format!("Could not mark #{number} ready for agent: {e}"));
@@ -997,6 +1016,7 @@ async fn handle_merge_pull_request(
     app: &mut App,
     config: &config::Config,
     tx: &mpsc::Sender<Result<Refresh>>,
+    clones_tx: &mpsc::Sender<ClonesUpdated>,
     repo: String,
     number: u64,
 ) {
@@ -1005,7 +1025,14 @@ async fn handle_merge_pull_request(
     {
         Ok(()) => {
             app.ui.flash = Some(format!("Merged #{number}"));
-            request_refresh(app, config, tx, true, Some(Duration::from_secs(5)));
+            request_refresh(
+                app,
+                config,
+                tx,
+                clones_tx,
+                true,
+                Some(Duration::from_secs(5)),
+            );
         }
         Err(e) => {
             app.ui.flash = Some(format!("Could not merge #{number}: {e}"));

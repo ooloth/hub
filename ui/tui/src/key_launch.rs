@@ -11,12 +11,15 @@ use crate::state::key_launch::{
 };
 use crate::state::App;
 
-/// What a key's launch needs from the loop: where to report, and the configuration.
+/// What work the loop starts off itself needs from it: where each kind reports, and the
+/// configuration.
 pub(crate) struct Keys<'a> {
     /// Where a launch reports what became of it.
     pub(crate) launched: &'a mpsc::Sender<KeyLaunchReport>,
     /// Where `s` reports what the status bar says.
     pub(crate) shown: &'a mpsc::Sender<Option<String>>,
+    /// Where an update of the repository clones reports what it found.
+    pub(crate) clones: &'a mpsc::Sender<crate::ClonesUpdated>,
     /// The configuration, shared with the tasks.
     pub(crate) config: &'a Arc<config::Config>,
 }

@@ -283,6 +283,14 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             key_launch_finished(app, report);
             Ok(vec![])
         }
+        Msg::ClonesUpdated(result) => {
+            app.data.clone_updates = match result {
+                Ok(failures) if failures.is_empty() => crate::state::app::CloneUpdates::Fine,
+                Ok(failures) => crate::state::app::CloneUpdates::Failed(failures),
+                Err(reason) => crate::state::app::CloneUpdates::Unavailable(reason),
+            };
+            Ok(vec![])
+        }
         Msg::SessionShown(notice) => {
             if notice.is_some() {
                 app.ui.flash = notice;
@@ -2232,6 +2240,43 @@ mod tests {
         assert_eq!(
             app.ui.flash.as_deref(),
             Some("The agent session for hub#12 is open in the work session")
+        );
+    }
+
+    // --- ClonesUpdated ---
+
+    fn clone_failure(project: &str) -> workflows::fetch::CloneUpdateFailure {
+        workflows::fetch::CloneUpdateFailure {
+            project: project.to_string(),
+            reason: "git fetch timed out after 60s".to_string(),
+        }
+    }
+
+    /// Each update replaces what the last one found, so a later update that works clears the
+    /// warning a failed one left.
+    #[test]
+    fn each_clone_update_replaces_what_the_last_one_found() {
+        let mut app = App::default();
+        let _ = handle_msg(&mut app, Msg::ClonesUpdated(Ok(vec![clone_failure("hub")]))).unwrap();
+        assert_eq!(
+            app.data.clone_updates,
+            crate::state::app::CloneUpdates::Failed(vec![clone_failure("hub")])
+        );
+        let _ = handle_msg(&mut app, Msg::ClonesUpdated(Ok(vec![]))).unwrap();
+        assert_eq!(
+            app.data.clone_updates,
+            crate::state::app::CloneUpdates::Fine
+        );
+        let _ = handle_msg(
+            &mut app,
+            Msg::ClonesUpdated(Err("failed to create ~/.hub/repos".to_string())),
+        )
+        .unwrap();
+        assert_eq!(
+            app.data.clone_updates,
+            crate::state::app::CloneUpdates::Unavailable(
+                "failed to create ~/.hub/repos".to_string()
+            )
         );
     }
 

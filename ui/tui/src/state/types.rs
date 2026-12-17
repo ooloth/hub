@@ -494,6 +494,9 @@ pub(crate) enum Msg {
     KeyLaunchFinished(super::key_launch::KeyLaunchReport),
     /// `s` finished bringing a session into view, with what the status bar says, if anything.
     SessionShown(Option<String>),
+    /// An update of the repository clones and their worktrees finished: the projects that failed,
+    /// or why none could be tried.
+    ClonesUpdated(Result<Vec<workflows::fetch::CloneUpdateFailure>, String>),
 }
 
 #[cfg(test)]

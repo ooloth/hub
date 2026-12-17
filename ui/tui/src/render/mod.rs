@@ -1355,6 +1355,20 @@ mod tests {
         insta::assert_snapshot!(status_row(&buf));
     }
 
+    /// A failed update of the repository clones shows beside the daemon's warning, naming the
+    /// project and why.
+    #[test]
+    fn status_bar_clone_updates_failed_beside_the_daemon_warning() {
+        let mut app = App::default();
+        app.data.clone_updates =
+            crate::state::app::CloneUpdates::Failed(vec![workflows::fetch::CloneUpdateFailure {
+                project: "hub".to_string(),
+                reason: "git fetch timed out after 60s".to_string(),
+            }]);
+        let buf = draw(&mut app, 200, 5);
+        insta::assert_snapshot!(status_row(&buf));
+    }
+
     /// Automatic reviews running add nothing to the status bar.
     #[rstest]
     #[case::on(domain::AutoReviewMode::On)]

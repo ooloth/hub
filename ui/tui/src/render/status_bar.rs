@@ -253,6 +253,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     [
         Some(status),
         warning,
+        clone_updates_warning(&app.data.clone_updates),
         auto_review_warning(&app.data.auto_review.mode),
         unknown_authors_warning(&app.data.unknown_authors),
     ]
@@ -261,6 +262,31 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     .filter(|part| !part.is_empty())
     .collect::<Vec<String>>()
     .join(" · ")
+}
+
+/// What the status bar says when the last update of the repository clones and their worktrees
+/// failed, naming the first project that failed and counting the rest, or nothing otherwise.
+fn clone_updates_warning(updates: &crate::state::app::CloneUpdates) -> Option<String> {
+    use crate::state::app::CloneUpdates;
+    match updates {
+        CloneUpdates::NotRunYet | CloneUpdates::Fine => None,
+        CloneUpdates::Failed(failures) => match failures.as_slice() {
+            [] => unreachable!("a failed clone update names at least one project"),
+            [one] => Some(format!(
+                "! {} repo clones and worktrees not updated: {}",
+                one.project, one.reason
+            )),
+            [first, rest @ ..] => Some(format!(
+                "! {} +{} more repo clones and worktrees not updated: {}",
+                first.project,
+                rest.len(),
+                first.reason
+            )),
+        },
+        CloneUpdates::Unavailable(reason) => {
+            Some(format!("! repo clones and worktrees not updated: {reason}"))
+        }
+    }
 }
 
 /// What the status bar says while automatic reviews are paused, with why, or nothing otherwise, so
@@ -329,5 +355,44 @@ fn whole_minutes_or_hours(age: std::time::Duration) -> String {
         format!("{minutes}m")
     } else {
         format!("{}h", minutes / 60)
+    }
+}
+
+#[cfg(test)]
+mod clone_updates_tests {
+    use super::clone_updates_warning;
+    use crate::state::app::CloneUpdates;
+
+    fn failure(project: &str, reason: &str) -> workflows::fetch::CloneUpdateFailure {
+        workflows::fetch::CloneUpdateFailure {
+            project: project.to_string(),
+            reason: reason.to_string(),
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::not_run_yet(CloneUpdates::NotRunYet, None)]
+    #[case::fine(CloneUpdates::Fine, None)]
+    #[case::one_project(
+        CloneUpdates::Failed(vec![failure("hub", "git fetch timed out after 60s")]),
+        Some("! hub repo clones and worktrees not updated: git fetch timed out after 60s")
+    )]
+    #[case::several_projects(
+        CloneUpdates::Failed(vec![
+            failure("hub", "git fetch timed out after 60s"),
+            failure("atlas", "git fetch failed"),
+            failure("dash", "git fetch failed"),
+        ]),
+        Some("! hub +2 more repo clones and worktrees not updated: git fetch timed out after 60s")
+    )]
+    #[case::none_could_be_tried(
+        CloneUpdates::Unavailable("failed to create ~/.hub/repos".to_string()),
+        Some("! repo clones and worktrees not updated: failed to create ~/.hub/repos")
+    )]
+    fn a_failed_clone_update_says_which_project_and_why(
+        #[case] updates: CloneUpdates,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(clone_updates_warning(&updates).as_deref(), expected);
     }
 }

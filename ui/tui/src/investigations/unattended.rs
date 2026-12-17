@@ -102,6 +102,7 @@ fn why_ask(stdin: &str) -> Ask {
 /// # Errors
 /// Returns an error when stdin cannot be read, which Claude Code treats as a failure and holds the
 /// call.
+#[allow(clippy::print_stdout)] // Claude Code reads the hook's answer from stdout, and no TUI runs here
 pub(crate) fn run_hook() -> anyhow::Result<()> {
     let mut stdin = String::new();
     let _bytes = std::io::stdin().read_to_string(&mut stdin)?;

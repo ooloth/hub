@@ -35,6 +35,8 @@ pub(crate) struct DataState {
     pub(crate) terminal: domain::TerminalView,
     /// What automatic reviews last decided: the mode and each request's disposition.
     pub(crate) auto_review: domain::AutoReviewView,
+    /// Whether the last update of the repository clones and their worktrees worked.
+    pub(crate) clone_updates: CloneUpdates,
     /// The labels of the windows a key is opening, off the loop.
     pub(crate) opening: std::collections::BTreeSet<String>,
     /// The automatic session launches this TUI has started and not yet seen settle.
@@ -222,4 +224,18 @@ mod tests {
         let app = list_app(5, 0);
         assert_eq!(app.active_list_len(), 5);
     }
+}
+
+/// What the last update of the repository clones and their worktrees found.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) enum CloneUpdates {
+    /// None has finished since the TUI started.
+    #[default]
+    NotRunYet,
+    /// Every project's clone and worktrees were updated.
+    Fine,
+    /// These projects' clones or worktrees were not updated, each with why. Never empty.
+    Failed(Vec<workflows::fetch::CloneUpdateFailure>),
+    /// No project could be updated, because the folder the clones live in could not be made.
+    Unavailable(String),
 }
