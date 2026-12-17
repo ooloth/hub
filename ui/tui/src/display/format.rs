@@ -281,18 +281,17 @@ pub(crate) const fn log_origin_label(origin: &domain::LogOrigin) -> &'static str
     }
 }
 
-/// A kind of error's row: how often it occurred, then what went wrong, with the query and
-/// environment that found it on the right. The count comes first, so a long name cut to the
-/// terminal's width never cuts it off.
+/// A kind of error's row: what went wrong, then how often, as a group's row gives its count,
+/// with the query and environment that found it on the right.
 fn log_error_line(k: &domain::LogErrorKind) -> LineParts {
     LineParts {
         separator: RowSeparator::Bullet,
         primary: texts(vec![k.tally.name.text().expose().to_string()]),
-        secondary: vec![],
+        secondary: vec![format!(" · {}", occurrence_count_text(k.tally.count)).into()],
         source: Some(format!("{} · {}:{}", k.title, k.project, k.env)),
         search_only: vec![],
         category: log_origin_label(&k.origin).to_string(),
-        subcategory: Some(occurrence_count_text(k.tally.count)),
+        subcategory: None,
         age: format_age_short(k.age),
     }
 }

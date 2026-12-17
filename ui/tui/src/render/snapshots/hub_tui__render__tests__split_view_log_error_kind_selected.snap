@@ -3,7 +3,7 @@ source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
-│GCP · ≥3× · Exception while exporting Span.                                               errors · web-app:neuro · 47m│
+│GCP · Exception while exporting Span. · ≥3×                                               errors · web-app:neuro · 47m│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭ Exception while exporting Span. ─────────────────────────────────────────────────────────────────────────────────────╮
 │at least 3 occurrences in the last 7d, the latest 47m ago                                                             │
