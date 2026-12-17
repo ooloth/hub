@@ -375,6 +375,7 @@ mod tests {
             investigation_launcher: launcher,
             pr_authors: config::PrAuthors::default(),
             auto_review: domain::AutoReviewRules::default(),
+            jira: None,
         }
     }
 

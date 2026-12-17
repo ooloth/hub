@@ -14,6 +14,8 @@ pub(crate) struct HubToml {
     pub investigation: crate::investigation::InvestigationToml,
     #[serde(default)]
     pub prs: PrsToml,
+    /// Where hub reads Jira issues; without it hub never asks Jira.
+    pub jira: Option<crate::jira::JiraToml>,
 }
 
 /// The `[prs]` section of `hub.toml`: author lists the `github-prs` workflows share.
@@ -45,6 +47,12 @@ pub struct CredentialsToml {
     pub linear_token: Option<String>,
     /// Optional Loki API token.
     pub loki_token: Option<String>,
+    /// The Atlassian account's email address, which Jira pairs with `jira_token`. Required with
+    /// a `[jira]` table, and written as plain text.
+    pub jira_email: Option<String>,
+    /// A Jira API token scoped to `read:jira-work` (plain value or `op://` reference). Required
+    /// with a `[jira]` table.
+    pub jira_token: Option<String>,
     /// Additional named credentials for private integrations.
     #[serde(flatten)]
     pub extra: HashMap<String, String>,
