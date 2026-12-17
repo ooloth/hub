@@ -1,4 +1,4 @@
-//! The record of every `review-code` session hub starts, by hand or on its own (decision 037).
+//! The record of the `review-code` sessions hub starts, by hand or on its own (decision 037).
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -66,7 +66,11 @@ impl ClaimedSession {
 pub enum Claim {
     /// This write added the row, or replaced one it was allowed to.
     Claimed(ClaimedSession),
-    /// A row with the same signal, step and trigger was already there, and was kept.
+    /// A row with the same signal, step and trigger was already there, and was kept: a launch that
+    /// may still be running, in whichever hub process started it.
+    AlreadyStarting,
+    /// A row with the same signal, step and trigger was already there, and was kept: any row but a
+    /// launch that may still be running, such as a session that opened.
     AlreadyClaimed,
 }
 
@@ -122,7 +126,8 @@ pub fn ensure_table(conn: &Connection) -> Result<TableShape> {
 /// its key is already there and `replace` does not allow replacing it.
 ///
 /// The write is the claim: two writers that race on one key both run it, and only the one whose
-/// write landed gets `Claimed`.
+/// write landed gets `Claimed`. A writer that lost reads the row it lost to in the same
+/// transaction, so it learns whether that row is a launch that may still be running.
 ///
 /// # Errors
 /// Returns an error when the row cannot be written, such as when the table has another shape.
@@ -137,8 +142,11 @@ pub fn claim(
         Replace::Nothing => (false, String::new()),
         Replace::FailedOrInterrupted { older_than } => (true, stored_time(older_than)),
     };
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+            .context("failed to record the agent session")?;
     // `started_at` holds `stored_time` text, which sorts as the times do.
-    let written = conn
+    let written = transaction
         .execute(
             "INSERT INTO agent_sessions
                 (signal, step, trigger_kind, trigger_id, origin, session_id, window_label,
@@ -164,13 +172,26 @@ pub fn claim(
             ],
         )
         .context("failed to record the agent session")?;
-    match written {
-        1 => Ok(Claim::Claimed(ClaimedSession {
+    let result = match written {
+        1 => Claim::Claimed(ClaimedSession {
             session: session.session,
-        })),
-        0 => Ok(Claim::AlreadyClaimed),
+        }),
+        0 => {
+            let starting = sessions(&transaction)?
+                .iter()
+                .any(|kept| kept.key == *key && kept.may_still_be_launching(started_at));
+            if starting {
+                Claim::AlreadyStarting
+            } else {
+                Claim::AlreadyClaimed
+            }
+        }
         other => unreachable!("one insert wrote {other} rows"),
-    }
+    };
+    transaction
+        .commit()
+        .context("failed to record the agent session")?;
+    Ok(result)
 }
 
 /// A time as the record stores it: RFC 3339 in UTC to the microsecond, every value the same width,
@@ -355,6 +376,57 @@ mod tests {
         ));
         assert_eq!(
             claim(&conn, &auto, at(), Replace::Nothing).unwrap(),
+            Claim::AlreadyStarting
+        );
+    }
+
+    /// A `v` press while another start's launch may still be running is told so, so it can open
+    /// nothing rather than a second session on the request.
+    #[test]
+    fn a_claim_on_a_launch_that_may_still_be_running_says_it_is_starting() {
+        let conn = ready();
+        let _ = claim(
+            &conn,
+            &new("RRE_abc", StartedBy::Auto, FIRST),
+            at(),
+            Replace::Nothing,
+        )
+        .unwrap();
+        let later = at() + chrono::Duration::minutes(1);
+        assert_eq!(
+            claim(
+                &conn,
+                &new("RRE_abc", StartedBy::Manual, SECOND),
+                later,
+                Replace::FailedOrInterrupted {
+                    older_than: later - domain::LAUNCH_DEADLINE
+                }
+            )
+            .unwrap(),
+            Claim::AlreadyStarting
+        );
+    }
+
+    /// A launch past the deadline is interrupted, not starting, even where the claim may not
+    /// replace it.
+    #[test]
+    fn a_kept_launch_past_the_deadline_is_not_starting() {
+        let conn = ready();
+        let _ = claim(
+            &conn,
+            &new("RRE_abc", StartedBy::Auto, FIRST),
+            at(),
+            Replace::Nothing,
+        )
+        .unwrap();
+        assert_eq!(
+            claim(
+                &conn,
+                &new("RRE_abc", StartedBy::Auto, SECOND),
+                at() + chrono::Duration::minutes(7),
+                Replace::Nothing
+            )
+            .unwrap(),
             Claim::AlreadyClaimed
         );
     }

@@ -126,7 +126,7 @@ fn start_one(
         AgentSessionId::from_uuid(uuid::Uuid::new_v4()),
         &start.window_label,
     ) else {
-        unreachable!("a review-code session on a listed pull request is always recorded");
+        unreachable!("decide starts only a pull request whose request for my review it read");
     };
     assert_eq!(
         session.key,
@@ -213,7 +213,10 @@ async fn start_off_loop(
     .await;
     let claimed = match claimed {
         Ok(Ok(store::agent_sessions::Claim::Claimed(claimed))) => claimed,
-        Ok(Ok(store::agent_sessions::Claim::AlreadyClaimed)) => {
+        Ok(Ok(
+            store::agent_sessions::Claim::AlreadyClaimed
+            | store::agent_sessions::Claim::AlreadyStarting,
+        )) => {
             return StartResult::Refused(StartRefused::AlreadyClaimed);
         }
         Ok(Err(err)) => return trouble(err),

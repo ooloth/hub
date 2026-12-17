@@ -151,14 +151,15 @@ pub async fn ensure_pr_worktree(bare: &Path, number: u64, head_branch: &str) -> 
     ensure_pr_worktree_within(bare, number, head_branch, GIT_FETCH_TIMEOUT).await
 }
 
-/// How long a `git fetch` for a PR worktree may take before the launch fails instead of waiting
-/// on a network that stopped answering. An automatic review waits on it off the TUI's loop, and a
-/// `v` press on it, so it is bounded either way.
+/// How long any `git fetch` hub runs in a bare clone may take before it fails instead of waiting
+/// on a network that stopped answering: the refresh's, and a launch's. An automatic review waits
+/// on it off the TUI's loop, and a `v` press on it, so it is bounded either way.
 const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a first clone of a repository may take. A clone moves the whole history, so it is
 /// given longer than a fetch. It holds the clone's lock while it runs, so a clone that never
-/// finishes would otherwise keep every launch in that repository waiting.
+/// finished would hang the refresh, and every launch in that repository would fail after
+/// `clone_lock::LOCK_WAIT`.
 const GIT_CLONE_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 
 /// [`ensure_pr_worktree`], with each `git fetch` given `limit` to finish.
@@ -237,7 +238,7 @@ async fn ensure_pr_worktree_within(
 }
 
 /// Runs `command` to the end, or stops it and fails once `limit` has passed. The TUI's blocking
-/// twin for tmux is `output_within` in `ui/tui/src/terminal/tmux.rs`.
+/// twin is `output_within` in `ui/tui/src/terminal/process.rs`.
 ///
 /// git runs in a process group of its own, so stopping it also stops what it started, such as
 /// `ssh`, which would otherwise run on after the launch had failed.
@@ -259,7 +260,7 @@ async fn output_within(
             if let Some(group) = group {
                 stop_group(group).await;
             }
-            anyhow::bail!("git fetch timed out after {}s", limit.as_secs_f32())
+            anyhow::bail!("git timed out after {}s", limit.as_secs_f32())
         }
     }
 }
@@ -525,6 +526,19 @@ mod tests {
     use crate::git::test_helpers::{
         git_rev_parse, push_commit, run_git, run_git_in, setup_origin_and_bare,
     };
+
+    /// Every git command hub bounds reads the same way when it runs out of time, a clone as much
+    /// as a fetch, and the caller's context names which one it was.
+    #[tokio::test]
+    async fn a_git_command_past_its_limit_says_git_timed_out() {
+        let err = output_within(
+            Command::new("sleep").arg("5"),
+            std::time::Duration::from_millis(100),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.to_string(), "git timed out after 0.1s");
+    }
 
     proptest::proptest! {
         /// Every launch finds a clone by this path, so for any repository it

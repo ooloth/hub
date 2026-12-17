@@ -358,42 +358,8 @@ mod tests {
         assert_eq!(received.last(), Some(&"Investigate"), "{received:?}");
     }
 
-    /// The claim a real record makes for a started session `session`, since only a claim can
-    /// make one.
-    fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSession {
-        let conn = store::Connection::open_in_memory().unwrap();
-        let _ = store::agent_sessions::ensure_table(&conn).unwrap();
-        let record = domain::NewSession {
-            key: domain::SessionKey {
-                signal: domain::pr_id::PrId {
-                    repo: domain::RepoSlug::new("ooloth", "hub"),
-                    number: 7,
-                },
-                step: domain::AgentStep::Review,
-                trigger: domain::SessionTrigger::ReviewRequest(
-                    domain::ReviewRequestId::parse("RRE_abc").unwrap(),
-                ),
-            },
-            by: domain::StartedBy::Manual,
-            session: domain::AgentSessionId::parse(session).unwrap(),
-            window_label: "hub#7: review-code".to_string(),
-        };
-        match store::agent_sessions::claim(
-            &conn,
-            &record,
-            chrono::Utc::now(),
-            store::agent_sessions::Replace::Nothing,
-        )
-        .unwrap()
-        {
-            store::agent_sessions::Claim::Claimed(claimed) => claimed,
-            store::agent_sessions::Claim::AlreadyClaimed => {
-                panic!("a fresh table claims a started record")
-            }
-        }
-    }
-
-    /// Runs the composed command through the shell, as tmux and Rex do, with a launcher that
+    /// Runs the composed command through `/bin/sh`, as Rex does (tmux uses its `default-shell`,
+    /// which expands `"$VAR"` the same way), with a launcher that
     /// records the arguments it receives.
     fn received_by_launcher(launched_by: LaunchedBy, name: &str) -> Vec<String> {
         use std::os::unix::fs::PermissionsExt as _;
@@ -439,7 +405,9 @@ mod tests {
     #[test]
     fn an_unattended_session_starts_with_the_ask_rules() {
         let received = received_by_launcher(
-            LaunchedBy::Unattended(claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70")),
+            LaunchedBy::Unattended(crate::test_support::claimed_session(
+                "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70",
+            )),
             "unattended-settings",
         );
         let at = received
@@ -478,7 +446,7 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
         let launcher = InvestigationLauncher::executable(recorder.to_str().unwrap()).unwrap();
-        let claimed = claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
+        let claimed = crate::test_support::claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Review")),
             LaunchedBy::Keypress(Some(claimed)),

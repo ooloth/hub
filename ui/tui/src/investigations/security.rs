@@ -3,7 +3,8 @@ use domain::{InvestigationPrompt, UntrustedText, VulnerablePackage};
 use super::{LaunchConfig, SupportingData};
 
 /// A session that runs `/discuss` on a vulnerable package's alerts, so it recommends how to fix
-/// them before anything changes.
+/// them before anything changes. That procedure is the skill's, so the system prompt names only
+/// the repository (`docs/standards/agent-prompts.md`).
 ///
 /// The prompt names each alert by a link hub builds from the repository and the alert number.
 /// What each advisory says, written by the vulnerability's reporters and the package's
@@ -17,9 +18,7 @@ pub(crate) fn config(package: &VulnerablePackage) -> LaunchConfig {
         .map(|alert| alert.number.link(repo))
         .collect();
     LaunchConfig {
-        system_prompt: format!(
-            "Dependabot security alerts on {repo}. Recommend how to fix them; make no changes until the user approves an approach."
-        ),
+        system_prompt: format!("Dependabot security alerts on {repo}."),
         prompt: InvestigationPrompt::new()
             .instruction(format!("/discuss {}", links.join(" ")))
             .instruction("What each alert's advisory says, read with the Read tool:")
@@ -80,6 +79,16 @@ mod tests {
              https://github.com/ooloth/michaeluloth.com/security/dependabot/196\n\
              What each alert's advisory says, read with the Read tool:\n\
              /tmp/advisories.json"
+        );
+    }
+
+    /// The system prompt says only what the session is about; how to work and what it may change
+    /// belong to `/discuss` (`docs/standards/agent-prompts.md`).
+    #[test]
+    fn the_system_prompt_is_only_which_repository_the_alerts_are_on() {
+        assert_eq!(
+            config(&cross_spawn()).system_prompt,
+            "Dependabot security alerts on ooloth/michaeluloth.com."
         );
     }
 

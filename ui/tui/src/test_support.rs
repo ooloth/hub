@@ -198,3 +198,36 @@ pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
         "owner", "repo",
     )))
 }
+
+/// The claim a real record makes for a started session `session`, since only a claim can
+/// make one.
+pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSession {
+    let conn = store::Connection::open_in_memory().unwrap();
+    let _ = store::agent_sessions::ensure_table(&conn).unwrap();
+    let record = domain::NewSession {
+        key: domain::SessionKey {
+            signal: domain::pr_id::PrId {
+                repo: domain::RepoSlug::new("ooloth", "hub"),
+                number: 7,
+            },
+            step: domain::AgentStep::Review,
+            trigger: domain::SessionTrigger::ReviewRequest(
+                domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+            ),
+        },
+        by: domain::StartedBy::Manual,
+        session: domain::AgentSessionId::parse(session).unwrap(),
+        window_label: "hub#7: review-code".to_string(),
+    };
+    match store::agent_sessions::claim(
+        &conn,
+        &record,
+        chrono::Utc::now(),
+        store::agent_sessions::Replace::Nothing,
+    )
+    .unwrap()
+    {
+        store::agent_sessions::Claim::Claimed(claimed) => claimed,
+        other => panic!("a fresh table claims a started record, not {other:?}"),
+    }
+}
