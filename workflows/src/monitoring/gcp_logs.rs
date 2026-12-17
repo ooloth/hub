@@ -7,12 +7,19 @@ use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::gcp::{GcpEnv, GcpQuery};
 use domain::{UntrustedText, Urgency};
 
+use super::gcp_detached_lines;
+
 /// The most entries one GCP query reads in a pass.
 ///
 /// gcloud reads 1,000 entries a page, one page after another, at about 2.3 s a page (measured
 /// once, 2026-12-16: 18,659 entries in 43 s), so 10,000 entries take about 23 s of a source's
 /// 60 s.
 pub const READ_CAP: usize = 10_000;
+
+/// The most entries the read for detached lines takes. One example's few milliseconds hold about
+/// 80 entries across every log of its container (counted on one hourly run, 2026-12-17), so this
+/// covers every window that read can ask for.
+const DETACHED_READ_CAP: usize = 5_000;
 
 /// Queries GCP Logging for each configured query and returns each kind of error it found.
 ///
@@ -32,7 +39,29 @@ pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
             &query.lookback,
         );
 
-        results.extend(kinds_found(env, query, &read, &url, Utc::now()));
+        let kinds = kinds_found(env, query, &read, &url, Utc::now());
+        let lookups = gcp_detached_lines::lookups(
+            &kinds,
+            &gcp_detached_lines::containers_by_stream(&read.entries),
+        );
+        let kinds = match gcp_detached_lines::filter(&lookups) {
+            None => kinds,
+            Some(filter) => {
+                // A failed read leaves each kind and its count; only its examples say what is missing.
+                let fetched = clients::gcp::read(
+                    &env.gcp_project,
+                    &filter,
+                    &query.lookback,
+                    DETACHED_READ_CAP,
+                )
+                .await
+                .map_err(|error| format!("{error:#}"));
+                gcp_detached_lines::with_detached_lines(kinds, lookups, &fetched, |entry| {
+                    line_for_entry(entry, &query.message_field)
+                })
+            }
+        };
+        results.extend(kinds);
     }
 
     Ok(results)
@@ -49,11 +78,7 @@ fn kinds_found(
     let lines: Vec<LogLine> = read
         .entries
         .iter()
-        .map(|entry| LogLine {
-            at: entry.timestamp,
-            stream: StreamKey::new(entry.stream.clone()),
-            body: body_for_entry(entry, &query.message_field),
-        })
+        .map(|entry| line_for_entry(entry, &query.message_field))
         .collect();
     let occurrences = assemble(lines)
         .into_iter()
@@ -90,6 +115,15 @@ fn cut_off_by_the_cap(
         Coverage::Capped { oldest_read } => {
             occurrence.first_at == oldest_read && occurrence.starts_partway()
         }
+    }
+}
+
+/// An entry as a line occurrences are assembled from.
+fn line_for_entry(entry: &clients::gcp::LogEntry, message_field: &str) -> LogLine {
+    LogLine {
+        at: entry.timestamp,
+        stream: StreamKey::new(entry.stream.clone()),
+        body: body_for_entry(entry, message_field),
     }
 }
 

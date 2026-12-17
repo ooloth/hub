@@ -16,7 +16,7 @@ Launched from the hub TUI with:
 - `title` — the name of the query that found the error (e.g. "errors")
 - `message` — the name of this kind of error: the message logged with it, the exception a traceback ends in, or a warning's category and text
 - how often it occurred in the lookback and when it last did; a count hub could not read in full is a lower bound
-- the supporting-data file — JSON with `occurrences`, `count_is_a_lower_bound`, `recent` (the newest occurrence times, ISO 8601) and `examples`, the newest occurrences, each with its time (`at`), its `stream` (the resource labels and log it was written to, such as one pod's stderr), how many log lines it was written as, and its `lines`. A traceback written to stderr one line per entry has already been joined back together, so an example reads as the program wrote it. A structured record's line is the whole entry.
+- the supporting-data file — JSON with `occurrences`, `count_is_a_lower_bound`, `recent` (the newest occurrence times, ISO 8601) and `examples`, the newest occurrences, each with its time (`at`), its `stream` (the resource labels and log it was written to, such as one pod's stderr), how many log lines it was written as, its `lines`, and `exception_lines`, which says whether the lines naming its exception were in the read, were fetched apart, or are missing and why. A traceback written to stderr one line per entry has already been joined back together, so an example reads as the program wrote it. A structured record's line is the whole entry.
 - `lookback` — the time window the query read (e.g. "7d")
 - `url` — GCP Cloud Logging Console URL with the query and time range pre-encoded; open it to browse additional entries interactively
 
@@ -24,10 +24,11 @@ Launched from the hub TUI with:
 
 ### 1. Fetch more log context
 
-**If an example is a traceback with no line naming its exception, do this first.**
-GKE writes the lines that name an exception (`SomeError: …`) to a separate log with no
-severity, which a `severity>=WARNING` filter leaves out. Fetch them from the same pod, anchored
-on the example's `at`, within a few seconds of it:
+**If an example's `exception_lines` says `missing`, do this first.** GKE writes the lines
+that name an exception (`SomeError: …`) to a separate log with no severity, which a
+`severity>=WARNING` filter leaves out. Hub fetches them and puts them back into each example,
+and says `fetched` when it did; `missing` gives the reason it could not. Fetch them yourself from
+the same pod, anchored on the example's `at`, within a few seconds of it:
 
 ```bash
 # Substitute pod_name from the example's stream, and its `at` as the anchor:

@@ -247,6 +247,7 @@ pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
         )],
         line_count: 1,
         record_message: Some(domain::UntrustedText::new("something broke")),
+        exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
     };
     let tally = domain::monitoring::logs::tally::tally(
         vec![occurrence],

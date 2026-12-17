@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 29;
+pub const SCHEMA_VERSION: i32 = 30;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -821,6 +821,7 @@ mod tests {
             ],
             line_count: 2,
             record_message: None,
+            exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
         };
         let tally = domain::monitoring::logs::tally::tally(
             vec![example],

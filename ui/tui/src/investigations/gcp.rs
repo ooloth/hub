@@ -1,4 +1,5 @@
 use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
+use domain::monitoring::logs::exception_lines::ExceptionLines;
 use domain::monitoring::logs::occurrences::Occurrence;
 use domain::{InvestigationPrompt, UntrustedText};
 
@@ -97,6 +98,11 @@ fn example(occurrence: &Occurrence) -> serde_json::Value {
         "at": occurrence.first_at.to_rfc3339(),
         "stream": occurrence.stream,
         "log_lines_written": occurrence.line_count,
+        "exception_lines": match &occurrence.exception_lines {
+            ExceptionLines::InRead => serde_json::json!("in the read"),
+            ExceptionLines::Fetched => serde_json::json!("fetched from the log GKE writes them to apart from the traceback"),
+            ExceptionLines::Unavailable { reason } => serde_json::json!({ "missing": reason }),
+        },
         "lines": lines,
     })
 }
@@ -167,6 +173,7 @@ mod tests {
                     "at": "2026-12-17T02:00:00+00:00",
                     "stream": "k8s_container{pod_name=web-1}stderr",
                     "log_lines_written": 1,
+                    "exception_lines": "in the read",
                     "lines": [{"message": "something broke", "code": 500}],
                 }],
             })

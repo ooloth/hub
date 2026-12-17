@@ -3,6 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::exception_lines::ExceptionLines;
 use crate::monitoring::logs::entries::{LineBody, LogLine, StreamKey};
 use crate::untrusted::UntrustedText;
 
@@ -31,6 +32,8 @@ pub struct Occurrence {
     /// The message of a structured record, which names it. An occurrence written as text has
     /// none, and is named from its lines.
     pub record_message: Option<UntrustedText>,
+    /// Whether it holds the lines naming its exception.
+    pub exception_lines: ExceptionLines,
 }
 
 impl Occurrence {
@@ -50,7 +53,7 @@ impl Occurrence {
 
 /// What the first line of a text entry says about where it belongs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LineShape {
+pub(crate) enum LineShape {
     /// `Traceback (most recent call last):`, which starts a traceback.
     TracebackStart,
     /// The sentence Python writes between two chained tracebacks.
@@ -62,7 +65,7 @@ enum LineShape {
 }
 
 impl LineShape {
-    fn of(text: &str) -> Self {
+    pub(crate) fn of(text: &str) -> Self {
         let first = text.lines().next().unwrap_or("");
         if first.trim().is_empty() || first.starts_with(char::is_whitespace) {
             Self::Continuation
@@ -96,6 +99,7 @@ impl Open {
             lines: vec![text.clone()],
             line_count: 1,
             record_message: None,
+            exception_lines: ExceptionLines::InRead,
         };
         match LineShape::of(text.expose()) {
             LineShape::TracebackStart => Self::Traceback(occurrence),
@@ -185,6 +189,7 @@ pub fn assemble(lines: Vec<LogLine>) -> Vec<Occurrence> {
                 occurrences.extend(current.map(Open::into_occurrence));
                 occurrences.push(Occurrence {
                     record_message: Some(message),
+                    exception_lines: ExceptionLines::InRead,
                     ..Open::start(&line.stream, line.at, &entry).into_occurrence()
                 });
                 None

@@ -1672,6 +1672,7 @@ mod tests {
             .collect(),
             line_count: 5,
             record_message: None,
+            exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
         }
         };
         let coverage = domain::monitoring::logs::entries::Coverage::Capped {
@@ -1698,6 +1699,26 @@ mod tests {
             0,
             0,
         );
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    // SV2c: Split view with a kind whose exception lines hub could not fetch.
+    #[test]
+    fn split_view_log_error_kind_missing_its_exception_lines() {
+        let mut kind = traceback_kind();
+        kind.tally.examples =
+            kind.tally.examples.map(
+                |example| domain::monitoring::logs::occurrences::Occurrence {
+                    exception_lines:
+                        domain::monitoring::logs::exception_lines::ExceptionLines::Unavailable {
+                            reason: "the read for them failed: gcloud exited with status 1"
+                                .to_string(),
+                        },
+                    ..example
+                },
+            );
+        let mut app = split_view_app(vec![DisplayItem::Single(StatusItem::LogError(kind))], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }

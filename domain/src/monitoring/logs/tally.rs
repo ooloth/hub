@@ -55,6 +55,15 @@ impl Examples {
     pub fn all(&self) -> impl Iterator<Item = &Occurrence> {
         std::iter::once(&self.newest).chain(&self.older)
     }
+
+    /// These examples, each replaced by what `change` makes of it, in the same order.
+    #[must_use]
+    pub fn map(self, mut change: impl FnMut(Occurrence) -> Occurrence) -> Self {
+        Self {
+            newest: change(self.newest),
+            older: self.older.into_iter().map(change).collect(),
+        }
+    }
 }
 
 impl TryFrom<Vec<Occurrence>> for Examples {
@@ -191,6 +200,7 @@ mod tests {
             lines: vec![UntrustedText::new(message)],
             line_count: 1,
             record_message: None,
+            exception_lines: crate::monitoring::logs::exception_lines::ExceptionLines::InRead,
         }
     }
 

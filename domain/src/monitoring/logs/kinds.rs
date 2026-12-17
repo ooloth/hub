@@ -172,6 +172,7 @@ mod tests {
             lines: lines.iter().map(|l| UntrustedText::new(*l)).collect(),
             line_count: lines.len(),
             record_message: None,
+            exception_lines: crate::monitoring::logs::exception_lines::ExceptionLines::InRead,
         }
     }
 
