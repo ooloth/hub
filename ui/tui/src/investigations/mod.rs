@@ -12,10 +12,10 @@
 
 pub(crate) mod ci;
 pub(crate) mod command;
-pub(crate) mod gcp;
 pub(crate) mod issue;
 pub(crate) mod launch;
-pub(crate) mod loki;
+/// The investigation of one kind of error a GCP or Loki log query found.
+pub(crate) mod log_error;
 pub(crate) mod pr;
 pub(crate) mod security;
 pub(crate) mod unattended;

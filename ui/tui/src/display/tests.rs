@@ -95,18 +95,7 @@ fn ci_failure() -> domain::CiFailure {
 }
 
 fn loki() -> StatusItem {
-    StatusItem::Loki(domain::monitoring::loki_entry::LokiEntry {
-        title: "MemoryError".to_string(),
-        project: "project-x".to_string(),
-        repo: domain::RepoSlug::new("owner", "project-x"),
-        env: "prod".to_string(),
-        message: domain::UntrustedText::new("OOM killed"),
-        line: domain::UntrustedText::new("{}"),
-        lookback: "15m".to_string(),
-        age: chrono::Duration::zero(),
-        urgency: domain::Urgency::High,
-        url: String::new(),
-    })
+    StatusItem::LogError(crate::test_support::loki_error_kind())
 }
 
 fn gcp() -> StatusItem {
@@ -209,17 +198,6 @@ fn snapshot_item_lines() {
                 urgency: item_urgency(&crate::test_support::cross_spawn_security()),
                 expanded: false,
                 first_item: crate::test_support::cross_spawn_security(),
-            })
-            .flat()
-        ),
-        format!(
-            "group_3:     {}",
-            flat_row_line(&FlatRow::GroupHeader {
-                key: GroupKey::new("MemoryError · OOM killed — project-x:prod".to_string()),
-                count: 3,
-                urgency: item_urgency(&loki()),
-                expanded: false,
-                first_item: loki(),
             })
             .flat()
         ),

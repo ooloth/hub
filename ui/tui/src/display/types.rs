@@ -50,19 +50,6 @@ impl LogLine {
     }
 }
 
-/// View data for an alert's detail pane: shared metadata from one monitoring alert
-/// plus all raw log lines from that alert window (one for a single item, many for a group).
-#[derive(Clone, Debug)]
-pub(crate) enum LogDetailView {
-    Loki {
-        project: String,
-        env: String,
-        title: String,
-        message: String,
-        lines: Vec<LogLine>,
-    },
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum Category {
     Prs,

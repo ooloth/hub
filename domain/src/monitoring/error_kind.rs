@@ -16,6 +16,8 @@ pub enum LogOrigin {
         /// for the project.
         gcp_project: String,
     },
+    /// Loki, read through its HTTP API.
+    Loki,
 }
 
 /// One kind of error a configured log query found in its lookback.

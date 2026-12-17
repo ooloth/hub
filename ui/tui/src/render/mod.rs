@@ -4,7 +4,6 @@ mod theme;
 
 pub(crate) mod detail;
 pub(crate) mod issue;
-pub(crate) mod log;
 pub(crate) mod log_kind;
 pub(crate) mod pr;
 pub(crate) mod shared;
@@ -62,7 +61,6 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
             flat_rows,
             selected,
             filter,
-            items,
             detail_mode,
             ..
         } => match detail_mode {
@@ -101,7 +99,6 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                 detail::render_split_detail_pane(
                     frame,
                     detail_area,
-                    items,
                     selected_row,
                     detail_scroll,
                     unified::filter_chrome_style(filter, app.ui.query_input.as_deref()),

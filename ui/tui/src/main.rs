@@ -510,21 +510,6 @@ async fn handle_launch(
         Launch::LogError { kind } => {
             handle_launch_log_error(app, config, kind).await;
         }
-        Launch::Loki {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-        } => {
-            handle_launch_loki(
-                app, config, project, repo, env, title, message, line, url, lookback,
-            )
-            .await;
-        }
         #[cfg(feature = "private")]
         Launch::MediaBlocked { title, error } => {
             handle_launch_media(app, config, title, error).await;
@@ -783,9 +768,10 @@ async fn handle_launch_log_error(
     };
     let source = match kind.origin {
         domain::monitoring::error_kind::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
+        domain::monitoring::error_kind::LogOrigin::Loki => domain::AlertSource::Loki,
     };
     let result = launch_in_view(
-        investigations::gcp::config(&kind),
+        investigations::log_error::config(&kind),
         &domain::InvestigationWindow::alert(
             &tracked.window_project(),
             source,
@@ -794,39 +780,6 @@ async fn handle_launch_log_error(
             // prompt text. The signature names the window, so one kind keeps one window however
             // its values change.
             kind.tally.signature.as_untrusted().expose(),
-        ),
-        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
-        config,
-    )
-    .await;
-    report_launch(app, result);
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn handle_launch_loki(
-    app: &mut App,
-    config: &config::Config,
-    project: String,
-    repo: domain::RepoSlug,
-    env: String,
-    title: String,
-    message: domain::UntrustedText,
-    line: domain::UntrustedText,
-    url: String,
-    lookback: String,
-) {
-    let Some(tracked) = tracked_project(app, config, &repo) else {
-        return;
-    };
-    let result = launch_in_view(
-        investigations::loki::config(&project, &env, &title, &message, &line, &url, &lookback),
-        &domain::InvestigationWindow::alert(
-            &tracked.window_project(),
-            domain::AlertSource::Loki,
-            &env,
-            // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,

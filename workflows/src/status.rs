@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 30;
+pub const SCHEMA_VERSION: i32 = 31;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,9 +48,7 @@ pub enum StatusItem {
     Ci(CiFailure),
     /// A Linear issue.
     Linear(LinearIssue),
-    /// A Loki log alert entry.
-    Loki(domain::monitoring::loki_entry::LokiEntry),
-    /// One kind of error a GCP log query found.
+    /// One kind of error a GCP or Loki log query found.
     LogError(domain::monitoring::error_kind::LogErrorKind),
     /// A vulnerable package, with every open Dependabot alert about it in one repository.
     Security(domain::VulnerablePackage),
@@ -100,7 +98,6 @@ impl StatusItem {
             Self::Issue(i) => i.urgency,
             Self::Ci(c) => c.urgency,
             Self::Linear(l) => l.urgency,
-            Self::Loki(l) => l.urgency,
             Self::LogError(k) => k.urgency,
             Self::Security(v) => v.urgency(),
             #[cfg(feature = "private")]
@@ -120,7 +117,6 @@ impl StatusItem {
             Self::Issue(i) => i.age,
             Self::Ci(c) => c.age,
             Self::Linear(l) => l.age,
-            Self::Loki(l) => l.age,
             Self::LogError(k) => k.age,
             Self::Security(v) => v.age(),
             #[cfg(feature = "private")]
@@ -352,7 +348,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         let name = format!("loki ({} · {})", env.project, env.env);
         sources.push(Source::new(name, async move {
             let entries = crate::monitoring::loki_logs::run(&env).await?;
-            Ok(answer(entries.into_iter().map(StatusItem::Loki)))
+            Ok(answer(entries.into_iter().map(StatusItem::LogError)))
         }));
     }
 
@@ -883,18 +879,6 @@ mod tests {
                 age: chrono::Duration::days(1),
                 urgency: Urgency::Medium,
             }),
-            StatusItem::Loki(domain::monitoring::loki_entry::LokiEntry {
-                title: "app errors".to_string(),
-                project: "myapp".to_string(),
-                repo: repo.clone(),
-                env: "prod".to_string(),
-                message: domain::UntrustedText::new("a loki message"),
-                line: domain::UntrustedText::new("{\"message\":\"a loki message\"}"),
-                lookback: "15m".to_string(),
-                age: chrono::Duration::minutes(2),
-                urgency: Urgency::High,
-                url: "https://grafana.example.com/explore".to_string(),
-            }),
             log_error_kind(&repo),
             vulnerable_package(&repo),
         ];
@@ -907,7 +891,6 @@ mod tests {
                 | StatusItem::Issue(_)
                 | StatusItem::Ci(_)
                 | StatusItem::Linear(_)
-                | StatusItem::Loki(_)
                 | StatusItem::LogError(_)
                 | StatusItem::Security(_) => {}
                 #[cfg(feature = "private")]

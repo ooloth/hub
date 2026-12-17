@@ -5,10 +5,48 @@ use domain::{InvestigationPrompt, UntrustedText};
 
 use super::{LaunchConfig, SupportingData};
 
-const PROMPT: &str = include_str!("../../../../prompts/investigations/gcp.md");
+const GCP_PROMPT: &str = include_str!("../../../../prompts/investigations/gcp.md");
+const LOKI_PROMPT: &str = include_str!("../../../../prompts/investigations/loki.md");
 
+/// What differs between the services a log query can run against, as the investigation says it.
+struct Service {
+    system_prompt: &'static str,
+    /// The first sentence of the task: what to investigate and where.
+    opening: String,
+    /// The name the service's log text is fenced under, such as `gcp`.
+    fence: &'static str,
+    /// What the link to the query is called.
+    link: &'static str,
+}
+
+fn service(kind: &LogErrorKind) -> Service {
+    let project = &kind.project;
+    let env = &kind.env;
+    let title = &kind.title;
+    match &kind.origin {
+        LogOrigin::Gcp { gcp_project } => Service {
+            system_prompt: GCP_PROMPT,
+            opening: format!(
+                "Investigate GCP error in project {project} (env: {env}, gcp_project: {gcp_project}). Title: {title}."
+            ),
+            fence: "gcp",
+            link: "Console URL",
+        },
+        LogOrigin::Loki => Service {
+            system_prompt: LOKI_PROMPT,
+            opening: format!(
+                "Investigate Loki error in project {project} (env: {env}). Title: {title}."
+            ),
+            fence: "loki",
+            link: "Grafana URL",
+        },
+    }
+}
+
+/// The investigation of one kind of error a log query found: its name, how often and when it
+/// occurred, and its newest occurrences whole.
 pub(crate) fn config(kind: &LogErrorKind) -> LaunchConfig {
-    let LogOrigin::Gcp { gcp_project } = &kind.origin;
+    let service = service(kind);
     let count = match kind.tally.count {
         domain::monitoring::logs::tally::OccurrenceCount::Exact(1) => "once".to_string(),
         domain::monitoring::logs::tally::OccurrenceCount::Exact(n) => format!("{n} times"),
@@ -17,28 +55,23 @@ pub(crate) fn config(kind: &LogErrorKind) -> LaunchConfig {
              were not counted)"
         ),
     };
-    let project = &kind.project;
-    let env = &kind.env;
-    let title = &kind.title;
     let lookback = &kind.lookback;
     let last_at = kind.tally.last_at.to_rfc3339();
 
     LaunchConfig {
-        system_prompt: PROMPT.to_string(),
+        system_prompt: service.system_prompt.to_string(),
         prompt: InvestigationPrompt::new()
-            .instruction(format!(
-                "Investigate GCP error in project {project} (env: {env}, gcp_project: {gcp_project}). Title: {title}."
-            ))
+            .instruction(service.opening)
             .instruction("Message:")
-            .untrusted("gcp log message", kind.tally.name.text())
+            .untrusted(&format!("{} log message", service.fence), kind.tally.name.text())
             .instruction(format!(
                 "It occurred {count} in the last {lookback}, most recently at {last_at}."
             ))
             .instruction("Its newest occurrences, each joined from the log lines it was written as, read with the Read tool:")
             .supporting_data_path()
-            .instruction(format!("Console URL (pre-filtered): {}", kind.url)),
+            .instruction(format!("{} (pre-filtered): {}", service.link, kind.url)),
         supporting_data: Some(SupportingData {
-            source: "gcp log lines".to_string(),
+            source: format!("{} log lines", service.fence),
             body: UntrustedText::new(supporting_data(kind)),
         }),
         model: "opus".to_string(),
@@ -100,7 +133,9 @@ fn example(occurrence: &Occurrence) -> serde_json::Value {
         "log_lines_written": occurrence.line_count,
         "exception_lines": match &occurrence.exception_lines {
             ExceptionLines::InRead => serde_json::json!("in the read"),
-            ExceptionLines::Fetched => serde_json::json!("fetched from the log GKE writes them to apart from the traceback"),
+            ExceptionLines::Fetched => {
+                serde_json::json!("fetched from the log GKE writes them to apart from the traceback")
+            }
             ExceptionLines::Unavailable { reason } => serde_json::json!({ "missing": reason }),
         },
         "lines": lines,
@@ -126,6 +161,22 @@ mod tests {
 
         assert!(cfg.system_prompt.contains("## Purpose"));
         assert!(!cfg.system_prompt.starts_with("---"));
+    }
+
+    /// A Loki kind opens its own system prompt and names its link for Grafana.
+    #[test]
+    fn a_loki_kind_is_investigated_as_a_loki_error() {
+        let cfg = config(&crate::test_support::loki_error_kind());
+
+        assert!(cfg.system_prompt.contains("Loki"));
+        assert!(rendered(&cfg)
+            .starts_with("Investigate Loki error in project web-app (env: neuro). Title: errors."));
+        assert!(rendered(&cfg)
+            .ends_with("Grafana URL (pre-filtered): https://grafana.example.com/explore"));
+        assert_eq!(
+            cfg.supporting_data.as_ref().map(|d| d.source.as_str()),
+            Some("loki log lines")
+        );
     }
 
     #[test]

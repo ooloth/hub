@@ -1,78 +1,116 @@
 use anyhow::Result;
-use chrono::Utc;
-use domain::monitoring::loki_entry::LokiEntry;
+use chrono::{DateTime, Utc};
+use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
+use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
+use domain::monitoring::logs::occurrences::{assemble, Occurrence};
+use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::loki::{LokiEnv, LokiQuery};
 use domain::{UntrustedText, Urgency};
 use secrecy::ExposeSecret;
 
-/// Queries Loki for each configured query and returns matching log entries.
+/// The most lines one Loki query reads in a pass: two of Loki's 5,000-line pages, the same
+/// number a GCP query reads.
+pub const READ_CAP: usize = 10_000;
+
+/// Queries Loki for each configured query and returns each kind of error it found.
 ///
 /// # Errors
 /// Returns an error if the Loki HTTP request fails or the response cannot be parsed.
-pub async fn run(env: &LokiEnv) -> Result<Vec<LokiEntry>> {
+pub async fn run(env: &LokiEnv) -> Result<Vec<LogErrorKind>> {
     let mut results = Vec::new();
 
     for query in &env.queries {
-        let entries = clients::loki::entries(
+        let read = clients::loki::read(
             &env.endpoint,
             env.token.as_ref().map(|t| t.expose_secret().as_str()),
             &query.query,
             &query.lookback,
+            READ_CAP,
         )
         .await?;
 
         let url = grafana_explore_url(env.grafana_url.as_deref(), &query.query, &query.lookback);
 
-        results.extend(
-            entries
-                .iter()
-                .map(|entry| alert_entry(env, query, entry, &url)),
-        );
+        results.extend(kinds_found(env, query, &read, &url, Utc::now()));
     }
 
     Ok(results)
 }
 
-/// The alert one log line raised, under the environment and query that found it.
-fn alert_entry(
+/// Each kind of error one query's read found, under the environment and query that found it.
+fn kinds_found(
     env: &LokiEnv,
     query: &LokiQuery,
-    entry: &clients::loki::LogEntry,
+    read: &clients::loki::LokiRead,
     url: &str,
-) -> LokiEntry {
-    LokiEntry {
-        title: query.title.clone(),
-        project: env.project.clone(),
-        repo: env.repo.clone(),
-        env: env.env.clone(),
-        message: UntrustedText::new(message_for_entry(entry, &query.message_field)),
-        line: UntrustedText::new(entry.line.clone()),
-        lookback: query.lookback.clone(),
-        age: age_from_entry(entry),
-        urgency: Urgency::High,
-        url: url.to_string(),
+    now: DateTime<Utc>,
+) -> Vec<LogErrorKind> {
+    let lines: Vec<LogLine> = read
+        .entries
+        .iter()
+        .map(|entry| LogLine {
+            at: DateTime::from_timestamp_nanos(entry.timestamp_ns),
+            stream: StreamKey::new(entry.stream()),
+            body: body_for_entry(entry, &query.message_field),
+        })
+        .collect();
+    let occurrences = assemble(lines)
+        .into_iter()
+        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
+        .collect();
+    tally(occurrences, read.coverage)
+        .into_iter()
+        .map(|kind| LogErrorKind {
+            origin: LogOrigin::Loki,
+            title: query.title.clone(),
+            project: env.project.clone(),
+            repo: env.repo.clone(),
+            env: env.env.clone(),
+            lookback: query.lookback.clone(),
+            url: url.to_string(),
+            urgency: Urgency::High,
+            age: (now - kind.last_at).max(chrono::Duration::zero()),
+            tally: kind,
+            coverage: read.coverage,
+        })
+        .collect()
+}
+
+/// Whether `occurrence` is the end of an error whose start was older than the oldest line a
+/// capped read reached. Named from a stray source line, it would be a kind of its own.
+fn cut_off_by_the_cap(occurrence: &Occurrence, coverage: Coverage) -> bool {
+    match coverage {
+        Coverage::Complete => false,
+        Coverage::Capped { oldest_read } => {
+            occurrence.first_at == oldest_read && occurrence.starts_partway()
+        }
     }
 }
 
-fn message_for_entry(entry: &clients::loki::LogEntry, message_field: &str) -> String {
-    // 1. Stream label — works when message_field is a Loki selector label
+/// What a line says. A message found in the configured stream label, the configured field of a
+/// JSON line, or after the level of a structlog console line names a record of its own; any other
+/// line is text a program wrote, such as one line of a traceback.
+fn body_for_entry(entry: &clients::loki::LogEntry, message_field: &str) -> LineBody {
+    let line = UntrustedText::new(entry.line.clone());
+    let record = |message: &str| LineBody::Structured {
+        message: UntrustedText::new(message),
+        entry: line.clone(),
+    };
     if let Some(msg) = entry.labels.get(message_field) {
-        return msg.clone();
+        return record(msg);
     }
-    // 2. JSON log line — parses the line as JSON and extracts message_field
     if let Ok(json) = serde_json::from_str::<serde_json::Value>(&entry.line) {
         if let Some(msg) = json.get(message_field).and_then(|v| v.as_str()) {
-            return msg.to_string();
+            return record(msg);
         }
     }
-    // 3. Structlog console format — extracts text after the "[level] " bracket
     if let Some(pos) = entry.line.find("] ") {
         let after = entry.line[pos + 2..].trim_start();
         if !after.is_empty() {
-            return after.to_string();
+            return record(after);
         }
     }
-    entry.line.clone()
+    LineBody::Text(line)
 }
 
 fn grafana_explore_url(grafana_url: Option<&str>, query: &str, lookback: &str) -> String {
@@ -103,14 +141,6 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-fn age_from_entry(entry: &clients::loki::LogEntry) -> chrono::Duration {
-    let now_ns = Utc::now()
-        .timestamp_nanos_opt()
-        .unwrap_or(entry.timestamp_ns);
-    let age_secs = ((now_ns - entry.timestamp_ns) / 1_000_000_000).max(0);
-    chrono::Duration::seconds(age_secs)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,7 +149,7 @@ mod tests {
 
     fn make_entry(labels: &[(&str, &str)], line: &str) -> clients::loki::LogEntry {
         clients::loki::LogEntry {
-            timestamp_ns: 0,
+            timestamp_ns: at_ns(0, 0),
             line: line.to_string(),
             labels: labels
                 .iter()
@@ -128,11 +158,8 @@ mod tests {
         }
     }
 
-    /// The alert's investigation finds its clone by this repo, so it must be
-    /// the configured project's, whatever the project is called.
-    #[test]
-    fn an_entry_carries_its_environments_repo() {
-        let env = LokiEnv {
+    fn env() -> LokiEnv {
+        LokiEnv {
             project: "My App".to_string(),
             repo: domain::RepoSlug::new("org", "myapp"),
             env: "prod".to_string(),
@@ -140,22 +167,86 @@ mod tests {
             token: None,
             grafana_url: None,
             queries: vec![],
-        };
-        let query = domain::monitoring::queries::loki::LokiQuery {
+        }
+    }
+
+    fn query(message_field: &str) -> LokiQuery {
+        LokiQuery {
             title: "errors".to_string(),
             query: "{app=\"myapp\"}".to_string(),
             lookback: "1h".to_string(),
-            message_field: "message".to_string(),
+            message_field: message_field.to_string(),
+        }
+    }
+
+    fn now() -> DateTime<Utc> {
+        DateTime::from_timestamp(1_800_000_000, 0).unwrap()
+    }
+
+    fn kinds_in(entries: Vec<clients::loki::LogEntry>, message_field: &str) -> Vec<LogErrorKind> {
+        let read = clients::loki::LokiRead {
+            entries,
+            coverage: Coverage::Complete,
         };
-
-        let entry = alert_entry(
-            &env,
-            &query,
-            &make_entry(&[], ""),
+        kinds_found(
+            &env(),
+            &query(message_field),
+            &read,
             "https://grafana.invalid",
-        );
+            now(),
+        )
+    }
 
-        assert_eq!(entry.repo, domain::RepoSlug::new("org", "myapp"));
+    fn at_ns(seconds_before_now: i64, micros: i64) -> i64 {
+        (now().timestamp() - seconds_before_now) * 1_000_000_000 + micros * 1_000
+    }
+
+    /// A Python traceback a container wrote to Loki one line at a time, newest first as Loki
+    /// returns it, with the lines of a second run an hour earlier.
+    #[test]
+    fn a_traceback_written_line_by_line_is_one_occurrence_of_one_kind() {
+        let run = |seconds_before_now: i64| {
+            [
+                "Exception while exporting Span.",
+                "Traceback (most recent call last):",
+                "  File \"/app/export.py\", line 155, in _export",
+                "ConnectionError: refused",
+            ]
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, line)| clients::loki::LogEntry {
+                timestamp_ns: at_ns(seconds_before_now, i64::try_from(i).unwrap()),
+                ..make_entry(&[("pod", "checks-1")], line)
+            })
+            .collect::<Vec<_>>()
+        };
+        let mut entries = run(60);
+        entries.extend(run(3_660));
+
+        let kinds = kinds_in(entries, "message");
+
+        assert_eq!(kinds.len(), 1);
+        assert_eq!(
+            kinds[0].tally.name.text().expose(),
+            "Exception while exporting Span."
+        );
+        assert_eq!(
+            kinds[0].tally.count,
+            domain::monitoring::logs::tally::OccurrenceCount::Exact(2)
+        );
+        assert_eq!(kinds[0].tally.examples.newest().line_count, 4);
+        assert_eq!(kinds[0].origin, LogOrigin::Loki);
+        assert_eq!(kinds[0].age, chrono::Duration::seconds(60));
+    }
+
+    /// The alert's investigation finds its clone by this repo, so it must be
+    /// the configured project's, whatever the project is called.
+    #[test]
+    fn a_kind_carries_its_environments_repo() {
+        let kinds = kinds_in(vec![make_entry(&[], "boom")], "message");
+
+        assert_eq!(kinds[0].repo, domain::RepoSlug::new("org", "myapp"));
     }
 
     #[rstest]
@@ -195,14 +286,14 @@ mod tests {
         "message",
         "raw log line content"
     )]
-    fn the_message_is_read_from_the_entry(
+    fn a_kind_is_named_from_the_entry(
         #[case] labels: &[(&str, &str)],
         #[case] line: &str,
         #[case] message_field: &str,
         #[case] expected: &str,
     ) {
-        let entry = make_entry(labels, line);
-        assert_eq!(message_for_entry(&entry, message_field), expected);
+        let kinds = kinds_in(vec![make_entry(labels, line)], message_field);
+        assert_eq!(kinds[0].tally.name.text().expose(), expected);
     }
 
     #[test]

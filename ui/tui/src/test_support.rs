@@ -272,3 +272,28 @@ pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
         coverage: domain::monitoring::logs::entries::Coverage::Complete,
     }
 }
+
+/// The same kind of error as [`gcp_error_kind`], found by a Loki query instead.
+pub(crate) fn loki_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
+    domain::monitoring::error_kind::LogErrorKind {
+        origin: domain::monitoring::error_kind::LogOrigin::Loki,
+        url: "https://grafana.example.com/explore".to_string(),
+        ..gcp_error_kind()
+    }
+}
+
+/// A Loki kind of error whose name and newest example are `text`, which hub did not write.
+pub(crate) fn loki_error_kind_saying(text: &str) -> domain::monitoring::error_kind::LogErrorKind {
+    let mut kind = loki_error_kind();
+    kind.tally.name = serde_json::from_value(serde_json::Value::String(text.to_string()))
+        .unwrap_or_else(|_| unreachable!("a kind's name reads from any string"));
+    kind.tally.examples =
+        kind.tally.examples.map(
+            |example| domain::monitoring::logs::occurrences::Occurrence {
+                lines: vec![domain::UntrustedText::new(text)],
+                record_message: None,
+                ..example
+            },
+        );
+    kind
+}

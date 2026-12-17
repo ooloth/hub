@@ -163,20 +163,6 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
         }
       },
       {
-        "Loki": {
-          "age": 120,
-          "env": "prod",
-          "line": "{\"message\":\"a loki message\"}",
-          "lookback": "15m",
-          "message": "a loki message",
-          "project": "myapp",
-          "repo": "owner/repo",
-          "title": "app errors",
-          "urgency": "High",
-          "url": "https://grafana.example.com/explore"
-        }
-      },
-      {
         "LogError": {
           "age": 540,
           "coverage": {
@@ -269,5 +255,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 30
+  "schema_version": 31
 }

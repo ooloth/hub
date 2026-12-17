@@ -14,8 +14,7 @@ Types and pure business logic. The shared vocabulary of the system.
 - what hub watches in production, under `monitoring/`: the log queries `hub.toml` configures
   (`queries/gcp.rs`, `queries/loki.rs`), how the entries a query returns are joined into
   occurrences, named, and counted by kind (`logs/entries.rs`, `logs/occurrences.rs`,
-  `logs/kinds.rs`, `logs/tally.rs`), and the row a kind becomes (`error_kind.rs`); a Loki line is
-  still a signal of its own (`loki_entry.rs`)
+  `logs/exception_lines.rs`, `logs/kinds.rs`, `logs/tally.rs`), and the row a kind becomes (`error_kind.rs`)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
 - whose pull requests a repository shows: `AuthorLogin`, `RepoAuthorRules` and `Involvement`
