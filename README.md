@@ -23,7 +23,7 @@ prioritized view with agentic capabilities built in:
   the installed TUI starts a `review-code` session in the background for each request for your
   review by name, on a pull request that is not a draft, from an owner, member or collaborator of
   the repository, or Dependabot, oldest first and at most `[prs] auto_review_max_sessions` at once.
-  The commands its skill uses to post or push wait for your approval in it. Each such row shows
+  Each call it makes that posts, pushes or sends something waits for your approval. Each such row shows
   what hub does about the request, and `s` brings a PR's session into view
 - **Agent hand-off** — `a` on an agent-filed issue open in the detail pane approves it,
   relabelling it `status:ready-for-agent` for the agent workflows that pick it up (in the list

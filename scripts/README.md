@@ -94,5 +94,6 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
 - `src/daemon_agent/`: the launchd agent: `launch_agent` (what the plist is rendered from),
   `definition` (the plist), `plan` (what each command does, pure) and `command`, which reads
   launchd and the disk, plans and acts
-- `src/gh_post_guard/`: the guard, one concept per file: `shell_words`, `publishing_call`,
-  `body_source`, `verdict`, `hook_io`, and `respond`, which joins them
+- `src/gh_post_guard/`: the guard, one concept per file: `body_source`, `verdict`, `hook_io`, and
+  `respond`, which joins them. It splits commands and finds the `gh` calls that publish with
+  `domain::shell_words` and `domain::publishing_call`, which the TUI's automatic sessions share

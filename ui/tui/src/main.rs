@@ -111,6 +111,11 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Claude Code runs this before each call an automatic session makes (decision 036), so it
+    // answers before anything else loads.
+    if std::env::args().nth(1).as_deref() == Some(investigations::unattended::HOOK_ARG) {
+        return investigations::unattended::run_hook();
+    }
     // Before Config::load, which resolves credentials through `op read` and
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
     // immediately rather than after that wait.

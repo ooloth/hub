@@ -150,6 +150,14 @@ pub(crate) async fn launch(
     };
 
     let cleanup = ephemeral.as_ref().map(EphemeralWorktree::removal_command);
+    let hub_tui = match std::env::current_exe()
+        .context("hub-tui could not find its own path, which an automatic session's hook runs")
+    {
+        Ok(path) => path,
+        Err(err) => {
+            return Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await)
+        }
+    };
     let command = compose(
         config,
         launched_by,
@@ -158,6 +166,7 @@ pub(crate) async fn launch(
         launcher,
         cleanup.as_deref(),
         supporting_data_path.as_deref(),
+        &hub_tui,
     );
 
     match vacant.open(Some(&command.cwd), &command.env, &command.shell) {

@@ -50,6 +50,8 @@ pub mod known_secrets;
 pub mod loki;
 /// How hub started an `op` process.
 pub mod op_spawn;
+/// Commands and MCP tools that send something to another system.
+pub mod outbound_call;
 /// Why a whole refresh pass failed, in a form safe to log and store.
 pub mod pass_failure;
 /// Pull request types and repository slug newtype.
@@ -72,6 +74,8 @@ pub mod pr_window_activity;
 pub mod profile;
 /// The label a project goes by in tmux window names and Rex tab labels.
 pub mod project_short_name;
+/// Which `gh` invocations publish text.
+pub mod publishing_call;
 /// Why a pull request is waiting on me, as the card counts it.
 pub mod reason_kind;
 /// Whether hub starts a review session for a request on its own, and if not, why.
@@ -96,6 +100,8 @@ pub mod serde_helpers;
 pub mod session_launch_in_flight;
 /// One recorded agent session, as automatic reviews read it back.
 pub mod session_record;
+/// A shell command split into words as the shell would split it.
+pub mod shell_words;
 /// A source that failed during a refresh, and why, in a form safe to log and store.
 pub mod source_failure;
 /// Which sources a refresh heard from, and which failed.

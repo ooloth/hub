@@ -50,6 +50,7 @@ pub(crate) struct InvestigationCommand {
 /// # Panics
 /// Panics if supporting data was written without the prompt referring to it, or
 /// the reverse, and if an environment key is empty or contains `=`.
+#[allow(clippy::too_many_arguments)] // each is one input the command is built from
 pub(crate) fn compose(
     config: LaunchConfig,
     launched_by: LaunchedBy,
@@ -58,6 +59,7 @@ pub(crate) fn compose(
     launcher: &InvestigationLauncher,
     cleanup: Option<&str>,
     supporting_data_path: Option<&Path>,
+    hub_tui: &Path,
 ) -> InvestigationCommand {
     let references_supporting_data = config.prompt.references_supporting_data();
     if supporting_data_path.is_some() {
@@ -110,7 +112,10 @@ pub(crate) fn compose(
     let (session, settings_arg) = match launched_by {
         LaunchedBy::Keypress(session) => (session, String::new()),
         LaunchedBy::Unattended(session) => {
-            env.push(("HUB_SETTINGS".to_string(), super::unattended::settings()));
+            env.push((
+                "HUB_SETTINGS".to_string(),
+                super::unattended::settings(hub_tui),
+            ));
             (Some(session), " --settings \"$HUB_SETTINGS\"".to_string())
         }
     };
@@ -206,6 +211,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         )
     }
 
@@ -223,6 +229,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             cleanup,
             supporting_data.map(Path::new),
+            std::path::Path::new("/opt/hub/hub-tui"),
         ))
     }
 
@@ -267,6 +274,7 @@ mod tests {
             launcher,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         )
     }
 
@@ -384,6 +392,7 @@ mod tests {
             &launcher,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         let status = std::process::Command::new("/bin/sh")
             .arg("-c")
@@ -400,10 +409,10 @@ mod tests {
             .collect()
     }
 
-    /// A session hub starts on its own receives the ask rules, intact through the shell, so its
-    /// posts and pushes wait for a keypress (decision 036).
+    /// A session hub starts on its own receives the hook settings, intact through the shell, so
+    /// its sends wait for a keypress (decision 036).
     #[test]
-    fn an_unattended_session_starts_with_the_ask_rules() {
+    fn an_unattended_session_starts_with_the_hook_settings() {
         let received = received_by_launcher(
             LaunchedBy::Unattended(crate::test_support::claimed_session(
                 "6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70",
@@ -416,7 +425,12 @@ mod tests {
             .unwrap_or_else(|| panic!("no --settings in {received:?}"));
         assert_eq!(
             received.get(at + 1).map(String::as_str),
-            Some(crate::investigations::unattended::settings().as_str())
+            Some(
+                crate::investigations::unattended::settings(std::path::Path::new(
+                    "/opt/hub/hub-tui"
+                ))
+                .as_str()
+            )
         );
     }
 
@@ -455,6 +469,7 @@ mod tests {
             &launcher,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         let status = std::process::Command::new("/bin/sh")
             .arg("-c")
@@ -548,6 +563,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         assert!(
             command.shell.contains(" --strict-mcp-config "),
@@ -579,6 +595,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             None,
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         assert_eq!(
             env_value(&command, "HUB_MCP_CONFIG"),
@@ -645,6 +662,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             None,
             Some(Path::new(DATA_PATH)),
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         assert_eq!(
             env_value(&command, "HUB_TASK_PROMPT"),
@@ -693,6 +711,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             Some(CLEANUP),
             None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
         assert!(command.shell.ends_with(&format!("; {CLEANUP}")));
     }
@@ -714,6 +733,7 @@ mod tests {
             &InvestigationLauncher::Claude,
             None,
             Some(Path::new(DATA_PATH)),
+            std::path::Path::new("/opt/hub/hub-tui"),
         );
     }
 
@@ -931,7 +951,8 @@ mod tests {
             &atlassian(),
             &InvestigationLauncher::Claude,
             None,
-            None
+            None,
+            std::path::Path::new("/opt/hub/hub-tui"),
         )));
     }
 

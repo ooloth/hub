@@ -2,10 +2,10 @@ use std::fmt;
 use std::path::Path;
 
 use super::body_source::{BodySource, UnreadableReason};
-use super::publishing_call::PublishingCall;
-use super::shell_words::ShellWords;
 use crate::banned_terms::{BannedTerms, Hit};
 use crate::scanned_text::{ScannedText, TextOrigin};
+use domain::publishing_call::PublishingCall;
+use domain::shell_words::ShellWords;
 
 /// The largest body file the guard reads. A real comment body is a few kilobytes.
 pub(crate) const MAX_BODY_BYTES: u64 = 1024 * 1024;
