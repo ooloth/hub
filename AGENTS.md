@@ -124,7 +124,7 @@ Hard rules for agents:
 - **No lifetime annotations**: if you're writing `'a`, stop and restructure. Return owned types instead.
 - **Clone freely**: don't fight the borrow checker. Clone across `.await` points. Optimize only if profiling shows it matters.
 - **Async**: `#[tokio::main]`, `features = ["full"]`. Use `tokio::join!` for parallel work, or a bounded stream such as `buffered` when the number of requests grows with the data. Use `tokio::time`, not `std::thread::sleep`, inside async. Use `tokio::fs` for file I/O that could block; reading a small local file (config, a HEAD ref) with `std::fs` is fine, as `~/.agents/standards/rust.md` says.
-- **Secrets**: wrapped in `Secret<String>` (secrecy crate) throughout `Config`, `LokiEnv`, `JiraConfig`, and `StatusParams`. Sourced from `hub.toml`'s `[credentials]` table; `op://` references are resolved at startup via `op read`. `.expose_secret()` is called only at client call sites.
+- **Secrets**: wrapped in `Secret<String>` (secrecy crate) throughout `Config`, `LokiEnv`, `JiraConfig`, and `StatusParams`. Sourced from `hub.toml`'s `[credentials]` table; `op://` references are resolved at startup via `op read`. `.expose_secret()` is called only at client call sites and in `known_secrets`, which collects the values failure reasons are redacted of.
 - **CLI**: `clap` with derive macros. Annotate structs; don't use the builder API.
 - **Newtypes over primitives**: IDs, status values, and domain-meaningful strings are
   wrapped in newtypes defined in `domain/`, not passed as bare `u64` or `String`.
