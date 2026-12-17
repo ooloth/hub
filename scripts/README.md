@@ -21,6 +21,11 @@ Not imported by anything.
 - `check-staged-terms`: the pre-commit check prek runs. Refuses a commit whose staged content
   holds a term from hub-private's list, naming each file and term. Reads the git index, not the
   working copy, and finds the list beside the main checkout, so it works in worktrees too.
+- `check-commit-msg <file>`: the commit-msg check prek runs. Refuses a commit whose message holds
+  a term from the same list, leaving out comment lines and the diff `git commit -v` adds. A list
+  line written `exact:TERM` matches only TERM in that case and as a whole word, for a term that is
+  also an ordinary word, such as a short project key; every other line matches anywhere, in any
+  case. `guard-gh-posts` and `check-staged-terms` read `exact:` lines the same way.
 - `check-prek-hooks`: what `just check` runs first. Fails when a git hook type that `prek.toml`
   declares in `default_install_hook_types` (only `pre-commit` when unset) is missing from this
   clone, not executable, or not written by prek, and says to run `prek install`. It reads the hooks
