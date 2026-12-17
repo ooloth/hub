@@ -222,17 +222,20 @@ pub struct JiraConfig {
     pub token: Secret<String>,
 }
 
-/// The categories of an unresolved issue's status that hub reads.
+/// The category Jira sorts an unresolved issue's status into.
 ///
 /// Jira sorts every status into To Do, In Progress, Done or No Category. hub reads only
-/// unresolved issues, so a done issue in an answer is an error, and so is a status with no
-/// category.
+/// unresolved issues, so a done issue in an answer is an error, and so is a key hub does not know.
+/// A status with no category is kept as one, rather than read as To Do, so ranking never treats a
+/// status nobody categorised as one that was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JiraStatusCategory {
     /// Not started, Jira's `new`.
     ToDo,
     /// Started and not done, Jira's `indeterminate`.
     InProgress,
+    /// A status nobody put in a category, Jira's `undefined`.
+    NoCategory,
 }
 
 impl JiraStatusCategory {
@@ -244,6 +247,7 @@ impl JiraStatusCategory {
         match key {
             "new" => Ok(Self::ToDo),
             "indeterminate" => Ok(Self::InProgress),
+            "undefined" => Ok(Self::NoCategory),
             "done" => Err(format!(
                 "status category {key:?} is resolved, and hub reads only unresolved issues"
             )),
@@ -503,6 +507,7 @@ mod tests {
     #[rstest]
     #[case("new", JiraStatusCategory::ToDo)]
     #[case("indeterminate", JiraStatusCategory::InProgress)]
+    #[case("undefined", JiraStatusCategory::NoCategory)]
     fn jira_status_category_keys_are_read(#[case] key: &str, #[case] category: JiraStatusCategory) {
         assert_eq!(JiraStatusCategory::from_jira_key(key).unwrap(), category);
     }
