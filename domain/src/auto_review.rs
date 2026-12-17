@@ -13,9 +13,10 @@ use chrono::{DateTime, Utc};
 use crate::pr_activity::Requested;
 use crate::pr_id::PrId;
 use crate::{
-    AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMode, AutoReviewSwitch, Disposition,
-    LaunchOutcome, ManualReason, PauseReason, PrKind, PullRequest, RecordState, ReviewRequest,
-    SessionKey, SessionLaunchInFlight, SessionRecord, SessionTrigger, StartedBy, TerminalView,
+    AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMode, AutoReviewRules, AutoReviewSwitch,
+    Disposition, LaunchOutcome, ManualReason, OffReason, PauseReason, PrKind, PullRequest,
+    RecordState, ReviewRequest, SessionKey, SessionLaunchInFlight, SessionRecord, SessionTrigger,
+    StartedBy, TerminalView,
 };
 
 /// What a `launching` row older than [`crate::LAUNCH_DEADLINE`] reads as: the hub process that
@@ -141,6 +142,19 @@ pub struct AutoReviewView {
     pub starts: Vec<AutoStart>,
 }
 
+/// Why automatic reviews are off, or nothing when they may run. With no repository opted in, the
+/// switch changes nothing anyone sees, so that reason comes first.
+fn off_reason(switch: AutoReviewSwitch, rules: &AutoReviewRules) -> Option<OffReason> {
+    if !rules.is_on_anywhere() {
+        return Some(OffReason::NoRepository);
+    }
+    match switch {
+        AutoReviewSwitch::Enabled => None,
+        AutoReviewSwitch::DevProfile => Some(OffReason::DevProfile),
+        AutoReviewSwitch::TurnedOff => Some(OffReason::TurnedOff),
+    }
+}
+
 /// What hub does about the requests for my review, given `snapshot`.
 ///
 /// Every request's disposition comes from [`verdict`], whatever the mode. A pause only keeps the
@@ -151,8 +165,11 @@ pub struct AutoReviewView {
 #[must_use]
 pub fn decide(snapshot: &AutoReviewSnapshot) -> AutoReviewView {
     let rules = &snapshot.config.rules;
-    if snapshot.config.switch == AutoReviewSwitch::DevProfile || !rules.is_on_anywhere() {
-        return AutoReviewView::default();
+    if let Some(reason) = off_reason(snapshot.config.switch, rules) {
+        return AutoReviewView {
+            mode: AutoReviewMode::Off(reason),
+            ..AutoReviewView::default()
+        };
     }
     let Some(gate) = gate(snapshot) else {
         return AutoReviewView {

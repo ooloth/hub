@@ -49,7 +49,8 @@ limits:
   in the queue.
 - Only the `default` profile starts sessions on its own, so a development TUI beside the installed
   one does not start a second session for the same request. `HUB_AUTO_REVIEW=1` lets a development
-  TUI start them for testing; any other value stops hub at startup.
+  TUI start them for testing, `HUB_AUTO_REVIEW=0` stops any TUI from starting them, and the status
+  bar says when they are off; any other value stops hub at startup.
 - The session opens in the background beside the TUI, a detached tmux window or a background Rex
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
   open a browser login.

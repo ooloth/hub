@@ -289,12 +289,19 @@ fn clone_updates_warning(updates: &crate::state::app::CloneUpdates) -> Option<St
     }
 }
 
-/// What the status bar says while automatic reviews are paused, with why, or nothing otherwise, so
-/// running adds no permanent text.
+/// What the status bar says while automatic reviews are paused, or off in a repository that opted
+/// in, with why, or nothing otherwise, so running adds no permanent text. `HUB_AUTO_REVIEW=0` is
+/// marked as a warning; a development TUI being off is expected, so it is not.
 fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
     match mode {
         domain::AutoReviewMode::Paused(reason) => Some(format!("! auto-review paused: {reason}")),
-        domain::AutoReviewMode::Off
+        domain::AutoReviewMode::Off(domain::OffReason::DevProfile) => {
+            Some("auto-review off on the dev profile".to_string())
+        }
+        domain::AutoReviewMode::Off(domain::OffReason::TurnedOff) => {
+            Some("! auto-review off: HUB_AUTO_REVIEW=0".to_string())
+        }
+        domain::AutoReviewMode::Off(domain::OffReason::NoRepository)
         | domain::AutoReviewMode::StartingUp
         | domain::AutoReviewMode::On => None,
     }
@@ -394,5 +401,32 @@ mod clone_updates_tests {
         #[case] expected: Option<&str>,
     ) {
         assert_eq!(clone_updates_warning(&updates).as_deref(), expected);
+    }
+}
+
+#[cfg(test)]
+mod auto_review_warning_tests {
+    use super::auto_review_warning;
+    use domain::{AutoReviewMode, OffReason};
+    use rstest::rstest;
+
+    /// The status bar says why automatic reviews are off, marks `HUB_AUTO_REVIEW=0` as unusual,
+    /// and says nothing when no repository opted in.
+    #[rstest]
+    #[case::no_repository(AutoReviewMode::Off(OffReason::NoRepository), None)]
+    #[case::the_dev_profile(
+        AutoReviewMode::Off(OffReason::DevProfile),
+        Some("auto-review off on the dev profile")
+    )]
+    #[case::turned_off(
+        AutoReviewMode::Off(OffReason::TurnedOff),
+        Some("! auto-review off: HUB_AUTO_REVIEW=0")
+    )]
+    #[case::on(AutoReviewMode::On, None)]
+    fn the_status_bar_says_why_automatic_reviews_are_off(
+        #[case] mode: AutoReviewMode,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(auto_review_warning(&mode).as_deref(), expected);
     }
 }

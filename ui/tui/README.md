@@ -286,7 +286,9 @@ session on its own for some requests for your review. `domain::decide`
 (`domain/src/auto_review.rs`) decides which ones and in what order, and decision 036 says why.
 The session opens in the background, a detached tmux window or a background Rex
 tab, so what you see and where your keys go stay as they were. A development TUI starts none
-unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `review-code`
+unless `HUB_AUTO_REVIEW=1` is set, `HUB_AUTO_REVIEW=0` stops any TUI from starting them, and any
+other value stops it at startup. While a repository has opted in, the status bar says when they
+are off. A `review-code`
 session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
 starts under the recorded session id (decision 037). What a `v` press does about a request
 whose session failed, is starting or opened is decided in `src/auto_review/manual.rs`

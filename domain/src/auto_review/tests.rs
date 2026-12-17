@@ -11,9 +11,9 @@ use crate::pr_id::PrId;
 use crate::{
     AgentSessionId, AgentStatus, AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMaxSessions,
     AutoReviewMode, AutoReviewRules, AutoReviewSwitch, Disposition, GitHubAssociation,
-    LaunchOutcome, LaunchPhase, ManualReason, OpenTabs, PauseReason, PrKind, RecordState, RepoSlug,
-    ReviewRequest, ReviewRequestId, SessionKey, SessionLaunchInFlight, SessionRecord,
-    SessionTrigger, StartedBy, TerminalProblem, TerminalView, TrustedAuthor,
+    LaunchOutcome, LaunchPhase, ManualReason, OffReason, OpenTabs, PauseReason, PrKind,
+    RecordState, RepoSlug, ReviewRequest, ReviewRequestId, SessionKey, SessionLaunchInFlight,
+    SessionRecord, SessionTrigger, StartedBy, TerminalProblem, TerminalView, TrustedAuthor,
 };
 
 fn hub() -> RepoSlug {
@@ -502,7 +502,13 @@ fn a_pull_request_of_mine_has_no_disposition() {
     AutoReviewSwitch::DevProfile,
     tabs(&[]),
     RecordState::Readable(vec![]),
-    AutoReviewMode::Off
+    AutoReviewMode::Off(OffReason::DevProfile)
+)]
+#[case::hub_auto_review_0_is_off(
+    AutoReviewSwitch::TurnedOff,
+    tabs(&[]),
+    RecordState::Readable(vec![]),
+    AutoReviewMode::Off(OffReason::TurnedOff)
 )]
 #[case::an_unknown_terminal_is_starting_up(
     AutoReviewSwitch::Enabled,
@@ -553,18 +559,29 @@ fn the_mode_follows_the_switch_the_terminal_and_the_record(
     }
 }
 
-#[test]
-fn no_repository_with_automatic_reviews_is_off() {
+/// With no repository opted in, the switch changes nothing anyone sees, so there is nothing to say.
+#[rstest]
+fn no_repository_with_automatic_reviews_is_off_with_nothing_to_say(
+    #[values(
+        AutoReviewSwitch::Enabled,
+        AutoReviewSwitch::DevProfile,
+        AutoReviewSwitch::TurnedOff
+    )]
+    switch: AutoReviewSwitch,
+) {
     let snapshot = AutoReviewSnapshot {
         candidates: vec![asked(12, 0)],
         config: AutoReviewConfig {
-            switch: AutoReviewSwitch::Enabled,
+            switch,
             rules: AutoReviewRules::default(),
         },
         terminal: tabs(&[]),
         ..AutoReviewSnapshot::default()
     };
-    assert_eq!(decide(&snapshot).mode, AutoReviewMode::Off);
+    assert_eq!(
+        decide(&snapshot).mode,
+        AutoReviewMode::Off(OffReason::NoRepository)
+    );
 }
 
 #[test]

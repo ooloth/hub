@@ -570,7 +570,7 @@ mod tests {
             .map(|line| line.trim_start_matches("review"))
             .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
             .collect();
-        let expected: String = format!("automatic, failed: {reason}")
+        let expected: String = format!("automatic, failed: {reason}. v starts it again")
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();

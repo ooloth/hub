@@ -77,7 +77,7 @@ impl AutoReviewRules {
 ///
 /// The `default` profile does. The `dev` profile, which every `just` recipe uses, does only with
 /// `HUB_AUTO_REVIEW=1`, so a `just tui` beside the installed hub does not start a second session
-/// for the same request.
+/// for the same request. `HUB_AUTO_REVIEW=0` turns them off on either profile.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AutoReviewSwitch {
     /// This process starts them.
@@ -85,19 +85,22 @@ pub enum AutoReviewSwitch {
     /// A development TUI not asked to.
     #[default]
     DevProfile,
+    /// `HUB_AUTO_REVIEW=0`, on either profile.
+    TurnedOff,
 }
 
 impl AutoReviewSwitch {
     /// The switch for `profile`, given `HUB_AUTO_REVIEW`'s value, or why that value is not one hub
-    /// reads: only unset and `1` are.
+    /// reads: only unset, `0` and `1` are.
     ///
     /// # Errors
-    /// Returns why `hub_auto_review` is not unset or `1`.
+    /// Returns why `hub_auto_review` is not unset, `0` or `1`.
     pub fn parse(profile: Profile, hub_auto_review: Option<&str>) -> Result<Self, String> {
         match (profile, hub_auto_review) {
             (_, Some("1")) | (Profile::Default, None) => Ok(Self::Enabled),
+            (_, Some("0")) => Ok(Self::TurnedOff),
             (Profile::Dev, None) => Ok(Self::DevProfile),
-            (_, Some(other)) => Err(format!("must be unset or 1, got {other:?}")),
+            (_, Some(other)) => Err(format!("must be unset, 0 or 1, got {other:?}")),
         }
     }
 }
@@ -123,10 +126,15 @@ mod tests {
     #[case::the_installed_hub_asked_to(Profile::Default, Some("1"), Ok(AutoReviewSwitch::Enabled))]
     #[case::a_development_tui(Profile::Dev, None, Ok(AutoReviewSwitch::DevProfile))]
     #[case::a_development_tui_asked_to(Profile::Dev, Some("1"), Ok(AutoReviewSwitch::Enabled))]
-    #[case::another_value(Profile::Dev, Some("yes"), Err("must be unset or 1, got \"yes\"".to_string()))]
-    #[case::zero(Profile::Default, Some("0"), Err("must be unset or 1, got \"0\"".to_string()))]
-    #[case::empty(Profile::Dev, Some(""), Err("must be unset or 1, got \"\"".to_string()))]
-    fn hub_auto_review_accepts_unset_and_1_and_refuses_anything_else(
+    #[case::the_installed_hub_turned_off(
+        Profile::Default,
+        Some("0"),
+        Ok(AutoReviewSwitch::TurnedOff)
+    )]
+    #[case::a_development_tui_turned_off(Profile::Dev, Some("0"), Ok(AutoReviewSwitch::TurnedOff))]
+    #[case::another_value(Profile::Dev, Some("yes"), Err("must be unset, 0 or 1, got \"yes\"".to_string()))]
+    #[case::empty(Profile::Dev, Some(""), Err("must be unset, 0 or 1, got \"\"".to_string()))]
+    fn hub_auto_review_accepts_unset_0_and_1_and_refuses_anything_else(
         #[case] profile: Profile,
         #[case] raw: Option<&str>,
         #[case] expected: Result<AutoReviewSwitch, String>,

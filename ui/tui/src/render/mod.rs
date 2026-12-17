@@ -1377,6 +1377,19 @@ mod tests {
         insta::assert_snapshot!(status_row(&buf));
     }
 
+    /// A development TUI with a repository opted in says automatic reviews are off there, beside
+    /// the daemon's warning and the profile.
+    #[test]
+    fn status_bar_auto_review_off_on_the_dev_profile_beside_the_daemon_warning() {
+        let mut app = App {
+            profile: Profile::Dev,
+            ..App::default()
+        };
+        app.data.auto_review.mode = domain::AutoReviewMode::Off(domain::OffReason::DevProfile);
+        let buf = draw(&mut app, 160, 5);
+        insta::assert_snapshot!(status_row(&buf));
+    }
+
     /// A failed update of the repository clones shows beside the daemon's warning, naming the
     /// project and why.
     #[test]
