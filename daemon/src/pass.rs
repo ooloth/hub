@@ -3,6 +3,7 @@ use std::fmt;
 
 use domain::daemon_pass::{Pass, PassOutcome};
 use domain::source_failure::SourceFailure;
+use domain::source_note::SourceNote;
 
 use crate::cache::Recording;
 
@@ -112,10 +113,11 @@ fn write_failed(f: &mut fmt::Formatter<'_>, failed: &[SourceFailure]) -> fmt::Re
 }
 
 /// Appends each fault a source recovered from, when there are any.
-fn write_notes(f: &mut fmt::Formatter<'_>, notes: &[String]) -> fmt::Result {
+fn write_notes(f: &mut fmt::Formatter<'_>, notes: &[SourceNote]) -> fmt::Result {
     if notes.is_empty() {
         return Ok(());
     }
+    let notes: Vec<String> = notes.iter().map(ToString::to_string).collect();
     write!(f, " notes=\"{}\"", one_line(&notes.join("; ")))
 }
 
@@ -202,8 +204,14 @@ mod tests {
         PassOutcome::Wrote {
             items: 3,
             sources: sources(&["jira issues (PROJ)"], &[]).with_notes(vec![
-                "jira issues (PROJ): 1 issue done, left out".to_string(),
-                "jira issues (PROJ): 2 issues returned more than once, kept once".to_string(),
+                SourceNote {
+                    source: "jira issues (PROJ)".to_string(),
+                    note: "1 issue done, left out".to_string(),
+                },
+                SourceNote {
+                    source: "jira issues (PROJ)".to_string(),
+                    note: "2 issues returned more than once, kept once".to_string(),
+                },
             ]),
         },
         Recording::Recorded,

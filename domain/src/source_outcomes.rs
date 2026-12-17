@@ -1,5 +1,6 @@
 //! Which sources a refresh heard from, which failed, and what they recovered from.
 use crate::source_failure::SourceFailure;
+use crate::source_note::SourceNote;
 
 /// Every source a refresh asked, split into those that answered and those that failed, with notes
 /// on faults the ones that answered recovered from.
@@ -10,7 +11,7 @@ use crate::source_failure::SourceFailure;
 pub struct SourceOutcomes {
     answered: Vec<String>,
     failed: Vec<SourceFailure>,
-    notes: Vec<String>,
+    notes: Vec<SourceNote>,
 }
 
 /// How far a refresh reached.
@@ -42,10 +43,9 @@ impl SourceOutcomes {
         }
     }
 
-    /// These outcomes with `notes`: faults sources recovered from while still answering, each
-    /// as `<source>: <what happened>`.
+    /// These outcomes with `notes`: faults sources recovered from while still answering.
     #[must_use]
-    pub fn with_notes(self, notes: Vec<String>) -> Self {
+    pub fn with_notes(self, notes: Vec<SourceNote>) -> Self {
         Self { notes, ..self }
     }
 
@@ -61,9 +61,9 @@ impl SourceOutcomes {
         &self.failed
     }
 
-    /// Faults sources recovered from while still answering, each as `<source>: <what happened>`.
+    /// Faults sources recovered from while still answering.
     #[must_use]
-    pub fn notes(&self) -> &[String] {
+    pub fn notes(&self) -> &[SourceNote] {
         &self.notes
     }
 

@@ -32,7 +32,7 @@ pub(crate) struct JiraFile {
 ///
 /// # Errors
 /// Returns which setting is missing or malformed, naming it as `hub.toml` spells it.
-pub(crate) fn resolve(
+pub(crate) fn read(
     table: Option<&JiraToml>,
     credentials: &CredentialsToml,
 ) -> Result<Option<JiraFile>> {
@@ -106,12 +106,12 @@ mod tests {
 
     #[test]
     fn without_a_jira_table_or_jira_credentials_there_is_nothing_to_read() {
-        assert_eq!(resolve(None, &credentials(None, None)).unwrap(), None);
+        assert_eq!(read(None, &credentials(None, None)).unwrap(), None);
     }
 
     #[test]
     fn a_jira_table_with_both_credentials_names_the_site_projects_and_account() {
-        let file = resolve(
+        let file = read(
             Some(&table("Example.atlassian.net", &["PROJ", "OTHER"])),
             &credentials(Some("me@example.com"), Some("op://Vault/Jira/token")),
         )
@@ -140,7 +140,7 @@ mod tests {
         #[case] token: Option<&str>,
         #[case] setting: &str,
     ) {
-        let error = resolve(
+        let error = read(
             Some(&table("example.atlassian.net", &["PROJ"])),
             &credentials(email, token),
         )
@@ -160,7 +160,7 @@ mod tests {
         #[case] projects: &[&str],
         #[case] named: &str,
     ) {
-        let error = resolve(
+        let error = read(
             Some(&table(site, projects)),
             &credentials(Some("me@example.com"), Some("tok")),
         )
@@ -176,7 +176,7 @@ mod tests {
         #[case] email: Option<&str>,
         #[case] token: Option<&str>,
     ) {
-        let error = resolve(None, &credentials(email, token)).unwrap_err();
+        let error = read(None, &credentials(email, token)).unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains("no [jira] table"), "{message}");
     }

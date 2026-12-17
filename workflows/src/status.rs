@@ -413,7 +413,7 @@ fn jira_sources(jira: domain::JiraConfig) -> Vec<Source> {
                     chrono::Utc::now(),
                 )
                 .await?;
-                Ok(SourceAnswer::Noted {
+                Ok(SourceAnswer::Own {
                     notes: jira_notes(&read.recovered),
                     items: read.issues.into_iter().map(StatusItem::Jira).collect(),
                 })
@@ -450,7 +450,10 @@ fn jira_notes(recovered: &clients::jira::Recovered) -> Vec<String> {
 
 /// A source's own answer, holding `items`.
 fn answer(items: impl IntoIterator<Item = StatusItem>) -> SourceAnswer {
-    SourceAnswer::Own(items.into_iter().collect())
+    SourceAnswer::Own {
+        items: items.into_iter().collect(),
+        notes: vec![],
+    }
 }
 
 /// Keeps the first occurrence of each pull request. A PR can match several queries
@@ -561,20 +564,24 @@ mod tests {
         assert!(clients::jira::DEADLINE < SOURCE_TIMEOUT);
     }
 
+    fn done_note() -> domain::source_note::SourceNote {
+        domain::source_note::SourceNote {
+            source: "jira issues (PROJ)".to_string(),
+            note: "1 issue done, left out".to_string(),
+        }
+    }
+
     #[test]
     fn notes_reach_the_refresh_beside_its_sources() {
         let gathered = Gathered {
             answered: vec!["jira issues (PROJ)".to_string()],
-            notes: vec!["jira issues (PROJ): 1 issue done, left out".to_string()],
+            notes: vec![done_note()],
             ..Gathered::default()
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
 
-        assert_eq!(
-            refresh.sources.notes(),
-            ["jira issues (PROJ): 1 issue done, left out"]
-        );
+        assert_eq!(refresh.sources.notes(), [done_note()]);
     }
 
     fn jira_item(assignee: domain::JiraAssignee) -> StatusItem {

@@ -11,14 +11,12 @@ use crate::status::StatusItem;
 /// What one source came back with.
 #[derive(Debug)]
 pub(crate) enum SourceAnswer {
-    /// The source answered for itself, with the signals it found.
-    Own(Vec<StatusItem>),
-    /// The source answered for itself, and recovered from faults on the way, which the refresh
-    /// records beside its answer.
-    Noted {
+    /// The source answered for itself, with the signals it found and any faults it recovered
+    /// from on the way, which the refresh records beside its answer.
+    Own {
         /// The signals it found.
         items: Vec<StatusItem>,
-        /// What it recovered from, each in a few words.
+        /// What it recovered from, each in a few words; empty when nothing went wrong.
         notes: Vec<String>,
     },
     /// The source is a check on `hub.toml`'s author lists, not a source of signals, and GitHub
@@ -108,8 +106,8 @@ pub(crate) struct Gathered {
     pub(crate) errors: Vec<SourceError>,
     /// Authors `hub.toml` names that GitHub has no account for.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
-    /// Faults sources recovered from while answering, each as `<source>: <note>`.
-    pub(crate) notes: Vec<String>,
+    /// Faults sources recovered from while answering, each with the source it came from.
+    pub(crate) notes: Vec<domain::source_note::SourceNote>,
 }
 
 /// Asks every source at once and waits at most `limit` for each.
@@ -127,15 +125,14 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
     let mut gathered = Gathered::default();
     for (name, answer) in names.into_iter().zip(answers) {
         match answer {
-            Ok(Ok(SourceAnswer::Own(items))) => {
+            Ok(Ok(SourceAnswer::Own { items, notes })) => {
                 gathered.items.extend(items);
-                gathered.answered.push(name);
-            }
-            Ok(Ok(SourceAnswer::Noted { items, notes })) => {
-                gathered.items.extend(items);
-                gathered
-                    .notes
-                    .extend(notes.into_iter().map(|note| format!("{name}: {note}")));
+                gathered.notes.extend(notes.into_iter().map(|note| {
+                    domain::source_note::SourceNote {
+                        source: name.clone(),
+                        note,
+                    }
+                }));
                 gathered.answered.push(name);
             }
             Ok(Ok(SourceAnswer::Checked { unknown_authors })) => {
@@ -202,7 +199,10 @@ mod tests {
         let item = ci_failure(workflow);
         Source::new(name, async move {
             tokio::time::sleep(after).await;
-            Ok(SourceAnswer::Own(vec![item]))
+            Ok(SourceAnswer::Own {
+                items: vec![item],
+                notes: vec![],
+            })
         })
     }
 
@@ -283,7 +283,12 @@ mod tests {
             answering("quick", Duration::ZERO, "from quick"),
             Source::new("broken", async { Err(anyhow::anyhow!("down")) }),
             Source::new("hung", std::future::pending()),
-            Source::new("empty", async { Ok(SourceAnswer::Own(vec![])) }),
+            Source::new("empty", async {
+                Ok(SourceAnswer::Own {
+                    items: vec![],
+                    notes: vec![],
+                })
+            }),
         ];
 
         let gathered = gather(sources, LIMIT).await;
@@ -331,7 +336,7 @@ mod tests {
     async fn a_source_that_answered_with_notes_counts_as_answered_and_its_notes_name_it() {
         let item = ci_failure("from noted");
         let sources = vec![Source::new("jira issues (PROJ)", async move {
-            Ok(SourceAnswer::Noted {
+            Ok(SourceAnswer::Own {
                 items: vec![item],
                 notes: vec!["1 issue done, left out".to_string()],
             })
@@ -343,7 +348,10 @@ mod tests {
         assert_eq!(gathered.answered, vec!["jira issues (PROJ)"]);
         assert_eq!(
             gathered.notes,
-            vec!["jira issues (PROJ): 1 issue done, left out"]
+            vec![domain::source_note::SourceNote {
+                source: "jira issues (PROJ)".to_string(),
+                note: "1 issue done, left out".to_string(),
+            }]
         );
     }
 }

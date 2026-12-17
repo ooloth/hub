@@ -98,6 +98,8 @@ pub mod serde_helpers;
 pub mod session_record;
 /// A source that failed during a refresh, and why, in a form safe to log and store.
 pub mod source_failure;
+/// A fault a source recovered from while still answering.
+pub mod source_note;
 /// Which sources a refresh heard from, which failed, and what they recovered from.
 pub mod source_outcomes;
 /// What the terminal around the TUI last said about the tabs open in it.

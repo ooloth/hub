@@ -52,7 +52,7 @@ impl ConfigFile {
             .context("hub.toml has pull request author lists hub cannot use")?;
         let auto_review = crate::auto_review::resolve(&hub_toml.prs, &projects)
             .context("hub.toml has automatic review settings hub cannot use")?;
-        let jira = crate::jira::resolve(hub_toml.jira.as_ref(), &hub_toml.credentials)
+        let jira = crate::jira::read(hub_toml.jira.as_ref(), &hub_toml.credentials)
             .context("hub.toml has Jira settings hub cannot use")?;
         Ok(Self {
             credentials: hub_toml.credentials,
