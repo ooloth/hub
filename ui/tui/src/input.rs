@@ -3,7 +3,26 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::display::{Category, SelectedItemKind};
 use crate::state::{Action, App, PrOwnership, Screen, SubmenuState};
 
-pub(crate) fn key_to_action(app: &App, key: KeyEvent) -> Option<Action> {
+/// Proof that a key the user pressed asked for what follows. Only [`key_to_action`] makes one, so
+/// a launch that needs one cannot be made by a path no key started
+/// (`docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md`).
+#[derive(Debug)]
+pub(crate) struct KeyPress(());
+
+impl KeyPress {
+    /// A key press for a test, which has no terminal to press one in.
+    #[cfg(test)]
+    pub(crate) const fn for_test() -> Self {
+        Self(())
+    }
+}
+
+/// The action `key` asks for, if any, with the proof that a key asked for it.
+pub(crate) fn key_to_action(app: &App, key: KeyEvent) -> Option<(Action, KeyPress)> {
+    action_for_key(app, key).map(|action| (action, KeyPress(())))
+}
+
+fn action_for_key(app: &App, key: KeyEvent) -> Option<Action> {
     match &app.ui.submenu {
         SubmenuState::ReviewPicker(target) => {
             return Some(review_picker_submenu_key(key, target.ownership))
@@ -184,7 +203,7 @@ const fn merge_confirm_key(key: KeyEvent) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
-    use super::key_to_action;
+    use super::action_for_key;
     use crate::display::{flatten, Category, DisplayItem, Filter, ListSnapshot};
     use crate::state::{
         Action, App, DetailMode, PrOwnership, PrReview, PrReviewTarget, Screen, SubmenuState,
@@ -245,7 +264,7 @@ mod tests {
         #[case] key: KeyEvent,
         #[case] expected: Option<Action>,
     ) {
-        assert_eq!(key_to_action(&App::default(), key), expected);
+        assert_eq!(action_for_key(&App::default(), key), expected);
     }
 
     #[test]
@@ -258,7 +277,7 @@ mod tests {
             ..App::default()
         };
         assert_eq!(
-            key_to_action(&app, k(KeyCode::Esc)),
+            action_for_key(&app, k(KeyCode::Esc)),
             Some(Action::CloseHelp)
         );
     }
@@ -266,14 +285,14 @@ mod tests {
     #[test]
     fn esc_clears_filter_when_filter_active() {
         assert_eq!(
-            key_to_action(&filtered_app(Category::Prs), k(KeyCode::Esc)),
+            action_for_key(&filtered_app(Category::Prs), k(KeyCode::Esc)),
             Some(Action::ClearFilter)
         );
     }
 
     #[test]
     fn esc_does_nothing_from_unified_list_without_filter() {
-        assert_eq!(key_to_action(&App::default(), k(KeyCode::Esc)), None);
+        assert_eq!(action_for_key(&App::default(), k(KeyCode::Esc)), None);
     }
 
     #[test]
@@ -285,8 +304,8 @@ mod tests {
             },
             ..App::default()
         };
-        assert_eq!(key_to_action(&app, k(KeyCode::Enter)), None);
-        assert_eq!(key_to_action(&app, ch('j')), None);
+        assert_eq!(action_for_key(&app, k(KeyCode::Enter)), None);
+        assert_eq!(action_for_key(&app, ch('j')), None);
     }
 
     #[rstest]
@@ -310,7 +329,7 @@ mod tests {
     #[case(ch('/'), Some(Action::StartQuery))]
     #[case(ch('x'), None)]
     fn unified_list_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
-        assert_eq!(key_to_action(&App::default(), key), expected);
+        assert_eq!(action_for_key(&App::default(), key), expected);
     }
 
     #[test]
@@ -322,7 +341,7 @@ mod tests {
             },
             ..App::default()
         };
-        assert_eq!(key_to_action(&app, ch('g')), Some(Action::MoveToTop));
+        assert_eq!(action_for_key(&app, ch('g')), Some(Action::MoveToTop));
     }
 
     #[rstest]
@@ -334,7 +353,7 @@ mod tests {
     #[case(ch('q'), Some(Action::AppendQuery('q')))]
     #[case(ch('?'), Some(Action::AppendQuery('?')))]
     fn query_mode_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
-        assert_eq!(key_to_action(&querying_app(), key), expected);
+        assert_eq!(action_for_key(&querying_app(), key), expected);
     }
 
     fn merging_app() -> App {
@@ -367,7 +386,7 @@ mod tests {
     #[case(ch('q'), None)]
     #[case(ch('r'), None)]
     fn merge_confirm_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
-        assert_eq!(key_to_action(&merging_app(), key), expected);
+        assert_eq!(action_for_key(&merging_app(), key), expected);
     }
 
     fn picker_app(ownership: PrOwnership) -> App {
@@ -411,7 +430,7 @@ mod tests {
         #[case] key: KeyEvent,
         #[case] expected: Action,
     ) {
-        assert_eq!(key_to_action(&picker_app(ownership), key), Some(expected));
+        assert_eq!(action_for_key(&picker_app(ownership), key), Some(expected));
     }
 
     /// The status bar renders its options from `review_options`, so every key it
@@ -425,7 +444,7 @@ mod tests {
 
         for option in ownership.review_options() {
             assert_eq!(
-                key_to_action(&picker_app(ownership), ch(option.key)),
+                action_for_key(&picker_app(ownership), ch(option.key)),
                 Some(Action::CommitReview(option.review)),
                 "advertised key {} did not launch its review",
                 option.key
@@ -437,7 +456,7 @@ mod tests {
                 continue;
             }
             assert_eq!(
-                key_to_action(&picker_app(ownership), ch(candidate)),
+                action_for_key(&picker_app(ownership), ch(candidate)),
                 Some(Action::CancelReview),
                 "unadvertised key {candidate} was not a cancel"
             );
@@ -449,7 +468,7 @@ mod tests {
     #[case(PrOwnership::Peer)]
     fn ctrl_c_quits_during_review_picker_submenu(#[case] ownership: PrOwnership) {
         assert_eq!(
-            key_to_action(&picker_app(ownership), ctrl('c')),
+            action_for_key(&picker_app(ownership), ctrl('c')),
             Some(Action::Quit)
         );
     }
@@ -510,7 +529,7 @@ mod tests {
             StatusItem::Pr(crate::test_support::pull_request()),
             DetailMode::Hidden,
         );
-        assert_eq!(key_to_action(&app, ch('s')), Some(Action::ShowSession));
+        assert_eq!(action_for_key(&app, ch('s')), Some(Action::ShowSession));
     }
 
     fn pending_pr_action_app_with_pr() -> App {
@@ -555,12 +574,12 @@ mod tests {
     #[case::d_waits_for_the_detail_pane(ch('d'), None)]
     fn list_keys_on_a_pr(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
         let app = list_app(StatusItem::Pr(crate::test_support::pull_request()));
-        assert_eq!(key_to_action(&app, key), expected);
+        assert_eq!(action_for_key(&app, key), expected);
     }
 
     #[test]
     fn v_on_an_issue_in_the_list_does_nothing() {
-        assert_eq!(key_to_action(&list_app(issue()), ch('v')), None);
+        assert_eq!(action_for_key(&list_app(issue()), ch('v')), None);
     }
 
     // --- Split view keys ---
@@ -573,7 +592,7 @@ mod tests {
     // `a` approves only an issue, so on a PR it keeps its list meaning.
     #[case::a_clears_the_filter(ch('a'), Some(Action::ClearFilter))]
     fn split_view_keys_on_a_pr(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
-        assert_eq!(key_to_action(&split_view_app_with_pr(), key), expected);
+        assert_eq!(action_for_key(&split_view_app_with_pr(), key), expected);
     }
 
     #[rstest]
@@ -583,7 +602,7 @@ mod tests {
     #[case::s_does_nothing(ch('s'), None)]
     #[case::a_approves_for_the_agent(ch('a'), Some(Action::ApproveForAgent))]
     fn split_view_keys_on_an_issue(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
-        assert_eq!(key_to_action(&split_view_app_with_issue(), key), expected);
+        assert_eq!(action_for_key(&split_view_app_with_issue(), key), expected);
     }
 
     #[rstest]
@@ -594,7 +613,7 @@ mod tests {
     #[case::esc_cancels_only_the_submenu(k(KeyCode::Esc), Action::CancelPrSubmenu)]
     fn pr_submenu_keys(#[case] key: KeyEvent, #[case] expected: Action) {
         assert_eq!(
-            key_to_action(&pending_pr_action_app_with_pr(), key),
+            action_for_key(&pending_pr_action_app_with_pr(), key),
             Some(expected)
         );
     }

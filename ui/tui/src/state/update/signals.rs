@@ -54,7 +54,11 @@ impl App {
         }
     }
 
-    pub(super) fn handle_unified_list(&mut self, action: Action) -> Vec<Effect> {
+    pub(super) fn handle_unified_list(
+        &mut self,
+        action: Action,
+        key: crate::input::KeyPress,
+    ) -> Vec<Effect> {
         match action {
             Action::MoveUp
             | Action::MoveDown
@@ -74,7 +78,7 @@ impl App {
             | Action::MergePr
             | Action::ApproveForAgent
             | Action::Investigate
-            | Action::ShowSession => self.handle_list_action(action),
+            | Action::ShowSession => self.handle_list_action(action, key),
             _ => unreachable!(),
         }
     }
@@ -215,7 +219,7 @@ impl App {
         vec![]
     }
 
-    fn handle_list_action(&mut self, action: Action) -> Vec<Effect> {
+    fn handle_list_action(&mut self, action: Action, key: crate::input::KeyPress) -> Vec<Effect> {
         match action {
             Action::OpenUrl => match self.selected_url() {
                 Some(url) => vec![Effect::OpenUrl(url.to_string())],
@@ -238,10 +242,13 @@ impl App {
                 let SubmenuState::ReviewPicker(target) = &self.ui.submenu else {
                     return vec![];
                 };
-                let effect = Effect::Launch(Launch::Review {
-                    target: target.clone(),
-                    review,
-                });
+                let effect = Effect::Launch(
+                    Launch::Review {
+                        target: target.clone(),
+                        review,
+                    },
+                    key,
+                );
                 self.ui.submenu = SubmenuState::None;
                 vec![effect]
             }
@@ -288,14 +295,14 @@ impl App {
                     labels,
                 }]
             }
-            Action::Investigate => self.handle_investigate(),
+            Action::Investigate => self.handle_investigate(key),
             _ => unreachable!(),
         }
     }
 
-    pub(super) fn handle_investigate(&mut self) -> Vec<Effect> {
+    pub(super) fn handle_investigate(&mut self, key: crate::input::KeyPress) -> Vec<Effect> {
         match selected_launch(self) {
-            Some(launch) => vec![Effect::Launch(launch)],
+            Some(launch) => vec![Effect::Launch(launch, key)],
             None => {
                 self.ui.flash = Some("No investigation mapped".to_string());
                 vec![]

@@ -89,6 +89,7 @@ pub(crate) fn start_by_hand(
     keys: &crate::key_launch::Keys,
     target: &PrReviewTarget,
     review: PrReview,
+    key: crate::input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(authorship) = crate::authorship(
@@ -141,12 +142,18 @@ pub(crate) fn start_by_hand(
         app,
         keys.launched,
         shown_label,
-        press(recording, profile, config, target, review, project, window),
+        press(
+            recording, profile, config, target, review, project, window, key,
+        ),
     );
 }
 
 /// The part of a `v` press that waits on other programs: the claim on the row, the launch and
 /// writing its outcome. Returns what the status bar says.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one part of the launch it opens, and the key press that asked for it"
+)]
 async fn press(
     recording: Option<(domain::NewSession, HandStart)>,
     profile: domain::profile::Profile,
@@ -155,6 +162,7 @@ async fn press(
     review: PrReview,
     project: config::Project,
     window: domain::InvestigationWindow,
+    key: crate::input::KeyPress,
 ) -> Option<String> {
     let (conn, claimed, mut unrecorded) = match recording {
         None => (None, None, None),
@@ -204,7 +212,7 @@ async fn press(
         .map(store::agent_sessions::ClaimedSession::session);
     let result = launch_within_give_up(
         investigations::pr::review_config(&target, review),
-        investigations::LaunchedBy::Keypress(claimed),
+        investigations::LaunchedBy::Keypress(key, claimed),
         &window,
         investigations::WorktreeSpec::PullRequest {
             project,

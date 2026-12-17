@@ -355,8 +355,8 @@ async fn run_loop(
         let effects: Vec<Effect> = tokio::select! {
             Some(event) = events.next() => {
                 if let Event::Key(key) = event.context("terminal event error")? {
-                    if let Some(action) = key_to_action(app, key) {
-                        handle_msg(app, Msg::Action(action))?
+                    if let Some((action, pressed)) = key_to_action(app, key) {
+                        handle_msg(app, Msg::Action(action, pressed))?
                     } else {
                         app.ui.pending_g = false;
                         vec![]
@@ -484,7 +484,7 @@ async fn handle_effect(
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
                 .context("failed to upsert status cache")?;
         }
-        Effect::Launch(launch) => handle_launch(launch, app, keys),
+        Effect::Launch(launch, key) => handle_launch(launch, key, app, keys),
         Effect::ShowSession(target) => handle_show_session(app, keys, &target),
         Effect::AutoReview => auto_review::run(app, conn, shared_config, launch_tx),
         Effect::RecordOutcome {
@@ -509,22 +509,22 @@ async fn handle_effect(
 
 /// Opens the window a launch asks for and starts its agent session there.
 #[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-fn handle_launch(launch: Launch, app: &mut App, keys: &key_launch::Keys) {
+fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key_launch::Keys) {
     match launch {
         Launch::Ci {
             repo,
             workflow,
             run_url,
-        } => handle_launch_ci(app, keys, &repo, &workflow, &run_url),
+        } => handle_launch_ci(app, keys, &repo, &workflow, &run_url, key),
         Launch::Issue {
             repo,
             number,
             author,
         } => {
-            handle_launch_issue(app, keys, &repo, number, &author);
+            handle_launch_issue(app, keys, &repo, number, &author, key);
         }
         Launch::Security { package } => {
-            handle_launch_security(app, keys, &package);
+            handle_launch_security(app, keys, &package, key);
         }
         Launch::Pr {
             repo,
@@ -533,10 +533,19 @@ fn handle_launch(launch: Launch, app: &mut App, keys: &key_launch::Keys) {
             author,
             head_branch,
         } => {
-            handle_launch_pr(app, keys, &repo, number, ownership, &author, head_branch);
+            handle_launch_pr(
+                app,
+                keys,
+                &repo,
+                number,
+                ownership,
+                &author,
+                head_branch,
+                key,
+            );
         }
         Launch::Review { target, review } => {
-            auto_review::start_by_hand(app, keys, &target, review);
+            auto_review::start_by_hand(app, keys, &target, review, key);
         }
         Launch::Gcp {
             project,
@@ -561,6 +570,7 @@ fn handle_launch(launch: Launch, app: &mut App, keys: &key_launch::Keys) {
                 &url,
                 &lookback,
                 &gcp_project,
+                key,
             );
         }
         Launch::Loki {
@@ -574,12 +584,12 @@ fn handle_launch(launch: Launch, app: &mut App, keys: &key_launch::Keys) {
             lookback,
         } => {
             handle_launch_loki(
-                app, keys, &project, &repo, &env, &title, &message, &line, &url, &lookback,
+                app, keys, &project, &repo, &env, &title, &message, &line, &url, &lookback, key,
             );
         }
         #[cfg(feature = "private")]
         Launch::MediaBlocked { title, error } => {
-            handle_launch_media(app, keys, &title, &error);
+            handle_launch_media(app, keys, &title, &error, key);
         }
     }
 }
@@ -645,6 +655,7 @@ fn launch_in_view(
     launch_config: investigations::LaunchConfig,
     window: domain::InvestigationWindow,
     spec: investigations::WorktreeSpec,
+    key: input::KeyPress,
 ) {
     let label = window.label().as_str().to_string();
     let config = std::sync::Arc::clone(keys.config);
@@ -652,7 +663,7 @@ fn launch_in_view(
         terminal::launch_notice(
             investigations::launch(
                 launch_config,
-                investigations::LaunchedBy::Keypress(None),
+                investigations::LaunchedBy::Keypress(key, None),
                 &window,
                 spec,
                 &config,
@@ -719,6 +730,7 @@ fn handle_launch_ci(
     repo: &str,
     workflow: &str,
     run_url: &str,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
@@ -731,6 +743,7 @@ fn handle_launch_ci(
         investigations::ci::config(repo, run_url),
         window,
         investigations::WorktreeSpec::EphemeralFresh { project },
+        key,
     );
 }
 
@@ -740,6 +753,7 @@ fn handle_launch_issue(
     repo: &str,
     number: u64,
     author: &str,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
@@ -755,6 +769,7 @@ fn handle_launch_issue(
         investigations::issue::config(repo, number),
         window,
         investigations::WorktreeSpec::EphemeralFresh { project },
+        key,
     );
 }
 
@@ -762,6 +777,7 @@ fn handle_launch_security(
     app: &mut App,
     keys: &key_launch::Keys,
     package: &domain::VulnerablePackage,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(project) = tracked_project(app, config, package.repo()) else {
@@ -775,9 +791,14 @@ fn handle_launch_security(
         investigations::security::config(package),
         window,
         investigations::WorktreeSpec::EphemeralFresh { project },
+        key,
     );
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one part of the launch it opens, and the key press that asked for it"
+)]
 fn handle_launch_pr(
     app: &mut App,
     keys: &key_launch::Keys,
@@ -786,6 +807,7 @@ fn handle_launch_pr(
     ownership: PrOwnership,
     author: &str,
     head_branch: String,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
@@ -810,6 +832,7 @@ fn handle_launch_pr(
             number,
             head_branch,
         },
+        key,
     );
 }
 
@@ -862,6 +885,7 @@ fn handle_launch_gcp(
     url: &str,
     lookback: &str,
     gcp_project: &str,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(tracked) = tracked_project(app, config, repo) else {
@@ -889,6 +913,7 @@ fn handle_launch_gcp(
             message.expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
+        key,
     );
 }
 
@@ -904,6 +929,7 @@ fn handle_launch_loki(
     line: &domain::UntrustedText,
     url: &str,
     lookback: &str,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     let Some(tracked) = tracked_project(app, config, repo) else {
@@ -922,6 +948,7 @@ fn handle_launch_loki(
             message.expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
+        key,
     );
 }
 
@@ -976,6 +1003,7 @@ fn handle_launch_media(
     keys: &key_launch::Keys,
     title: &domain::UntrustedText,
     error: &domain::UntrustedText,
+    key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
     match investigations::media::config(title, error, &config.extra_credentials) {
@@ -987,6 +1015,7 @@ fn handle_launch_media(
             // never prompt text.
             domain::InvestigationWindow::media(title.expose()),
             investigations::WorktreeSpec::CurrentDir,
+            key,
         ),
         Err(e) => {
             if let Some(notice) = terminal::launch_notice(Err(e)) {

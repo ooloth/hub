@@ -51,3 +51,6 @@ pub use op_responsibility::OpResponsibility;
 pub use pr_authors::PrAuthors;
 pub use project::{Project, Projects};
 pub use resolved::{Config, Resolved};
+/// Every default the schema documents is the default the code uses.
+#[cfg(test)]
+mod schema_defaults;

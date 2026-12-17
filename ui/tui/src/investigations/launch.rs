@@ -34,9 +34,13 @@ impl SupportingData {
 /// an unrecorded automatic session is not expressible (see
 /// docs/invariants/an-agent-session-hub-starts-on-its-own-is-recorded-before-it-opens.md).
 pub(crate) enum LaunchedBy {
-    /// A key: tmux moves to the window, and to an open one it finds. It carries the claim when
-    /// this press wrote the session's row, and opens either way.
-    Keypress(Option<store::agent_sessions::ClaimedSession>),
+    /// A key: tmux moves to the window, and to an open one it finds. Only a key can make its
+    /// [`crate::input::KeyPress`]. It carries the claim when this press wrote the session's row,
+    /// and opens either way.
+    Keypress(
+        crate::input::KeyPress,
+        Option<store::agent_sessions::ClaimedSession>,
+    ),
     /// hub, without a keypress: the window opens in the background, an open one is left as it is
     /// and reported already open, and the claim on its row is required.
     Unattended(store::agent_sessions::ClaimedSession),
@@ -483,7 +487,7 @@ mod tests {
 
         let err = launch(
             config,
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             &domain::InvestigationWindow::media("hub launcher test"),
             WorktreeSpec::EphemeralFresh {
                 project: unfetched_project(),

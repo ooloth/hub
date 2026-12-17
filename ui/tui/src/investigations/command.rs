@@ -112,7 +112,7 @@ pub(crate) fn compose(
     // A session hub starts on its own holds its posts and pushes for a keypress (decision 036);
     // one a key starts keeps my own settings alone.
     let (session, settings_arg) = match launched_by {
-        LaunchedBy::Keypress(session) => (session, String::new()),
+        LaunchedBy::Keypress(_, session) => (session, String::new()),
         LaunchedBy::Unattended(session) => {
             env.push((
                 "HUB_SETTINGS".to_string(),
@@ -207,7 +207,7 @@ mod tests {
     fn compose_bare(config: LaunchConfig) -> InvestigationCommand {
         compose(
             config,
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -225,7 +225,7 @@ mod tests {
     ) -> String {
         render(&compose(
             config,
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -270,7 +270,7 @@ mod tests {
     fn compose_with_launcher(launcher: &InvestigationLauncher) -> InvestigationCommand {
         compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             launcher,
@@ -439,7 +439,10 @@ mod tests {
     /// A session I start with a key keeps my own settings alone.
     #[test]
     fn a_session_started_with_a_key_passes_no_settings() {
-        let received = received_by_launcher(LaunchedBy::Keypress(None), "keypress-settings");
+        let received = received_by_launcher(
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
+            "keypress-settings",
+        );
         assert!(
             !received.iter().any(|arg| arg == "--settings"),
             "{received:?}"
@@ -465,7 +468,7 @@ mod tests {
         let claimed = crate::test_support::claimed_session("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70");
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Review")),
-            LaunchedBy::Keypress(Some(claimed)),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), Some(claimed)),
             Path::new("/tmp"),
             &InvestigationMcpServers::default(),
             &launcher,
@@ -564,7 +567,7 @@ mod tests {
     ) {
         let command = compose(
             plain(InvestigationPrompt::new()),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &servers,
             &InvestigationLauncher::Claude,
@@ -596,7 +599,7 @@ mod tests {
     fn a_device_with_mcp_servers_passes_them_through_the_environment() {
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Investigate this")),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &atlassian(),
             &InvestigationLauncher::Claude,
@@ -663,7 +666,7 @@ mod tests {
                     .instruction("Read")
                     .supporting_data_path(),
             ),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -712,7 +715,7 @@ mod tests {
     fn the_cleanup_command_is_appended_to_the_shell_string() {
         let command = compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -734,7 +737,7 @@ mod tests {
     fn writing_supporting_data_no_prompt_points_at_is_a_bug() {
         let _ = compose(
             plain(InvestigationPrompt::new().instruction("Investigate")),
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &no_mcp_servers(),
             &InvestigationLauncher::Claude,
@@ -953,7 +956,7 @@ mod tests {
         let config = pr::review_config(&my_pr(), PrReview::ReviewMine);
         insta::assert_snapshot!(render(&compose(
             config,
-            LaunchedBy::Keypress(None),
+            LaunchedBy::Keypress(crate::input::KeyPress::for_test(), None),
             Path::new(CWD),
             &atlassian(),
             &InvestigationLauncher::Claude,

@@ -14,6 +14,8 @@ mod decision_status;
 mod domain_purity;
 /// Only the clone lock's git runner starts git in code that ships.
 mod git_runner;
+/// Only `config` reads a `HUB_` environment variable in code that ships.
+mod hub_env_reads;
 /// Every workspace member inherits the workspace lints.
 mod lint_inheritance;
 /// Debug builds pack their debug information, so rebuilds leave no object files behind.

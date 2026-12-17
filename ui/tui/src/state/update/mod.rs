@@ -11,7 +11,7 @@ mod signals;
 pub(crate) use signals::selected_launch;
 
 impl App {
-    pub(crate) fn update(&mut self, action: Action) -> Vec<Effect> {
+    pub(crate) fn update(&mut self, action: Action, key: crate::input::KeyPress) -> Vec<Effect> {
         self.ui.flash = None;
         self.ui.pending_g = false;
         self.clear_submenu_if_stale(action);
@@ -45,7 +45,7 @@ impl App {
                 vec![]
             }
             Action::ScrollDetailDown | Action::ScrollDetailUp => match &self.ui.screen {
-                Screen::UnifiedList { .. } => self.handle_unified_list(action),
+                Screen::UnifiedList { .. } => self.handle_unified_list(action, key),
                 Screen::MergingPr { .. } => vec![],
             },
             Action::PrActionSubmenu
@@ -72,7 +72,7 @@ impl App {
             | Action::OpenReviewPicker
             | Action::CommitReview(_)
             | Action::CancelReview => match &self.ui.screen {
-                Screen::UnifiedList { .. } => self.handle_unified_list(action),
+                Screen::UnifiedList { .. } => self.handle_unified_list(action, key),
                 Screen::MergingPr { .. } => self.handle_merging_pr(action),
             },
         }
@@ -256,7 +256,7 @@ impl App {
 
 pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
     match msg {
-        Msg::Action(action) => Ok(app.update(action)),
+        Msg::Action(action, key) => Ok(app.update(action, key)),
         Msg::Tick => {
             if matches!(app.data.refresh_state, RefreshState::InProgress) {
                 Ok(vec![])
@@ -403,6 +403,7 @@ mod tests {
 
     use super::{handle_msg, selected_launch};
     use crate::display::{flatten, Category, DisplayItem, Filter, GroupKey, ListSnapshot};
+    use crate::input::KeyPress;
     use crate::state::{
         Action, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, RefreshState, Screen,
         SubmenuState, UiState,
@@ -466,7 +467,7 @@ mod tests {
 
     fn apply(app: &mut App, actions: &[Action]) {
         for action in actions {
-            let _ = app.update(*action);
+            let _ = app.update(*action, KeyPress::for_test());
         }
     }
 
@@ -829,7 +830,7 @@ mod tests {
         let mut app = app_with_items(vec![DisplayItem::Single(
             crate::test_support::linear_issue(),
         )]);
-        let effects = app.update(Action::Investigate);
+        let effects = app.update(Action::Investigate, KeyPress::for_test());
         assert!(effects.is_empty());
         assert_eq!(app.ui.flash.as_deref(), Some("No investigation mapped"));
     }
@@ -850,9 +851,9 @@ mod tests {
     #[test]
     fn update_toggle_help_flips_flag() {
         let mut app = App::default();
-        let _ = app.update(Action::ToggleHelp);
+        let _ = app.update(Action::ToggleHelp, KeyPress::for_test());
         assert!(app.ui.show_help);
-        let _ = app.update(Action::ToggleHelp);
+        let _ = app.update(Action::ToggleHelp, KeyPress::for_test());
         assert!(!app.ui.show_help);
     }
 
@@ -865,7 +866,7 @@ mod tests {
             },
             ..App::default()
         };
-        let _ = app.update(Action::ToggleHelp);
+        let _ = app.update(Action::ToggleHelp, KeyPress::for_test());
         assert!(app.ui.flash.is_none());
     }
 
@@ -873,7 +874,7 @@ mod tests {
     fn update_quit_returns_quit_effect() {
         let mut app = App::default();
         assert!(matches!(
-            app.update(Action::Quit).as_slice(),
+            app.update(Action::Quit, KeyPress::for_test()).as_slice(),
             [Effect::Quit]
         ));
     }
@@ -881,7 +882,8 @@ mod tests {
     #[test]
     fn handle_msg_action_delegates_to_update() {
         let mut app = App::default();
-        let effects = handle_msg(&mut app, Msg::Action(Action::Quit)).unwrap();
+        let effects =
+            handle_msg(&mut app, Msg::Action(Action::Quit, KeyPress::for_test())).unwrap();
         assert!(matches!(effects.as_slice(), [Effect::Quit]));
     }
 
@@ -897,14 +899,14 @@ mod tests {
     #[test]
     fn enter_on_ci_group_header_is_noop() {
         let mut app = a_group_of_two(ci_failure);
-        let _ = app.update(Action::Enter);
+        let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 1);
     }
 
     #[test]
     fn enter_on_gcp_group_header_activates_split_view() {
         let mut app = a_group_of_two(gcp_item);
-        let _ = app.update(Action::Enter);
+        let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
     }
 
@@ -912,25 +914,25 @@ mod tests {
     fn expand_group_expands_collapsed_header() {
         let mut app = a_group_of_two(ci_failure);
         assert_eq!(app.active_list_len(), 1);
-        let _ = app.update(Action::ExpandGroup);
+        let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 3);
     }
 
     #[test]
     fn expand_group_on_expanded_header_is_noop() {
         let mut app = a_group_of_two(ci_failure);
-        let _ = app.update(Action::ExpandGroup);
+        let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 3);
-        let _ = app.update(Action::ExpandGroup);
+        let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 3);
     }
 
     #[test]
     fn collapse_group_collapses_expanded_header() {
         let mut app = a_group_of_two(ci_failure);
-        let _ = app.update(Action::ExpandGroup);
+        let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 3);
-        let _ = app.update(Action::CollapseGroup);
+        let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 1);
     }
 
@@ -939,7 +941,7 @@ mod tests {
         let mut app = a_group_of_two(ci_failure);
         apply(&mut app, &[Action::ExpandGroup, Action::MoveDown]);
         assert_eq!(selected(&app), 1);
-        let _ = app.update(Action::CollapseGroup);
+        let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
         assert_eq!(app.active_list_len(), 1);
     }
@@ -947,7 +949,7 @@ mod tests {
     // --- Refresh and tick ---
 
     #[rstest]
-    #[case::the_refresh_key(Msg::Action(Action::Refresh))]
+    #[case::the_refresh_key(Msg::Action(Action::Refresh, KeyPress::for_test()))]
     #[case::a_tick(Msg::Tick)]
     fn a_refresh_starts_when_none_is_running(#[case] msg: Msg) {
         let mut app = App::default();
@@ -956,7 +958,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::the_refresh_key(Msg::Action(Action::Refresh))]
+    #[case::the_refresh_key(Msg::Action(Action::Refresh, KeyPress::for_test()))]
     #[case::a_tick(Msg::Tick)]
     fn no_second_refresh_starts_while_one_is_running(#[case] msg: Msg) {
         let mut app = refreshing();
@@ -1191,7 +1193,7 @@ mod tests {
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
         assert_eq!(selected(&app), 4);
-        let _ = app.update(Action::MergePr);
+        let _ = app.update(Action::MergePr, KeyPress::for_test());
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         let Screen::MergingPr { parent, .. } = app.current_screen() else {
             panic!("expected MergingPr");
@@ -1383,7 +1385,7 @@ mod tests {
     #[test]
     fn start_query_with_no_prior_filter_begins_empty() {
         let mut app = App::default();
-        let _ = app.update(Action::StartQuery);
+        let _ = app.update(Action::StartQuery, KeyPress::for_test());
         assert_eq!(app.ui.query_input.as_deref(), Some(""));
     }
 
@@ -1401,7 +1403,7 @@ mod tests {
             ],
         );
         // Re-entering query mode should restore the committed text, not start blank.
-        let _ = app.update(Action::StartQuery);
+        let _ = app.update(Action::StartQuery, KeyPress::for_test());
         assert_eq!(app.ui.query_input.as_deref(), Some("fo"));
     }
 
@@ -1451,7 +1453,7 @@ mod tests {
     #[test]
     fn pending_g_sets_pending_flag() {
         let mut app = App::default();
-        let _ = app.update(Action::PendingG);
+        let _ = app.update(Action::PendingG, KeyPress::for_test());
         assert!(app.ui.pending_g);
     }
 
@@ -1467,35 +1469,35 @@ mod tests {
         let mut app = app_with_items(items_n(5));
         apply(&mut app, &[Action::MoveDown, Action::MoveDown]);
         assert_eq!(selected(&app), 2);
-        let _ = app.update(Action::MoveToTop);
+        let _ = app.update(Action::MoveToTop, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
     }
 
     #[test]
     fn move_to_bottom_goes_to_last_item() {
         let mut app = app_with_items(items_n(5));
-        let _ = app.update(Action::MoveToBottom);
+        let _ = app.update(Action::MoveToBottom, KeyPress::for_test());
         assert_eq!(selected(&app), 4);
     }
 
     #[test]
     fn move_to_bottom_on_empty_list_is_noop() {
         let mut app = app_with_items(vec![]);
-        let _ = app.update(Action::MoveToBottom);
+        let _ = app.update(Action::MoveToBottom, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
     }
 
     #[test]
     fn move_page_down_advances_by_10() {
         let mut app = app_with_items(items_n(25));
-        let _ = app.update(Action::MovePageDown);
+        let _ = app.update(Action::MovePageDown, KeyPress::for_test());
         assert_eq!(selected(&app), 10);
     }
 
     #[test]
     fn move_page_down_clamps_at_last_item() {
         let mut app = app_with_items(items_n(5));
-        let _ = app.update(Action::MovePageDown);
+        let _ = app.update(Action::MovePageDown, KeyPress::for_test());
         assert_eq!(selected(&app), 4);
     }
 
@@ -1504,7 +1506,7 @@ mod tests {
         let mut app = app_with_items(items_n(25));
         apply(&mut app, &[Action::MovePageDown, Action::MovePageDown]);
         assert_eq!(selected(&app), 20);
-        let _ = app.update(Action::MovePageUp);
+        let _ = app.update(Action::MovePageUp, KeyPress::for_test());
         assert_eq!(selected(&app), 10);
     }
 
@@ -1512,7 +1514,7 @@ mod tests {
     fn move_page_up_clamps_at_first_item() {
         let mut app = app_with_items(items_n(5));
         apply(&mut app, &[Action::MoveDown, Action::MoveDown]);
-        let _ = app.update(Action::MovePageUp);
+        let _ = app.update(Action::MovePageUp, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
     }
 
@@ -1523,21 +1525,21 @@ mod tests {
     #[case::a_ci_failure(ci_failure())]
     fn enter_on_an_item_opens_its_detail_pane_at_the_top(#[case] item: StatusItem) {
         let mut app = app_with_items(vec![DisplayItem::Single(item)]);
-        let _ = app.update(Action::Enter);
+        let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
     }
 
     #[test]
     fn enter_while_split_view_active_is_noop() {
         let mut app = split_view_scrolled_to(ci_failure(), 3);
-        let _ = app.update(Action::Enter);
+        let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 3 });
     }
 
     #[test]
     fn back_from_split_view_collapses_to_fullscreen_list() {
         let mut app = split_view_scrolled_to(ci_failure(), 2);
-        let _ = app.update(Action::Back);
+        let _ = app.update(Action::Back, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Hidden);
     }
 
@@ -1554,7 +1556,7 @@ mod tests {
             ],
         );
 
-        let effects = app.update(Action::Back);
+        let effects = app.update(Action::Back, KeyPress::for_test());
 
         assert!(effects.is_empty());
         assert_eq!(detail_mode(&app), DetailMode::Hidden);
@@ -1585,7 +1587,7 @@ mod tests {
             },
             DetailMode::Hidden,
         );
-        let _ = app.update(Action::ClearFilter);
+        let _ = app.update(Action::ClearFilter, KeyPress::for_test());
         match app.current_screen() {
             Screen::UnifiedList {
                 filter,
@@ -1606,7 +1608,7 @@ mod tests {
             Filter::default(),
             DetailMode::Visible { detail_scroll: 7 },
         );
-        let _ = app.update(Action::MoveDown);
+        let _ = app.update(Action::MoveDown, KeyPress::for_test());
         assert_eq!(selected(&app), 1);
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
     }
@@ -1614,14 +1616,14 @@ mod tests {
     #[test]
     fn scroll_detail_down_while_split_view_active_increments_scroll() {
         let mut app = split_view_scrolled_to(ci_failure(), 0);
-        let _ = app.update(Action::ScrollDetailDown);
+        let _ = app.update(Action::ScrollDetailDown, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 1 });
     }
 
     #[test]
     fn scroll_detail_down_while_hidden_is_noop() {
         let mut app = app_with_items(vec![DisplayItem::Single(ci_failure())]);
-        let _ = app.update(Action::ScrollDetailDown);
+        let _ = app.update(Action::ScrollDetailDown, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Hidden);
     }
 
@@ -1629,7 +1631,7 @@ mod tests {
     #[test]
     fn scroll_detail_up_while_split_view_active_decrements_scroll() {
         let mut app = split_view_scrolled_to(ci_failure(), 3);
-        let _ = app.update(Action::ScrollDetailUp);
+        let _ = app.update(Action::ScrollDetailUp, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 2 });
     }
 
@@ -1638,7 +1640,7 @@ mod tests {
     #[test]
     fn approve_for_agent_from_split_view_emits_set_issue_labels() {
         let mut app = split_view_of(stub_issue());
-        let effects = app.update(Action::ApproveForAgent);
+        let effects = app.update(Action::ApproveForAgent, KeyPress::for_test());
         assert_eq!(effects.len(), 1);
         let Effect::SetIssueLabels {
             repo,
@@ -1658,7 +1660,7 @@ mod tests {
 
     fn app_in_merging() -> App {
         let mut app = split_view_of(stub_pr());
-        let _ = app.update(Action::MergePr);
+        let _ = app.update(Action::MergePr, KeyPress::for_test());
         app
     }
 
@@ -1687,7 +1689,7 @@ mod tests {
             app.current_screen().selected_status_item(),
             Some(StatusItem::Pr(_))
         ));
-        let _ = app.update(Action::MergePr);
+        let _ = app.update(Action::MergePr, KeyPress::for_test());
         assert!(matches!(app.current_screen(), Screen::MergingPr { .. }));
         app
     }
@@ -1696,7 +1698,7 @@ mod tests {
     fn cancelling_the_merge_prompt_shows_signals_refreshed_while_it_was_open() {
         let mut app = merging_from_the_bottom_of(vec![stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_pr(), stub_issue()])).unwrap();
-        let _ = app.update(Action::CancelMerge);
+        let _ = app.update(Action::CancelMerge, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 2);
     }
 
@@ -1704,7 +1706,7 @@ mod tests {
     fn committing_the_merge_prompt_shows_refreshed_signals_and_merges_the_prompted_pr() {
         let mut app = merging_from_the_bottom_of(vec![stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_pr(), stub_issue()])).unwrap();
-        let effects = app.update(Action::CommitMerge);
+        let effects = app.update(Action::CommitMerge, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 2);
         assert!(matches!(
             effects.as_slice(),
@@ -1716,7 +1718,7 @@ mod tests {
     fn cancelling_the_merge_prompt_after_a_refresh_shrank_the_list_selects_a_row_that_exists() {
         let mut app = merging_from_the_bottom_of(vec![stub_issue(), stub_issue(), stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_issue()])).unwrap();
-        let _ = app.update(Action::CancelMerge);
+        let _ = app.update(Action::CancelMerge, KeyPress::for_test());
         assert_eq!(app.active_list_len(), 1);
         assert_eq!(selected(&app), 0);
     }
@@ -1729,9 +1731,9 @@ mod tests {
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
         let rows_before = app.active_list_len();
         let selected_before = selected(&app);
-        let _ = app.update(Action::MergePr);
+        let _ = app.update(Action::MergePr, KeyPress::for_test());
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
-        let _ = app.update(Action::CancelMerge);
+        let _ = app.update(Action::CancelMerge, KeyPress::for_test());
         assert_eq!(app.active_list_len(), rows_before);
         assert_eq!(selected(&app), selected_before);
         assert!(matches!(
@@ -1755,28 +1757,28 @@ mod tests {
     #[test]
     fn cancel_merge_returns_to_unified_list() {
         let mut app = app_in_merging();
-        let _ = app.update(Action::CancelMerge);
+        let _ = app.update(Action::CancelMerge, KeyPress::for_test());
         assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
     }
 
     #[test]
     fn cancel_merge_emits_no_effects() {
         let mut app = app_in_merging();
-        let effects = app.update(Action::CancelMerge);
+        let effects = app.update(Action::CancelMerge, KeyPress::for_test());
         assert!(effects.is_empty());
     }
 
     #[test]
     fn commit_merge_returns_to_unified_list() {
         let mut app = app_in_merging();
-        let _ = app.update(Action::CommitMerge);
+        let _ = app.update(Action::CommitMerge, KeyPress::for_test());
         assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
     }
 
     #[test]
     fn commit_merge_emits_merge_pull_request_effect_with_correct_fields() {
         let mut app = app_in_merging();
-        let effects = app.update(Action::CommitMerge);
+        let effects = app.update(Action::CommitMerge, KeyPress::for_test());
         assert_eq!(effects.len(), 1);
         let Effect::MergePullRequest { repo, number } = effects.into_iter().next().unwrap() else {
             panic!("expected MergePullRequest");
@@ -1840,8 +1842,8 @@ mod tests {
         #[case] expected: fn(&Effect) -> bool,
     ) {
         let mut app = split_view_of(pr_by_alice());
-        let _ = app.update(Action::PrActionSubmenu);
-        let effects = app.update(action);
+        let _ = app.update(Action::PrActionSubmenu, KeyPress::for_test());
+        let effects = app.update(action, KeyPress::for_test());
         assert!(
             matches!(effects.as_slice(), [effect] if expected(effect)),
             "got {} effects",
@@ -1852,7 +1854,7 @@ mod tests {
     // --- The review picker ---
 
     fn armed_picker(app: &mut App) -> crate::state::PrReviewTarget {
-        let _ = app.update(Action::OpenReviewPicker);
+        let _ = app.update(Action::OpenReviewPicker, KeyPress::for_test());
         let SubmenuState::ReviewPicker(target) = &app.ui.submenu else {
             panic!("expected an armed review picker");
         };
@@ -1879,8 +1881,8 @@ mod tests {
     #[test]
     fn investigating_a_pr_launches_with_its_authors_login() {
         let mut app = app_with_items(vec![DisplayItem::Single(pr_by_alice())]);
-        let effects = app.update(Action::Investigate);
-        let [Effect::Launch(Launch::Pr { author, .. })] = effects.as_slice() else {
+        let effects = app.update(Action::Investigate, KeyPress::for_test());
+        let [Effect::Launch(Launch::Pr { author, .. }, _)] = effects.as_slice() else {
             panic!("expected one Launch::Pr");
         };
         assert_eq!(author, "alice");
@@ -1889,8 +1891,8 @@ mod tests {
     #[test]
     fn investigating_an_issue_launches_with_its_authors_login() {
         let mut app = app_with_items(vec![DisplayItem::Single(stub_issue())]);
-        let effects = app.update(Action::Investigate);
-        let [Effect::Launch(Launch::Issue { author, .. })] = effects.as_slice() else {
+        let effects = app.update(Action::Investigate, KeyPress::for_test());
+        let [Effect::Launch(Launch::Issue { author, .. }, _)] = effects.as_slice() else {
             panic!("expected one Launch::Issue");
         };
         assert_eq!(author, "agent");
@@ -1899,7 +1901,7 @@ mod tests {
     #[test]
     fn open_review_picker_on_a_non_pr_row_leaves_the_submenu_closed() {
         let mut app = app_with_items(vec![DisplayItem::Single(ci_failure())]);
-        let _ = app.update(Action::OpenReviewPicker);
+        let _ = app.update(Action::OpenReviewPicker, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
     }
 
@@ -1912,13 +1914,16 @@ mod tests {
     ) {
         let mut app = split_view_of(stub_pr());
         let target = armed_picker(&mut app);
-        let effects = app.update(Action::CommitReview(review));
+        let effects = app.update(Action::CommitReview(review), KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
         assert_eq!(effects.len(), 1);
-        let Effect::Launch(Launch::Review {
-            target: launched,
-            review: launched_review,
-        }) = effects.into_iter().next().unwrap()
+        let Effect::Launch(
+            Launch::Review {
+                target: launched,
+                review: launched_review,
+            },
+            _,
+        ) = effects.into_iter().next().unwrap()
         else {
             panic!("expected Launch::Review");
         };
@@ -1935,11 +1940,17 @@ mod tests {
         // same selection index. The captured target must survive it.
         let _ = handle_msg(&mut app, Msg::FetchResult(Ok(fetched(report_with_ci())))).unwrap();
 
-        let effects = app.update(Action::CommitReview(crate::state::PrReview::FixMine));
+        let effects = app.update(
+            Action::CommitReview(crate::state::PrReview::FixMine),
+            KeyPress::for_test(),
+        );
         assert_eq!(effects.len(), 1);
-        let Effect::Launch(Launch::Review {
-            target: launched, ..
-        }) = effects.into_iter().next().unwrap()
+        let Effect::Launch(
+            Launch::Review {
+                target: launched, ..
+            },
+            _,
+        ) = effects.into_iter().next().unwrap()
         else {
             panic!("expected Launch::Review");
         };
@@ -1949,7 +1960,10 @@ mod tests {
     #[test]
     fn committing_a_review_with_no_armed_picker_emits_nothing() {
         let mut app = split_view_of(stub_pr());
-        let effects = app.update(Action::CommitReview(crate::state::PrReview::FixMine));
+        let effects = app.update(
+            Action::CommitReview(crate::state::PrReview::FixMine),
+            KeyPress::for_test(),
+        );
         assert!(effects.is_empty());
     }
 
@@ -1957,7 +1971,7 @@ mod tests {
     fn cancel_review_from_split_view_clears_submenu_stays_on_screen() {
         let mut app = split_view_of(stub_pr());
         let _ = armed_picker(&mut app);
-        let effects = app.update(Action::CancelReview);
+        let effects = app.update(Action::CancelReview, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
         assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
         assert!(effects.is_empty());
@@ -1969,7 +1983,7 @@ mod tests {
     fn the_review_picker_opens_and_cancels_from_the_list_with_the_pane_closed() {
         let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
         assert_eq!(armed_picker(&mut app).number, 7);
-        let effects = app.update(Action::CancelReview);
+        let effects = app.update(Action::CancelReview, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
         assert!(effects.is_empty());
         assert!(matches!(
@@ -1985,7 +1999,7 @@ mod tests {
     fn an_unrelated_action_clears_an_armed_review_picker() {
         let mut app = split_view_of(stub_pr());
         let _ = armed_picker(&mut app);
-        let _ = app.update(Action::MoveDown);
+        let _ = app.update(Action::MoveDown, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
     }
 
@@ -2285,7 +2299,7 @@ mod tests {
     #[test]
     fn show_session_on_a_pull_request_asks_to_show_its_session() {
         let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
-        let effects = app.update(Action::ShowSession);
+        let effects = app.update(Action::ShowSession, KeyPress::for_test());
         assert!(matches!(
             effects.as_slice(),
             [Effect::ShowSession(target)] if target.repo == "ooloth/hub" && target.number == 7
@@ -2295,7 +2309,7 @@ mod tests {
     #[test]
     fn show_session_with_no_selection_is_noop() {
         let mut app = app_with_items(vec![]);
-        let effects = app.update(Action::ShowSession);
+        let effects = app.update(Action::ShowSession, KeyPress::for_test());
         assert!(effects.is_empty());
     }
 
@@ -2304,7 +2318,7 @@ mod tests {
     #[test]
     fn open_url_on_item_with_url_emits_open_url_effect() {
         let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
-        let effects = app.update(Action::OpenUrl);
+        let effects = app.update(Action::OpenUrl, KeyPress::for_test());
         assert!(matches!(
             effects.as_slice(),
             [Effect::OpenUrl(u)] if u == "https://github.com/ooloth/hub/pull/7"
@@ -2314,7 +2328,7 @@ mod tests {
     #[test]
     fn open_url_with_no_selection_is_noop() {
         let mut app = app_with_items(vec![]);
-        let effects = app.update(Action::OpenUrl);
+        let effects = app.update(Action::OpenUrl, KeyPress::for_test());
         assert!(effects.is_empty());
     }
 }

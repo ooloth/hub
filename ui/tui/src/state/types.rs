@@ -392,8 +392,8 @@ pub(crate) enum Effect {
         repo: String,
         number: u64,
     },
-    /// An agent session to open in a window of its own.
-    Launch(Launch),
+    /// An agent session to open in a window of its own, which a key the user pressed asked for.
+    Launch(Launch, crate::input::KeyPress),
     /// Bring this pull request's open agent session into view.
     ShowSession(PrReviewTarget),
     /// Decide what automatic reviews do now, and start what they say to (decision 036).
@@ -477,7 +477,8 @@ pub(crate) enum Launch {
 }
 
 pub(crate) enum Msg {
-    Action(Action),
+    /// What a key asked for, with the proof that a key asked for it.
+    Action(Action, crate::input::KeyPress),
     Tick,
     FetchResult(Result<Refresh>),
     /// What a read of the database found, or why it failed.
