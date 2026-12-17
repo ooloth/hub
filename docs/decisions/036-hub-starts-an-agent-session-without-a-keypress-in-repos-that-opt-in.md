@@ -32,8 +32,8 @@ limits:
 - A repository opts in, per workflow, in `hub.toml`: `auto_review = true` on its `github-prs`
   workflow. A repository that sets nothing gets no automatic sessions.
 - Only a request for my review by name starts one. A request that reaches me only through a team
-  does not, and neither does a draft. Only pull requests hub lists count, so an author the
-  repository's `github-prs` rules exclude starts none.
+  does not, and neither does a draft. A request by name is always listed, so `exclude_authors` does
+  not stop one; which authors start sessions is #480's question.
 - Only a pull request opened by an owner, member or collaborator of the repository (GitHub's
   `authorAssociation`), or by Dependabot, starts one. GitHub reports Dependabot as a `CONTRIBUTOR`
   (read on hub#452, 2026-12-16), so it is recognised by its account, a `Bot` with the login

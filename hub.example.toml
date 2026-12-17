@@ -67,7 +67,7 @@ name = "github-dependabot-alerts"
 # include_authors = ["dana"]             # also shown here, even when [prs] excludes them
 # exclude_authors = ["dependabot[bot]"]  # hidden here, teammates included
 # auto_review = true                     # while a TUI on the default profile is open, each request for my review by name, on a pull request that is not a draft, from an owner, member, collaborator or Dependabot starts a review session (default false)
-#                                        # only for pull requests hub lists: exclude_authors above keeps Dependabot's out
+#                                        # exclude_authors does not stop a request for my review by name
 #
 # [[project.workflow]]
 # name = "github-issues"
