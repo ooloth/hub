@@ -72,7 +72,8 @@ impl fmt::Display for JiraSite {
 pub struct JiraProjectKey(String);
 
 impl JiraProjectKey {
-    /// The longest project key Jira allows.
+    /// The longest project key hub accepts: the most any Jira deployment can be configured to
+    /// allow. Jira Cloud's own limit is lower.
     pub const MAX_LEN: usize = 255;
 
     /// The project key `raw` names, or why it is not one.
@@ -212,8 +213,8 @@ impl AtlassianEmail {
 pub struct JiraConfig {
     /// The site the projects belong to.
     pub site: JiraSite,
-    /// The projects whose unresolved issues hub shows, each read as its own source. Never empty,
-    /// and no project appears twice.
+    /// The projects whose unresolved issues hub shows, each read as its own source. Reading
+    /// `hub.toml` refuses an empty list or a repeated project.
     pub projects: Vec<JiraProjectKey>,
     /// The account the token belongs to.
     pub email: AtlassianEmail,
@@ -221,17 +222,20 @@ pub struct JiraConfig {
     pub token: Secret<String>,
 }
 
-/// The three categories Jira sorts every status into, less Done: hub reads only unresolved
-/// issues, so a done issue in an answer is an error rather than a category.
+/// The categories of an unresolved issue's status that hub reads.
+///
+/// Jira sorts every status into To Do, In Progress, Done or No Category. hub reads only
+/// unresolved issues, so a done issue in an answer is an error, and so is a status with no
+/// category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StatusCategory {
+pub enum JiraStatusCategory {
     /// Not started, Jira's `new`.
     ToDo,
     /// Started and not done, Jira's `indeterminate`.
     InProgress,
 }
 
-impl StatusCategory {
+impl JiraStatusCategory {
     /// The category Jira's `statusCategory.key` names.
     ///
     /// # Errors
@@ -254,12 +258,12 @@ pub struct JiraStatus {
     /// The status as the board shows it, such as `In Review`.
     pub name: String,
     /// The category Jira sorts the status into.
-    pub category: StatusCategory,
+    pub category: JiraStatusCategory,
 }
 
 /// Who an issue is assigned to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Assignee {
+pub enum JiraAssignee {
     /// The account whose token hub reads Jira with.
     Me,
     /// Someone else, by the name Jira shows.
@@ -270,10 +274,11 @@ pub enum Assignee {
 
 /// Where an issue sits in its project's order, priority first and then the board's rank.
 ///
-/// An issue created between the search that reads the order and the one that reads the issues
-/// has no place in it, and sorts after every issue that does.
+/// The order and the issues are read by separate searches, so an issue created while they run
+/// can be missing from the order. It then has no place in it, and sorts after every issue that
+/// does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum TeamOrder {
+pub enum JiraTeamOrder {
     /// The issue's position in the order, counted from 0.
     Ranked(u32),
     /// The issue was missing from the order.
@@ -314,19 +319,27 @@ pub struct JiraIssue {
     #[serde(with = "crate::serde_helpers::duration_secs")]
     pub age: chrono::Duration,
     /// Who the issue is assigned to.
-    pub assignee: Assignee,
+    pub assignee: JiraAssignee,
     /// Where the issue sits in its project's order.
-    pub team_order: TeamOrder,
+    pub team_order: JiraTeamOrder,
 }
 
 impl JiraIssue {
     /// How urgently the issue needs me: Medium when it is assigned to me, Low otherwise.
     #[must_use]
     pub const fn urgency(&self) -> Urgency {
-        match self.assignee {
-            Assignee::Me => Urgency::Medium,
-            Assignee::Someone(_) | Assignee::Nobody => Urgency::Low,
+        if self.is_mine() {
+            Urgency::Medium
+        } else {
+            Urgency::Low
         }
+    }
+
+    /// Whether the issue is assigned to me, which decides both its urgency and whether the list
+    /// shows it on its own or folds it into its status's group.
+    #[must_use]
+    pub const fn is_mine(&self) -> bool {
+        matches!(self.assignee, JiraAssignee::Me)
     }
 
     /// The project the issue belongs to.
@@ -488,10 +501,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case("new", StatusCategory::ToDo)]
-    #[case("indeterminate", StatusCategory::InProgress)]
-    fn jira_status_category_keys_are_read(#[case] key: &str, #[case] category: StatusCategory) {
-        assert_eq!(StatusCategory::from_jira_key(key).unwrap(), category);
+    #[case("new", JiraStatusCategory::ToDo)]
+    #[case("indeterminate", JiraStatusCategory::InProgress)]
+    fn jira_status_category_keys_are_read(#[case] key: &str, #[case] category: JiraStatusCategory) {
+        assert_eq!(JiraStatusCategory::from_jira_key(key).unwrap(), category);
     }
 
     #[rstest]
@@ -499,24 +512,24 @@ mod tests {
     #[case::unknown("blocked")]
     #[case::empty("")]
     fn a_done_or_unknown_category_is_refused_by_name(#[case] key: &str) {
-        let reason = StatusCategory::from_jira_key(key).unwrap_err();
+        let reason = JiraStatusCategory::from_jira_key(key).unwrap_err();
         assert!(reason.contains(&format!("{key:?}")), "{reason}");
     }
 
     #[test]
     fn a_ranked_issue_sorts_before_an_unranked_one_and_ranks_sort_by_position() {
-        assert!(TeamOrder::Ranked(0) < TeamOrder::Ranked(1));
-        assert!(TeamOrder::Ranked(u32::MAX) < TeamOrder::Unranked);
+        assert!(JiraTeamOrder::Ranked(0) < JiraTeamOrder::Ranked(1));
+        assert!(JiraTeamOrder::Ranked(u32::MAX) < JiraTeamOrder::Unranked);
     }
 
-    fn issue(assignee: Assignee) -> JiraIssue {
+    fn issue(assignee: JiraAssignee) -> JiraIssue {
         JiraIssue {
             key: JiraIssueKey::parse("PROJ-1").unwrap(),
             summary: "Fix the thing".into(),
             url: "https://example.atlassian.net/browse/PROJ-1".into(),
             status: JiraStatus {
                 name: "Ready".into(),
-                category: StatusCategory::ToDo,
+                category: JiraStatusCategory::ToDo,
             },
             issue_type: "Task".into(),
             priority: Some("Medium".into()),
@@ -525,16 +538,16 @@ mod tests {
             due: None,
             age: chrono::Duration::days(3),
             assignee,
-            team_order: TeamOrder::Ranked(0),
+            team_order: JiraTeamOrder::Ranked(0),
         }
     }
 
     #[rstest]
-    #[case::mine(Assignee::Me, Urgency::Medium)]
-    #[case::someone_elses(Assignee::Someone("Alice".into()), Urgency::Low)]
-    #[case::nobodys(Assignee::Nobody, Urgency::Low)]
+    #[case::mine(JiraAssignee::Me, Urgency::Medium)]
+    #[case::someone_elses(JiraAssignee::Someone("Alice".into()), Urgency::Low)]
+    #[case::nobodys(JiraAssignee::Nobody, Urgency::Low)]
     fn an_issue_needs_me_only_when_it_is_assigned_to_me(
-        #[case] assignee: Assignee,
+        #[case] assignee: JiraAssignee,
         #[case] urgency: Urgency,
     ) {
         assert_eq!(issue(assignee).urgency(), urgency);

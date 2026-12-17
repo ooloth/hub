@@ -14,12 +14,13 @@ github_token    = "op://Scripts/GitHub/personal-access-token"
 github_username = "your-github-username"                      # the login that owns github_token; decides whose move each PR is
 # linear_token  = "op://Scripts/Linear/api-key"   # hub asks Linear only when this is set
 # loki_token    = "op://Scripts/Loki/token"        # optional; omit for VPN-only endpoints
-# jira_email    = "me@example.com"                 # required with [jira], as plain text
-# jira_token    = "op://Scripts/Jira/token"        # required with [jira]; scope it to read:jira-work
+# jira_email    = "me@example.com"                 # with [jira] only, as plain text
+# jira_token    = "op://Scripts/Jira/token"        # with [jira] only; an API token created with scopes, choosing read:jira-work
 
 # ── Jira ──────────────────────────────────────────────────────────────────────
-# hub asks Jira only when this table is present. Every unresolved issue in each
-# project appears in the list: yours as rows, everyone else's grouped by status.
+# hub asks Jira only when this table is present, and refuses jira_email or
+# jira_token without it. Every unresolved issue in each project appears in the
+# list: yours as rows, everyone else's grouped by project and status.
 
 # [jira]
 # site = "example.atlassian.net"

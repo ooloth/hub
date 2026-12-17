@@ -3,10 +3,9 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 use domain::{
-    Assignee, AtlassianEmail, JiraIssue, JiraIssueKey, JiraParent, JiraProjectKey, JiraSite,
-    JiraStatus, StatusCategory, TeamOrder,
+    AtlassianEmail, JiraAssignee, JiraIssue, JiraIssueKey, JiraParent, JiraProjectKey, JiraSite,
+    JiraStatus, JiraStatusCategory, JiraTeamOrder,
 };
-use secrecy::{ExposeSecret, Secret};
 use serde::Deserialize;
 
 /// Atlassian's gateway, the only host a scoped API token works through.
@@ -19,25 +18,26 @@ const ISSUES_PER_PAGE: usize = 100;
 /// for, per its REST spec for `GET /rest/api/3/search/jql`.
 const KEYS_PER_PAGE: usize = 5_000;
 
-/// The most pages any one search reads, so the loop has a bound a reader can see: 5,000 issues
-/// with their fields. A project with more fails its source and says so.
+/// The most pages any one search reads, so the loop has a bound a reader can see. A project with
+/// more issues than this many pages hold fails its source and says so, though one that large is
+/// likelier to run out the source's time limit first.
 const PAGE_LIMIT: usize = 50;
 
 /// The longest one request may take. Slow pages can still add up past the refresh's limit for
 /// the whole source, which then fails it as a timeout.
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The fields the details search asks for: what a row shows and `/` matches, and what the later
-/// ranking phases read.
+/// The fields the details search asks for: what a row shows and `/` matches, plus the status
+/// category and due date, which the cache keeps for ranking.
 const DETAIL_FIELDS: &str =
     "summary,status,issuetype,priority,labels,parent,duedate,created,assignee";
 
 // ── Wire types ────────────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
-struct WirePage<Issue> {
+struct WirePage<Item> {
     #[serde(default = "Vec::new")]
-    issues: Vec<Issue>,
+    issues: Vec<Item>,
     #[serde(rename = "nextPageToken")]
     next_page_token: Option<String>,
     #[serde(rename = "isLast")]
@@ -118,8 +118,7 @@ struct WireTenant {
 }
 
 /// The ID Atlassian gives a Jira site, which names it in gateway URLs. Only the UUID form is
-/// accepted, so an odd answer cannot change the path the token is sent to. Nothing outside this
-/// client reads one.
+/// accepted, so an odd answer cannot change the path the token is sent to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CloudId(String);
 
@@ -156,7 +155,7 @@ impl CloudId {
 pub async fn issues(
     site: &JiraSite,
     email: &AtlassianEmail,
-    token: &Secret<String>,
+    token: &str,
     project: &JiraProjectKey,
     now: DateTime<Utc>,
 ) -> Result<Vec<JiraIssue>> {
@@ -180,7 +179,7 @@ async fn issues_at(
     hosts: &Hosts,
     site: &JiraSite,
     email: &AtlassianEmail,
-    token: &Secret<String>,
+    token: &str,
     project: &JiraProjectKey,
     now: DateTime<Utc>,
 ) -> Result<Vec<JiraIssue>> {
@@ -199,7 +198,7 @@ async fn issues_at(
             hosts.gateway, cloud_id.0
         ),
         email: email.clone(),
-        token: token.clone(),
+        token: token.to_string(),
         project: project.clone(),
     };
     // The details are read in key order because Jira's page token records the sort values of the
@@ -245,19 +244,19 @@ struct Search {
     client: reqwest::Client,
     url: String,
     email: AtlassianEmail,
-    token: Secret<String>,
+    token: String,
     project: JiraProjectKey,
 }
 
 impl Search {
     /// Every issue `jql` matches, read page by page until Jira gives no next page, at most
     /// [`PAGE_LIMIT`] pages.
-    async fn all<Issue: serde::de::DeserializeOwned>(
+    async fn all<Item: serde::de::DeserializeOwned>(
         &self,
         jql: &str,
         fields: &str,
         per_page: usize,
-    ) -> Result<Vec<Issue>> {
+    ) -> Result<Vec<Item>> {
         let project = &self.project;
         let max_results = per_page.to_string();
         let mut issues = Vec::new();
@@ -275,7 +274,7 @@ impl Search {
                 .client
                 .get(&self.url)
                 .query(&query)
-                .basic_auth(self.email.as_str(), Some(self.token.expose_secret()))
+                .basic_auth(self.email.as_str(), Some(&self.token))
                 .header("Accept", "application/json")
                 .send()
                 .await
@@ -288,7 +287,7 @@ impl Search {
                 };
                 bail!("Jira refused page {page} of {project}'s issues ({status}): {reason}");
             }
-            let body: WirePage<Issue> = response
+            let body: WirePage<Item> = response
                 .json()
                 .await
                 .with_context(|| format!("failed to parse page {page} of {project}'s issues"))?;
@@ -345,8 +344,8 @@ fn join(
         .into_iter()
         .map(|issue| {
             let place = match positions.get(issue.key.as_str()) {
-                Some(position) => TeamOrder::Ranked(*position),
-                None => TeamOrder::Unranked,
+                Some(position) => JiraTeamOrder::Ranked(*position),
+                None => JiraTeamOrder::Unranked,
             };
             let is_mine = mine.contains(&issue.key);
             let key = issue.key.clone();
@@ -360,7 +359,7 @@ fn to_domain(
     site: &JiraSite,
     project: &JiraProjectKey,
     issue: WireIssue,
-    team_order: TeamOrder,
+    team_order: JiraTeamOrder,
     is_mine: bool,
     now: DateTime<Utc>,
 ) -> Result<JiraIssue> {
@@ -369,7 +368,7 @@ fn to_domain(
         bail!("it belongs to {}, not {project}", key.project());
     }
     let fields = issue.fields;
-    let category = StatusCategory::from_jira_key(&fields.status.status_category.key)
+    let category = JiraStatusCategory::from_jira_key(&fields.status.status_category.key)
         .map_err(anyhow::Error::msg)?;
     let created = DateTime::parse_from_str(&fields.created, "%Y-%m-%dT%H:%M:%S%.f%z")
         .with_context(|| format!("its created time {:?} is unreadable", fields.created))?
@@ -389,9 +388,9 @@ fn to_domain(
         None => None,
     };
     let assignee = match (is_mine, fields.assignee) {
-        (true, _) => Assignee::Me,
-        (false, Some(user)) => Assignee::Someone(user.display_name),
-        (false, None) => Assignee::Nobody,
+        (true, _) => JiraAssignee::Me,
+        (false, Some(user)) => JiraAssignee::Someone(user.display_name),
+        (false, None) => JiraAssignee::Nobody,
     };
     Ok(JiraIssue {
         url: site.browse_url(&key),
@@ -436,9 +435,7 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    fn token() -> Secret<String> {
-        Secret::new("test-jira-token".into())
-    }
+    const TOKEN: &str = "test-jira-token";
 
     fn search_path() -> String {
         format!("/ex/jira/{CLOUD_ID}/rest/api/3/search/jql")
@@ -492,7 +489,7 @@ mod tests {
             gateway: server.uri(),
         };
         let email = AtlassianEmail::parse("me@example.com").unwrap();
-        issues_at(&hosts, &site(), &email, &token(), &project(), now()).await
+        issues_at(&hosts, &site(), &email, TOKEN, &project(), now()).await
     }
 
     #[tokio::test]
@@ -698,13 +695,13 @@ mod tests {
         )
         .unwrap();
 
-        let assignees: Vec<Assignee> = joined.into_iter().map(|issue| issue.assignee).collect();
+        let assignees: Vec<JiraAssignee> = joined.into_iter().map(|issue| issue.assignee).collect();
         assert_eq!(
             assignees,
             [
-                Assignee::Me,
-                Assignee::Someone("Alice".into()),
-                Assignee::Nobody
+                JiraAssignee::Me,
+                JiraAssignee::Someone("Alice".into()),
+                JiraAssignee::Nobody
             ]
         );
     }
@@ -725,13 +722,13 @@ mod tests {
         )
         .unwrap();
 
-        let orders: Vec<TeamOrder> = joined.into_iter().map(|issue| issue.team_order).collect();
+        let orders: Vec<JiraTeamOrder> = joined.into_iter().map(|issue| issue.team_order).collect();
         assert_eq!(
             orders,
             [
-                TeamOrder::Ranked(1),
-                TeamOrder::Unranked,
-                TeamOrder::Ranked(0)
+                JiraTeamOrder::Ranked(1),
+                JiraTeamOrder::Unranked,
+                JiraTeamOrder::Ranked(0)
             ]
         );
     }

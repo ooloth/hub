@@ -347,7 +347,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_jira_table_without_its_token_stops_the_read_naming_the_setting() {
+    fn a_jira_table_without_its_credentials_stops_the_read_naming_the_first_missing() {
         let (dir, path) = hub_toml_with(
             "jira-no-token",
             "[jira]\nsite = \"example.atlassian.net\"\nprojects = [\"PROJ\"]\n",
@@ -371,7 +371,7 @@ pub(crate) mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
         let message = format!("{:#}", result.unwrap_err());
-        assert!(message.contains("project"), "{message}");
+        assert!(message.contains("unknown field `project`"), "{message}");
     }
 
     #[test]

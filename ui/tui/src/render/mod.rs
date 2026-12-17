@@ -444,7 +444,7 @@ mod tests {
         // My issue is a row of its own; the rest of the project's Ready issues fold under one
         // header naming the status.
         let mut mine = crate::test_support::jira_issue("PROJ-12");
-        mine.assignee = domain::Assignee::Me;
+        mine.assignee = domain::JiraAssignee::Me;
         mine.summary = "Fix the login page".to_string();
         mine.status.name = "In Review".to_string();
         let mut first = crate::test_support::jira_issue("PROJ-3");

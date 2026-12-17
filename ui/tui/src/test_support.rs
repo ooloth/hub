@@ -85,7 +85,7 @@ pub(crate) fn jira_issue(key: &str) -> domain::JiraIssue {
         summary: "Do the thing".to_string(),
         status: domain::JiraStatus {
             name: "Ready".to_string(),
-            category: domain::StatusCategory::ToDo,
+            category: domain::JiraStatusCategory::ToDo,
         },
         issue_type: "Task".to_string(),
         priority: Some("Medium".to_string()),
@@ -93,8 +93,8 @@ pub(crate) fn jira_issue(key: &str) -> domain::JiraIssue {
         parent: None,
         due: None,
         age: chrono::Duration::days(2),
-        assignee: domain::Assignee::Nobody,
-        team_order: domain::TeamOrder::Ranked(0),
+        assignee: domain::JiraAssignee::Nobody,
+        team_order: domain::JiraTeamOrder::Ranked(0),
     }
 }
 

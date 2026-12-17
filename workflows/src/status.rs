@@ -390,7 +390,7 @@ fn linear_source(token: Option<Secret<String>>) -> Option<Source> {
 }
 
 /// One source per project, so a project Jira refuses is named as failed and the others' issues
-/// still show. Without `[jira]` there are none, so Jira is neither asked nor reported.
+/// still show.
 fn jira_sources(jira: domain::JiraConfig) -> impl Iterator<Item = Source> {
     let domain::JiraConfig {
         site,
@@ -401,8 +401,14 @@ fn jira_sources(jira: domain::JiraConfig) -> impl Iterator<Item = Source> {
     projects.into_iter().map(move |project| {
         let (site, email, token) = (site.clone(), email.clone(), token.clone());
         Source::new(format!("jira issues ({project})"), async move {
-            let issues =
-                clients::jira::issues(&site, &email, &token, &project, chrono::Utc::now()).await?;
+            let issues = clients::jira::issues(
+                &site,
+                &email,
+                token.expose_secret(),
+                &project,
+                chrono::Utc::now(),
+            )
+            .await?;
             Ok(answer(issues.into_iter().map(StatusItem::Jira)))
         })
     })
@@ -495,28 +501,6 @@ mod tests {
 
         let jira_names: Vec<&String> = names.iter().filter(|n| n.starts_with("jira")).collect();
         assert_eq!(jira_names, ["jira issues (PROJ)", "jira issues (OTHER)"]);
-    }
-
-    #[test]
-    fn a_failure_reason_never_carries_the_jira_token() {
-        let params = StatusParams {
-            jira: Some(jira(&["PROJ"])),
-            ..params()
-        };
-        let secrets = known_secrets(&params);
-        let gathered = Gathered {
-            errors: vec![crate::sources::SourceError::new(
-                "jira issues (PROJ)".to_string(),
-                anyhow::anyhow!("refused test-jira-token"),
-            )],
-            ..Gathered::default()
-        };
-
-        let refresh = refresh_from(gathered, &secrets);
-
-        let reasons = format!("{:?}", refresh.sources);
-        assert!(reasons.contains("jira issues (PROJ)"), "{reasons}");
-        assert!(!reasons.contains("test-jira-token"), "{reasons}");
     }
 
     fn source_names(params: StatusParams) -> Vec<String> {
@@ -659,6 +643,7 @@ mod tests {
         let params = StatusParams {
             github_token: Secret::new("ghp-token-value".to_string()),
             linear_token: Some(Secret::new("lin-token-value".to_string())),
+            jira: Some(jira(&["PROJ"])),
             loki_envs: vec![loki_env(Some(Secret::new("loki-token-value".to_string())))],
             extra_credentials: HashMap::from([(
                 "service_url".to_string(),
@@ -671,7 +656,7 @@ mod tests {
             answered: vec![],
             errors: vec![failed(
                 "every source",
-                "sent ghp-token-value lin-token-value loki-token-value to media.internal",
+                "sent ghp-token-value lin-token-value test-jira-token loki-token-value to media.internal",
             )],
             unknown_authors: vec![],
         };
@@ -688,7 +673,7 @@ mod tests {
             .to_string();
         assert_eq!(
             reason,
-            "sent [redacted] [redacted] [redacted] to [redacted]"
+            "sent [redacted] [redacted] [redacted] [redacted] to [redacted]"
         );
     }
 
@@ -914,7 +899,7 @@ mod tests {
                 url: "https://example.atlassian.net/browse/PROJ-12".to_string(),
                 status: domain::JiraStatus {
                     name: "In Review".to_string(),
-                    category: domain::StatusCategory::InProgress,
+                    category: domain::JiraStatusCategory::InProgress,
                 },
                 issue_type: "Bug".to_string(),
                 priority: Some("High".to_string()),
@@ -925,8 +910,8 @@ mod tests {
                 }),
                 due: chrono::NaiveDate::from_ymd_opt(2026, 12, 24),
                 age: chrono::Duration::days(4),
-                assignee: domain::Assignee::Someone("Alice".to_string()),
-                team_order: domain::TeamOrder::Ranked(3),
+                assignee: domain::JiraAssignee::Someone("Alice".to_string()),
+                team_order: domain::JiraTeamOrder::Ranked(3),
             }),
             StatusItem::Loki(domain::LokiEntry {
                 title: "app errors".to_string(),

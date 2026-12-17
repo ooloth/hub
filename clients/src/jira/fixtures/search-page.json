@@ -2,26 +2,26 @@
   "issues": [
     {
       "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
-      "id": "222373",
-      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/222373",
+      "id": "10000",
+      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
       "key": "PROJ-3",
       "fields": {
         "summary": "Summary of issue 1",
         "issuetype": {
-          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/13045",
-          "id": "13045",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+          "id": "10000",
           "description": "",
-          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10318?size=medium",
+          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
           "name": "Task",
           "subtask": false,
-          "avatarId": 10318,
-          "entityId": "be64ceab-9713-4bbc-8a00-fe3444ea30d4",
+          "avatarId": 10000,
+          "entityId": "00000000-0000-0000-0000-000000000000",
           "hierarchyLevel": 0
         },
         "parent": {
-          "id": "222560",
+          "id": "10000",
           "key": "PROJ-2",
-          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/222560",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
           "fields": {
             "summary": "Summary of the parent epic",
             "status": {
@@ -29,7 +29,7 @@
               "description": "This issue is being actively worked on at the moment by the assignee.",
               "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
               "name": "In Progress",
-              "id": "3",
+              "id": "10000",
               "statusCategory": {
                 "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
                 "id": 4,
@@ -42,17 +42,17 @@
               "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/3",
               "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
               "name": "Medium",
-              "id": "3"
+              "id": "10000"
             },
             "issuetype": {
-              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/13042",
-              "id": "13042",
+              "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+              "id": "10000",
               "description": "",
-              "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10307?size=medium",
+              "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
               "name": "Epic",
               "subtask": false,
-              "avatarId": 10307,
-              "entityId": "ef8f8185-2bf2-4d0c-875c-c29aad4f453b",
+              "avatarId": 10000,
+              "entityId": "00000000-0000-0000-0000-000000000000",
               "hierarchyLevel": 1
             }
           }
@@ -78,14 +78,14 @@
           "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/3",
           "iconUrl": "https://example.atlassian.net/images/icons/priorities/medium_new.svg",
           "name": "Medium",
-          "id": "3"
+          "id": "10000"
         },
         "status": {
           "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
           "description": "This issue is being actively worked on at the moment by the assignee.",
           "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
           "name": "In Progress",
-          "id": "3",
+          "id": "10000",
           "statusCategory": {
             "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
             "id": 4,
@@ -99,20 +99,20 @@
     },
     {
       "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
-      "id": "217027",
-      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/217027",
+      "id": "10000",
+      "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issue/10000",
       "key": "PROJ-39",
       "fields": {
         "summary": "Summary of issue 2",
         "issuetype": {
-          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/13042",
-          "id": "13042",
+          "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/issuetype/10000",
+          "id": "10000",
           "description": "",
-          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10307?size=medium",
+          "iconUrl": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/2/universal_avatar/view/type/issuetype/avatar/10000?size=medium",
           "name": "Epic",
           "subtask": false,
-          "avatarId": 10307,
-          "entityId": "ef8f8185-2bf2-4d0c-875c-c29aad4f453b",
+          "avatarId": 10000,
+          "entityId": "00000000-0000-0000-0000-000000000000",
           "hierarchyLevel": 1
         },
         "created": "2026-10-14T15:35:23.878+0100",
@@ -122,14 +122,14 @@
           "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/priority/1",
           "iconUrl": "https://example.atlassian.net/images/icons/priorities/highest.svg",
           "name": "Critical",
-          "id": "1"
+          "id": "10000"
         },
         "status": {
           "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/status/3",
           "description": "This issue is being actively worked on at the moment by the assignee.",
           "iconUrl": "https://example.atlassian.net/images/icons/statuses/inprogress.png",
           "name": "In Progress",
-          "id": "3",
+          "id": "10000",
           "statusCategory": {
             "self": "https://api.atlassian.com/ex/jira/00000000-0000-0000-0000-000000000000/rest/api/3/statuscategory/4",
             "id": 4,

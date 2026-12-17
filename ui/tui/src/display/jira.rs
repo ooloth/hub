@@ -5,15 +5,13 @@ use workflows::status::StatusItem;
 use super::format::format_age_short;
 use super::types::{GroupKey, LineParts, RowSeparator};
 
-/// `Jira · In Review  Fix the login page  PROJ-12`, with the issue's project as its source.
-///
-/// What the row does not show, `/` still matches: the issue's type, priority, assignee, labels,
-/// and its parent's key and summary.
+/// `Jira · In Review · Fix the login page PROJ-12`, with the issue's project as its source. `/`
+/// also matches the fields the row does not show.
 pub(super) fn jira_line(issue: &domain::JiraIssue) -> LineParts {
     let assignee = match &issue.assignee {
-        domain::Assignee::Me => "me".to_string(),
-        domain::Assignee::Someone(name) => name.clone(),
-        domain::Assignee::Nobody => "unassigned".to_string(),
+        domain::JiraAssignee::Me => "me".to_string(),
+        domain::JiraAssignee::Someone(name) => name.clone(),
+        domain::JiraAssignee::Nobody => "unassigned".to_string(),
     };
     let parent = match &issue.parent {
         Some(parent) => vec![parent.key.to_string(), parent.summary.clone()],
@@ -36,8 +34,8 @@ pub(super) fn jira_line(issue: &domain::JiraIssue) -> LineParts {
     }
 }
 
-/// `Jira · Ready  92 issues  PROJ`: the header of a project's group of issues in one status,
-/// named after the status rather than copied from its first row, because the group stands for
+/// `Jira · Ready ▸ 92 issues`: the header of a project's group of issues in one status, which
+/// counts the issues rather than repeating its first row's summary, because the group stands for
 /// the status.
 pub(super) fn jira_group_line(
     first: &domain::JiraIssue,
@@ -60,14 +58,14 @@ pub(super) fn jira_group_line(
 /// The group an issue folds into: none for an issue assigned to me, which stays a row of its
 /// own, and one per project and status for everyone else's.
 pub(super) fn jira_group_key(issue: &domain::JiraIssue) -> Option<GroupKey> {
-    match issue.assignee {
-        domain::Assignee::Me => None,
-        domain::Assignee::Someone(_) | domain::Assignee::Nobody => Some(GroupKey::new(format!(
-            "jira · {} · {}",
-            issue.project(),
-            issue.status.name
-        ))),
+    if issue.is_mine() {
+        return None;
     }
+    Some(GroupKey::new(format!(
+        "jira · {} · {}",
+        issue.project(),
+        issue.status.name
+    )))
 }
 
 /// Orders a group of Jira issues as the team ordered them: by priority, then the board's rank,
@@ -83,7 +81,7 @@ pub(super) fn order_by_team(group: &mut [StatusItem]) {
 
 #[cfg(test)]
 mod tests {
-    use domain::{Assignee, JiraIssue, TeamOrder};
+    use domain::{JiraAssignee, JiraIssue, JiraTeamOrder};
     use rstest::rstest;
     use workflows::status::StatusItem;
 
@@ -109,10 +107,10 @@ mod tests {
     #[test]
     fn a_group_follows_the_team_order_and_puts_unranked_issues_last_by_key() {
         let mut group = vec![
-            with("PROJ-10", |i| i.team_order = TeamOrder::Unranked),
-            with("PROJ-3", |i| i.team_order = TeamOrder::Ranked(1)),
-            with("PROJ-9", |i| i.team_order = TeamOrder::Unranked),
-            with("PROJ-7", |i| i.team_order = TeamOrder::Ranked(0)),
+            with("PROJ-10", |i| i.team_order = JiraTeamOrder::Unranked),
+            with("PROJ-3", |i| i.team_order = JiraTeamOrder::Ranked(1)),
+            with("PROJ-9", |i| i.team_order = JiraTeamOrder::Unranked),
+            with("PROJ-7", |i| i.team_order = JiraTeamOrder::Ranked(0)),
         ];
 
         super::order_by_team(&mut group);
@@ -123,11 +121,13 @@ mod tests {
     #[test]
     fn my_issue_is_a_row_of_its_own_and_others_fold_by_project_and_status() {
         let items = vec![
-            with("PROJ-1", |i| i.assignee = Assignee::Me),
-            with("PROJ-2", |i| i.assignee = Assignee::Nobody),
-            with("PROJ-3", |i| i.assignee = Assignee::Someone("Alice".into())),
+            with("PROJ-1", |i| i.assignee = JiraAssignee::Me),
+            with("PROJ-2", |i| i.assignee = JiraAssignee::Nobody),
+            with("PROJ-3", |i| {
+                i.assignee = JiraAssignee::Someone("Alice".into());
+            }),
             with("PROJ-4", |i| {
-                i.assignee = Assignee::Nobody;
+                i.assignee = JiraAssignee::Nobody;
                 i.status.name = "To Scope".into();
             }),
         ];
@@ -148,8 +148,8 @@ mod tests {
     #[test]
     fn a_groups_header_names_its_status_and_counts_its_issues() {
         let items = vec![
-            with("PROJ-2", |i| i.assignee = Assignee::Nobody),
-            with("PROJ-3", |i| i.assignee = Assignee::Nobody),
+            with("PROJ-2", |i| i.assignee = JiraAssignee::Nobody),
+            with("PROJ-3", |i| i.assignee = JiraAssignee::Nobody),
         ];
         let shown = build_unified(items, &Filter::default(), |_| None);
         let rows = flatten(&shown, &std::collections::HashSet::new());
@@ -181,14 +181,14 @@ mod tests {
             i.status.name = "In Review".into();
             i.issue_type = "Bug".into();
             i.priority = Some("Highest".into());
-            i.assignee = Assignee::Someone("Alice".into());
+            i.assignee = JiraAssignee::Someone("Alice".into());
             i.labels = vec!["payments".into()];
             i.parent = Some(domain::JiraParent {
                 key: domain::JiraIssueKey::parse("PROJ-1").unwrap(),
                 summary: "Billing revamp".into(),
             });
         });
-        let other = with("PROJ-5", |i| i.assignee = Assignee::Me);
+        let other = with("PROJ-5", |i| i.assignee = JiraAssignee::Me);
         let filter = Filter {
             query: Some(query.to_string()),
             ..Filter::default()

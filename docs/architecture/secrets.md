@@ -2,7 +2,8 @@
 
 Credentials live in `hub.toml`'s `[credentials]` table, alongside project
 and workflow config. Values are either plain strings or 1Password references
-(`op://Vault/Item/field`). The binary resolves references at startup by
+(`op://Vault/Item/field`), except `jira_email`, which is plain text because
+hub checks it is an email address before anything is resolved. The binary resolves references at startup by
 shelling out to `op read`; plain values pass through unchanged.
 
 ```toml
@@ -12,6 +13,8 @@ github_token    = "op://Scripts/GitHub/personal-access-token"
 github_username = "ooloth"
 linear_token    = "op://Scripts/Linear/api-key"   # optional
 loki_token      = "op://Scripts/Loki/token"        # optional
+jira_email      = "me@example.com"                 # with [jira] only
+jira_token      = "op://Scripts/Jira/token"        # with [jira] only
 ```
 
 ```rust
@@ -39,7 +42,7 @@ pub struct Config {
 ```
 
 `Secret<String>` (from the `secrecy` crate) flows through `Config`, `LokiEnv`,
-and `StatusParams`. `.expose_secret()` is called only at client call sites —
+`JiraConfig` and `StatusParams`. `.expose_secret()` is called only at client call sites —
 every access point is explicit and grep-able. `Debug` output prints `[REDACTED]`,
 preventing accidental logging.
 

@@ -10,6 +10,8 @@ Types and pure business logic. The shared vocabulary of the system.
 **Lives here:** the shared types and the pure logic over them, one concept per file:
 - pull requests and issues: `PullRequest`, `Issue`, `LinearIssue` and their states (`pr.rs`,
   `issue.rs`)
+- Jira issues and the site and projects they are read from: `JiraIssue`, `JiraConfig` and their
+  keys (`jira.rs`)
 - CI, Loki and GCP signals: `CiFailure`, `LokiEntry`, `GcpEntry` and the query types (`ci.rs`,
   `loki.rs`, `gcp.rs`)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
