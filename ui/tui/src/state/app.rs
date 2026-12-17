@@ -35,6 +35,8 @@ pub(crate) struct DataState {
     pub(crate) terminal: domain::TerminalView,
     /// What automatic reviews last decided: the mode and each request's disposition.
     pub(crate) auto_review: domain::AutoReviewView,
+    /// The labels of the windows a key is opening, off the loop.
+    pub(crate) opening: std::collections::BTreeSet<String>,
     /// The automatic session launches this TUI has started and not yet seen settle.
     pub(crate) in_flight:
         std::collections::HashMap<domain::SessionKey, domain::SessionLaunchInFlight>,

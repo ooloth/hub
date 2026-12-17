@@ -490,6 +490,10 @@ pub(crate) enum Msg {
     },
     /// An automatic start that ran off the loop reported back.
     LaunchFinished(crate::auto_review::LaunchReport),
+    /// A launch a key started off the loop reported back.
+    KeyLaunchFinished(super::key_launch::KeyLaunchReport),
+    /// `s` finished bringing a session into view, with what the status bar says, if anything.
+    SessionShown(Option<String>),
 }
 
 #[cfg(test)]

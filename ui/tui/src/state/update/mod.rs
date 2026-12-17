@@ -274,34 +274,20 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             Ok(vec![])
         }
         Msg::TerminalPolled { poll, view } => {
-            let mut effects = Vec::new();
-            let settled: Vec<(domain::SessionKey, domain::AfterListing)> = app
-                .data
-                .in_flight
-                .iter()
-                .map(|(key, launch)| (key.clone(), launch.after_listing(poll, &view)))
-                .collect();
-            for (key, after) in settled {
-                match after {
-                    domain::AfterListing::StillAwaiting => {}
-                    domain::AfterListing::Seen => {
-                        let _ = app.data.in_flight.remove(&key);
-                    }
-                    domain::AfterListing::Vanished { session } => {
-                        let _ = app.data.in_flight.remove(&key);
-                        effects.push(Effect::RecordOutcome {
-                            key,
-                            session,
-                            outcome: domain::LaunchOutcome::Failed(
-                                domain::CLOSED_AT_ONCE.to_string(),
-                            ),
-                        });
-                    }
-                }
-            }
+            let mut effects = settle_listed_launches(app, poll, &view);
             app.data.terminal = view;
             effects.push(Effect::AutoReview);
             Ok(effects)
+        }
+        Msg::KeyLaunchFinished(report) => {
+            key_launch_finished(app, report);
+            Ok(vec![])
+        }
+        Msg::SessionShown(notice) => {
+            if notice.is_some() {
+                app.ui.flash = notice;
+            }
+            Ok(vec![])
         }
         Msg::LaunchFinished(report) => {
             let crate::auto_review::LaunchReport {
@@ -352,6 +338,53 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             }
         }
     }
+}
+
+/// Settles each launch awaiting the listing from poll number `poll`, which saw `view`: one whose
+/// tab is there leaves flight, and one whose tab is gone is recorded as having closed as soon as it
+/// opened.
+fn settle_listed_launches(app: &mut App, poll: u64, view: &domain::TerminalView) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    let settled: Vec<(domain::SessionKey, domain::AfterListing)> = app
+        .data
+        .in_flight
+        .iter()
+        .map(|(key, launch)| (key.clone(), launch.after_listing(poll, view)))
+        .collect();
+    for (key, after) in settled {
+        match after {
+            domain::AfterListing::StillAwaiting => {}
+            domain::AfterListing::Seen => {
+                let _ = app.data.in_flight.remove(&key);
+            }
+            domain::AfterListing::Vanished { session } => {
+                let _ = app.data.in_flight.remove(&key);
+                effects.push(Effect::RecordOutcome {
+                    key,
+                    session,
+                    outcome: domain::LaunchOutcome::Failed(domain::CLOSED_AT_ONCE.to_string()),
+                });
+            }
+        }
+    }
+    effects
+}
+
+/// A launch a key started reported back: its window is no longer opening, and the status bar
+/// shows what became of it, or loses the launch's own "opening" notice when there is nothing to
+/// say.
+fn key_launch_finished(app: &mut App, report: crate::state::key_launch::KeyLaunchReport) {
+    let was_opening = app.data.opening.remove(&report.label);
+    assert!(
+        was_opening,
+        "a key launch reports back only for a window it marked opening"
+    );
+    let own_notice = crate::state::key_launch::opening_notice(&report.label);
+    app.ui.flash = match report.notice {
+        Some(notice) => Some(notice),
+        None if app.ui.flash.as_deref() == Some(own_notice.as_str()) => None,
+        None => app.ui.flash.take(),
+    };
 }
 
 #[cfg(test)]
@@ -2131,6 +2164,75 @@ mod tests {
         assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
         assert_eq!(app.data.in_flight, std::collections::HashMap::new());
         assert_eq!(app.data.start_trouble, error.then_some(trouble));
+    }
+
+    // --- KeyLaunchFinished and SessionShown ---
+
+    fn opening(app: &mut App, label: &str) {
+        let _ = app.data.opening.insert(label.to_string());
+        app.ui.flash = Some(crate::state::key_launch::opening_notice(label));
+    }
+
+    /// A launch a key started reports back: its window is no longer opening, and the status bar
+    /// shows what became of it, an error included (#446).
+    #[test]
+    fn a_key_launchs_report_clears_its_window_and_shows_its_notice() {
+        let mut app = App::default();
+        opening(&mut app, "hub#12: investigate");
+        let _ = handle_msg(
+            &mut app,
+            Msg::KeyLaunchFinished(crate::state::key_launch::KeyLaunchReport {
+                label: "hub#12: investigate".to_string(),
+                notice: Some("couldn't open hub#12: git fetch timed out after 60s".to_string()),
+            }),
+        )
+        .unwrap();
+        assert_eq!(app.data.opening, std::collections::BTreeSet::new());
+        assert_eq!(
+            app.ui.flash.as_deref(),
+            Some("couldn't open hub#12: git fetch timed out after 60s")
+        );
+    }
+
+    /// A window that opened in view says so itself, so its "opening" notice goes and nothing
+    /// replaces it; a notice set since by something else stays.
+    #[rstest::rstest]
+    #[case::the_opening_notice_goes(None, None)]
+    #[case::another_notice_stays(Some("refresh failed"), Some("refresh failed"))]
+    fn a_report_with_no_notice_clears_only_its_own_opening_notice(
+        #[case] since: Option<&str>,
+        #[case] expected: Option<&str>,
+    ) {
+        let mut app = App::default();
+        opening(&mut app, "hub#12: investigate");
+        if let Some(since) = since {
+            app.ui.flash = Some(since.to_string());
+        }
+        let _ = handle_msg(
+            &mut app,
+            Msg::KeyLaunchFinished(crate::state::key_launch::KeyLaunchReport {
+                label: "hub#12: investigate".to_string(),
+                notice: None,
+            }),
+        )
+        .unwrap();
+        assert_eq!(app.ui.flash.as_deref(), expected);
+    }
+
+    #[test]
+    fn a_shown_sessions_notice_reaches_the_status_bar() {
+        let mut app = App::default();
+        let _ = handle_msg(
+            &mut app,
+            Msg::SessionShown(Some(
+                "The agent session for hub#12 is open in the work session".to_string(),
+            )),
+        )
+        .unwrap();
+        assert_eq!(
+            app.ui.flash.as_deref(),
+            Some("The agent session for hub#12 is open in the work session")
+        );
     }
 
     // --- ShowSession ---

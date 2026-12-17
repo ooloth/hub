@@ -33,31 +33,6 @@ pub(crate) enum AfterClaim {
     AlreadyStarting,
 }
 
-/// Records a press's session on its pending request when it can, or finds that a start already
-/// holds it.
-fn record_press(app: &App, conn: &rusqlite::Connection, record: &domain::NewSession) -> AfterClaim {
-    match hand_start(
-        app.data.auto_review.dispositions.get(&record.key.signal),
-        app.data.in_flight.contains_key(&record.key),
-        app.data.agent_sessions_table,
-    ) {
-        HandStart::AlreadyStarting => AfterClaim::AlreadyStarting,
-        HandStart::Unrecorded => AfterClaim::Open {
-            claimed: None,
-            unrecorded: Some(format!(
-                "this session is not recorded: {}",
-                store::agent_sessions::OTHER_SHAPE
-            )),
-        },
-        HandStart::Record(replace) => after_claim(store::agent_sessions::claim(
-            conn,
-            record,
-            Utc::now(),
-            replace,
-        )),
-    }
-}
-
 /// What the status bar says when a press opens nothing because a start is already running.
 fn already_starting(signal: &domain::pr_id::PrId) -> String {
     format!("hub is already starting a review session on {signal}")
@@ -102,21 +77,20 @@ pub(crate) fn hand_start(
 
 /// Starts a review session on `target` because I pressed `v`.
 ///
-/// It runs on the loop, since I chose that wait by pressing the key. A `review-code` session on a
-/// pending request is recorded before it opens, so it stands for that request and hub starts no
-/// second session on it. The session id goes to Claude Code only when this press wrote the row, so
-/// every id a session starts under is one the record holds. A row whose launch failed, or whose
-/// `launching` row is past the launch deadline, is written over, so `v` retries it. A request whose
-/// session is starting, here or in another hub process, opens nothing, so one request never gets
-/// two sessions.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
-pub(crate) async fn start_by_hand(
+/// What needs no other program is decided on the loop: whether a start for the request is already
+/// running here or in another hub process, in which case nothing opens. The claim on the row, the
+/// launch and writing its outcome run off the loop (#446), and the press's report says what became
+/// of it. A `review-code` session on a pending request is recorded before it opens when its row
+/// can be written, and its session id goes to Claude Code only when this press wrote the row. A row
+/// whose launch failed, or whose `launching` row is past the launch deadline, is written over, so
+/// `v` retries it. A claim that finds another start running opens nothing and says so.
+pub(crate) fn start_by_hand(
     app: &mut App,
-    conn: &rusqlite::Connection,
-    config: &config::Config,
+    keys: &crate::key_launch::Keys,
     target: &PrReviewTarget,
     review: PrReview,
 ) {
+    let config: &config::Config = keys.config;
     let Some(authorship) = crate::authorship(
         app,
         config,
@@ -145,24 +119,91 @@ pub(crate) async fn start_by_hand(
         session,
         &label,
     );
-    let (claimed, mut unrecorded) = match &record {
-        None => (None, None),
-        Some(record) => match record_press(app, conn, record) {
-            AfterClaim::Open {
-                claimed,
-                unrecorded,
-            } => (claimed, unrecorded),
-            AfterClaim::AlreadyStarting => {
+    let recording = match &record {
+        None => None,
+        Some(record) => match hand_start(
+            app.data.auto_review.dispositions.get(&record.key.signal),
+            app.data.in_flight.contains_key(&record.key),
+            app.data.agent_sessions_table,
+        ) {
+            HandStart::AlreadyStarting => {
                 app.ui.flash = Some(already_starting(&record.key.signal));
                 return;
             }
+            start => Some((record.clone(), start)),
         },
+    };
+    let profile = app.profile;
+    let config = std::sync::Arc::clone(keys.config);
+    let target = target.clone();
+    let shown_label = window.label().as_str().to_string();
+    crate::key_launch::spawn(
+        app,
+        keys.launched,
+        shown_label,
+        press(recording, profile, config, target, review, project, window),
+    );
+}
+
+/// The part of a `v` press that waits on other programs: the claim on the row, the launch and
+/// writing its outcome. Returns what the status bar says.
+async fn press(
+    recording: Option<(domain::NewSession, HandStart)>,
+    profile: domain::profile::Profile,
+    config: std::sync::Arc<config::Config>,
+    target: PrReviewTarget,
+    review: PrReview,
+    project: config::Project,
+    window: domain::InvestigationWindow,
+) -> Option<String> {
+    let (conn, claimed, mut unrecorded) = match recording {
+        None => (None, None, None),
+        Some((_, HandStart::Unrecorded)) => (
+            None,
+            None,
+            Some(format!(
+                "this session is not recorded: {}",
+                store::agent_sessions::OTHER_SHAPE
+            )),
+        ),
+        Some((record, HandStart::Record(replace))) => {
+            let claimed = tokio::task::spawn_blocking(move || {
+                let conn = store::status_cache::connect(profile)?;
+                let claim = store::agent_sessions::claim(&conn, &record, Utc::now(), replace);
+                anyhow::Ok((conn, record, claim))
+            })
+            .await;
+            match claimed {
+                Ok(Ok((conn, record, claim))) => match after_claim(claim) {
+                    AfterClaim::AlreadyStarting => {
+                        return Some(already_starting(&record.key.signal));
+                    }
+                    AfterClaim::Open {
+                        claimed,
+                        unrecorded,
+                    } => (Some((conn, record)), claimed, unrecorded),
+                },
+                Ok(Err(err)) => (
+                    None,
+                    None,
+                    Some(format!("this session is not recorded: {err:#}")),
+                ),
+                Err(err) => (
+                    None,
+                    None,
+                    Some(format!("this session is not recorded: {err}")),
+                ),
+            }
+        }
+        Some((_, HandStart::AlreadyStarting)) => {
+            unreachable!("a press whose request is starting opens nothing")
+        }
     };
     let recorded_as = claimed
         .as_ref()
         .map(store::agent_sessions::ClaimedSession::session);
     let result = launch_within_give_up(
-        investigations::pr::review_config(target, review),
+        investigations::pr::review_config(&target, review),
         investigations::LaunchedBy::Keypress(claimed),
         &window,
         investigations::WorktreeSpec::PullRequest {
@@ -170,10 +211,10 @@ pub(crate) async fn start_by_hand(
             number: target.number,
             head_branch: target.head_branch.clone(),
         },
-        config,
+        &config,
     )
     .await;
-    if let (Some(session), Some(record)) = (recorded_as, &record) {
+    if let (Some(session), Some((conn, record))) = (recorded_as, &conn) {
         let outcome: LaunchOutcome = outcome_of(&result);
         match store::agent_sessions::record_outcome(conn, &record.key, session, &outcome) {
             Ok(store::agent_sessions::Recorded::Written) => {}
@@ -189,12 +230,11 @@ pub(crate) async fn start_by_hand(
             }
         }
     }
-    let notice = terminal::launch_notice(result);
-    app.ui.flash = match (notice, unrecorded) {
+    match (terminal::launch_notice(result), unrecorded) {
         (Some(notice), Some(unrecorded)) => Some(format!("{notice} · {unrecorded}")),
         (Some(notice), None) | (None, Some(notice)) => Some(notice),
-        (None, None) => app.ui.flash.take(),
-    };
+        (None, None) => None,
+    }
 }
 
 #[cfg(test)]
