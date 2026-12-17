@@ -44,6 +44,8 @@ pub mod investigation_prompt;
 pub mod investigation_window;
 /// GitHub and Linear issue types and label helpers.
 pub mod issue;
+/// Jira Cloud issues and the site and projects hub reads them from.
+pub mod jira;
 /// Whether hub removes a worktree, from what its checks found.
 pub mod keep_or_remove;
 /// The credential values a failure reason must never contain.
@@ -106,7 +108,9 @@ pub mod session_record;
 pub mod shell_words;
 /// A source that failed during a refresh, and why, in a form safe to log and store.
 pub mod source_failure;
-/// Which sources a refresh heard from, and which failed.
+/// A fault a source recovered from while still answering.
+pub mod source_note;
+/// Which sources a refresh heard from, which failed, and what they recovered from.
 pub mod source_outcomes;
 /// What the terminal around the TUI last said about the tabs open in it.
 pub mod terminal_view;
@@ -148,6 +152,7 @@ pub use investigation_mcp_servers::*;
 pub use investigation_prompt::*;
 pub use investigation_window::*;
 pub use issue::*;
+pub use jira::*;
 pub use keep_or_remove::*;
 pub use loki::*;
 pub use pr::*;

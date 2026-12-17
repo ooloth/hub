@@ -6,6 +6,8 @@ use clap::{Parser, Subcommand};
 
 /// The terms banned from hub, and finding them in text.
 mod banned_terms;
+/// The commit-msg check of a commit's message.
+mod commit_msg;
 /// Running hub-daemon under launchd.
 mod daemon_agent;
 mod gh_post_guard;
@@ -53,10 +55,11 @@ enum Command {
     CheckStagedTerms,
     /// Commit-msg check: refuse a commit whose message holds a banned term.
     ///
-    /// Reads the message file git names, and finds the list as `check-staged-terms` does. Passes
-    /// when there is no list.
-    CheckCommitMessage {
-        /// The file git wrote the commit message to.
+    /// Reads the message file git hands the hook, without its comment lines or the diff
+    /// `git commit -v` adds, and finds the list beside the main checkout. Passes when there is no
+    /// list.
+    CheckCommitMsg {
+        /// The commit message file.
         message: PathBuf,
     },
     /// What `just check` runs first: fail when a git hook `prek.toml` declares is not installed
@@ -94,7 +97,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::GuardGhPosts { banned_terms } => gh_post_guard::run(&banned_terms),
         Command::CheckStagedTerms => staged_terms::run(),
-        Command::CheckCommitMessage { message } => staged_terms::run_message(&message),
+        Command::CheckCommitMsg { message } => commit_msg::run(&message),
         Command::CheckPrekHooks => prek_hooks::run(),
         Command::Daemon { command } => daemon_agent::run(&command),
         Command::LintConfigurations => lint_configurations::run(),

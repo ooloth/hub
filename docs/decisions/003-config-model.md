@@ -1,5 +1,8 @@
 # 003 — Config model: hub.toml for structure and credentials
 
+> Amended 2026-12-17: `[jira]` joins `hub.toml`'s top-level tables, and `github_username` and
+> `jira_email` are named as the credentials written as plain text (#349).
+
 ## Context
 
 Hub runs on multiple devices with different projects active on each (work
@@ -16,9 +19,12 @@ One gitignored config file with a committed example:
 `[credentials]` for secrets, `[[project]]` for codebases, `[monitor]` for
 non-project observations, `[investigation]` for what every investigation on a
 device receives, and `[prs]` for the pull request author lists every
-`github-prs` workflow shares. Credential values are either plain strings or
+`github-prs` workflow shares. `[jira]` names the Jira Cloud site and the
+projects whose issues hub reads; it sits outside `[[project]]` because one Jira
+project spans many repositories. Credential values are either plain strings or
 1Password references (`op://Vault/Item/field`), resolved at startup via
-`op read`. No separate `.env` file or `op run` wrapper is needed.
+`op read`, except `github_username` and `jira_email`, which are plain text. No
+separate `.env` file or `op run` wrapper is needed.
 
 ### Projects
 

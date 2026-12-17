@@ -1,11 +1,10 @@
-//! The commit-time checks: nothing staged, and no commit message, contains a term banned from
-//! hub.
+//! The commit-time check: nothing staged contains a term banned from hub.
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use anyhow::{bail, Context, Result};
 
-use crate::banned_terms::{self, Hit, TermList};
+use crate::banned_terms::{self, banned_terms_path, Hit, TermList};
 use crate::scanned_text::{ScannedText, TextOrigin};
 
 /// What a commit's staged content holds.
@@ -19,20 +18,18 @@ pub(crate) enum StagedTerms {
     },
 }
 
-/// Where the banned-terms list lives for the repository whose shared git directory is
-/// `common_dir`: beside the main checkout, which a worktree's own top level is not.
-pub(crate) fn banned_terms_path(common_dir: &Path) -> PathBuf {
-    let checkout = common_dir.parent().unwrap_or(common_dir);
-    let beside = checkout.parent().unwrap_or(checkout);
-    beside.join("hub-private/scripts/blocked-terms.txt")
-}
-
 /// Checks what is staged in the repository at `repo`.
 ///
 /// # Errors
 /// Returns an error when git cannot report what is staged.
 pub(crate) fn check(repo: &Path) -> Result<StagedTerms> {
-    let TermList::Present(terms) = term_list(repo)? else {
+    let common_dir = git_text(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let TermList::Present(terms) =
+        banned_terms::load(&banned_terms_path(Path::new(common_dir.trim())))?
+    else {
         return Ok(StagedTerms::Clean);
     };
 
@@ -53,56 +50,14 @@ pub(crate) fn check(repo: &Path) -> Result<StagedTerms> {
         });
     }
 
-    Ok(findings(&terms, &texts))
-}
-
-/// The banned-terms list for the repository at `repo`, found beside its main checkout.
-fn term_list(repo: &Path) -> Result<TermList> {
-    let common_dir = git_text(
-        repo,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    banned_terms::load(&banned_terms_path(Path::new(common_dir.trim())))
-}
-
-/// What `texts` hold of `terms`.
-fn findings(terms: &banned_terms::BannedTerms, texts: &[ScannedText]) -> StagedTerms {
-    let mut hits = terms.find_hits(texts).into_iter();
-    match hits.next() {
+    let mut hits = terms.find_hits(&texts).into_iter();
+    Ok(match hits.next() {
         Some(first) => StagedTerms::Found {
             first,
             rest: hits.collect(),
         },
         None => StagedTerms::Clean,
-    }
-}
-
-/// Checks the commit message git wrote to `message`, for the repository at `repo`.
-///
-/// # Errors
-/// Returns an error when git cannot report the repository's directory or `message` cannot be
-/// read.
-pub(crate) fn check_message(repo: &Path, message: &Path) -> Result<StagedTerms> {
-    let TermList::Present(terms) = term_list(repo)? else {
-        return Ok(StagedTerms::Clean);
-    };
-    let text = std::fs::read_to_string(message)
-        .with_context(|| format!("failed to read the commit message at {}", message.display()))?;
-    Ok(findings(
-        &terms,
-        &[ScannedText {
-            origin: TextOrigin::CommitMessage,
-            text,
-        }],
-    ))
-}
-
-/// Runs the message check, as the `commit-msg` hook does with the file git names.
-pub(crate) fn run_message(message: &Path) -> ExitCode {
-    let outcome = std::env::current_dir()
-        .context("failed to read the current directory")
-        .and_then(|dir| check_message(&dir, message));
-    report(outcome, "the commit message contains", "the commit message")
+    })
 }
 
 /// Runs the check on the repository in the current directory, as the pre-commit hook does.
@@ -110,16 +65,10 @@ pub(crate) fn run() -> ExitCode {
     let outcome = std::env::current_dir()
         .context("failed to read the current directory")
         .and_then(|dir| check(&dir));
-    report(outcome, "staged files contain", "staged content")
-}
-
-/// Prints what a check found and turns it into the hook's exit code. `holder` says what held the
-/// term and `checked` what was being checked.
-fn report(outcome: Result<StagedTerms>, holder: &str, checked: &str) -> ExitCode {
     match outcome {
         Ok(StagedTerms::Clean) => ExitCode::SUCCESS,
         Ok(StagedTerms::Found { first, rest }) => {
-            eprintln!("error: {holder} a term banned from the public hub repo:");
+            eprintln!("error: staged files contain a term banned from the public hub repo:");
             for hit in std::iter::once(&first).chain(&rest) {
                 eprintln!("  {}: \"{}\"", hit.origin, hit.term);
             }
@@ -127,7 +76,7 @@ fn report(outcome: Result<StagedTerms>, holder: &str, checked: &str) -> ExitCode
             ExitCode::FAILURE
         }
         Err(error) => {
-            eprintln!("error: could not check {checked} for banned terms: {error:#}");
+            eprintln!("error: could not check staged content for banned terms: {error:#}");
             ExitCode::FAILURE
         }
     }
@@ -202,9 +151,7 @@ mod tests {
                 .chain(rest)
                 .map(|hit| match &hit.origin {
                     TextOrigin::File(path) => path.clone(),
-                    TextOrigin::Command | TextOrigin::CommitMessage => {
-                        panic!("a staged hit must name its file")
-                    }
+                    TextOrigin::Command => panic!("a staged hit must name its file"),
                 })
                 .collect(),
             StagedTerms::Clean => vec![],
@@ -308,72 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn the_list_lives_beside_the_checkout_that_owns_the_git_directory() {
-        assert_eq!(
-            banned_terms_path(Path::new("/code/hub/.git")),
-            PathBuf::from("/code/hub-private/scripts/blocked-terms.txt")
-        );
-    }
-
-    #[test]
     fn without_a_list_everything_passes() {
         let repo = Checkouts::new();
         std::fs::remove_dir_all(repo.parent.path().join("hub-private")).unwrap();
         repo.stage("notes.md", "alpha");
 
         assert_eq!(check(&repo.hub()).unwrap(), StagedTerms::Clean);
-    }
-
-    /// Writes `message` where git hands a commit message to the `commit-msg` hook.
-    fn commit_message(repo: &Checkouts, message: &str) -> PathBuf {
-        let path = repo.hub().join(".git/COMMIT_EDITMSG");
-        std::fs::write(&path, message).unwrap();
-        path
-    }
-
-    #[test]
-    fn a_commit_message_with_a_banned_term_is_found() {
-        let repo = Checkouts::new();
-        let message = commit_message(&repo, "fix the Alpha thing\n");
-
-        let outcome = check_message(&repo.hub(), &message).unwrap();
-
-        let StagedTerms::Found { first, rest } = outcome else {
-            panic!("the message holds a banned term");
-        };
-        assert_eq!(first.origin, TextOrigin::CommitMessage);
-        assert_eq!(first.term.to_string(), TERM);
-        assert_eq!(rest.len(), 0);
-    }
-
-    #[test]
-    fn a_clean_commit_message_passes() {
-        let repo = Checkouts::new();
-        let message = commit_message(&repo, "fix the thing\n");
-
-        assert_eq!(
-            check_message(&repo.hub(), &message).unwrap(),
-            StagedTerms::Clean
-        );
-    }
-
-    #[test]
-    fn without_a_list_every_commit_message_passes() {
-        let repo = Checkouts::new();
-        std::fs::remove_dir_all(repo.parent.path().join("hub-private")).unwrap();
-        let message = commit_message(&repo, "alpha\n");
-
-        assert_eq!(
-            check_message(&repo.hub(), &message).unwrap(),
-            StagedTerms::Clean
-        );
-    }
-
-    #[test]
-    fn a_commit_message_that_cannot_be_read_fails_the_check() {
-        let repo = Checkouts::new();
-
-        assert!(check_message(&repo.hub(), &repo.hub().join("missing")).is_err());
     }
 
     #[test]

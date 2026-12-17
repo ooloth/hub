@@ -13,6 +13,9 @@ pub mod investigation;
 /// `hub.toml` as read, before any credential is resolved.
 pub mod config_file;
 
+/// The `[jira]` table and the credentials it needs.
+pub mod jira;
+
 /// Starting `op` as an ordinary child or as one that answers for itself.
 mod op_process;
 

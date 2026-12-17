@@ -163,6 +163,34 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
         }
       },
       {
+        "Jira": {
+          "age": 345600,
+          "assignee": {
+            "Someone": "Alice"
+          },
+          "due": "2026-12-24",
+          "issue_type": "Bug",
+          "key": "PROJ-12",
+          "labels": [
+            "frontend"
+          ],
+          "parent": {
+            "key": "PROJ-1",
+            "summary": "an epic"
+          },
+          "priority": "High",
+          "status": {
+            "category": "InProgress",
+            "name": "In Review"
+          },
+          "summary": "a jira issue",
+          "team_order": {
+            "Ranked": 3
+          },
+          "url": "https://example.atlassian.net/browse/PROJ-12"
+        }
+      },
+      {
         "Loki": {
           "age": 120,
           "env": "prod",
@@ -237,5 +265,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 28
+  "schema_version": 29
 }

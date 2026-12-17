@@ -2,7 +2,7 @@
 # Run `prek install` once after cloning to wire up the git hooks.
 # Run `just check` to autofix what taplo, rustfmt and clippy flag.
 
-# Without pre-push here, `prek install` skips the hooks staged for pre-push below.
+# Without commit-msg and pre-push here, `prek install` skips the hooks staged for them below.
 default_install_hook_types = ["commit-msg", "pre-commit", "pre-push"]
 
 [[repos]]
@@ -22,7 +22,7 @@ default_install_hook_types = ["commit-msg", "pre-commit", "pre-push"]
       "pre-push",
     ] },
     { id = "check-banned-terms", name = "check banned terms", entry = "cargo run -q -p scripts -- check-staged-terms", language = "system", pass_filenames = false },
-    { id = "check-banned-terms-in-message", name = "check banned terms in the commit message", entry = "cargo run -q -p scripts -- check-commit-message", language = "system", stages = [
+    { id = "check-commit-msg", name = "check the commit message for banned terms", entry = "cargo run -q -p scripts -- check-commit-msg", language = "system", pass_filenames = true, stages = [
       "commit-msg",
     ] },
     { id = "clippy", name = "cargo clippy", entry = "just lint", language = "system", pass_filenames = false },
