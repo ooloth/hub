@@ -274,9 +274,34 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
             Ok(vec![])
         }
         Msg::TerminalPolled { poll, view } => {
+            let mut effects = Vec::new();
+            let settled: Vec<(domain::SessionKey, domain::AfterListing)> = app
+                .data
+                .in_flight
+                .iter()
+                .map(|(key, launch)| (key.clone(), launch.after_listing(poll, &view)))
+                .collect();
+            for (key, after) in settled {
+                match after {
+                    domain::AfterListing::StillAwaiting => {}
+                    domain::AfterListing::Seen => {
+                        let _ = app.data.in_flight.remove(&key);
+                    }
+                    domain::AfterListing::Vanished { session } => {
+                        let _ = app.data.in_flight.remove(&key);
+                        effects.push(Effect::RecordOutcome {
+                            key,
+                            session,
+                            outcome: domain::LaunchOutcome::Failed(
+                                domain::CLOSED_AT_ONCE.to_string(),
+                            ),
+                        });
+                    }
+                }
+            }
             app.data.terminal = view;
-            app.data.awaiting_listing.retain(|_, first| *first > poll);
-            Ok(vec![Effect::AutoReview])
+            effects.push(Effect::AutoReview);
+            Ok(effects)
         }
         Msg::LaunchFinished(report) => {
             let crate::auto_review::LaunchReport {
@@ -284,17 +309,26 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
                 session,
                 result,
             } = report;
+            let launch = app.data.in_flight.remove(&key);
             assert!(
-                app.data.in_flight.remove(&key),
-                "a start reports back only for a key it marked in flight"
+                launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.phase == domain::LaunchPhase::Running),
+                "a start reports back only for a launch it marked in flight and still running"
             );
             match result {
                 crate::auto_review::StartResult::Launched(outcome) => {
-                    if outcome == domain::LaunchOutcome::Opened {
-                        let _ = app
-                            .data
-                            .awaiting_listing
-                            .insert(key.clone(), app.data.polls_started + 1);
+                    if let (domain::LaunchOutcome::Opened, Some(launch)) = (&outcome, launch) {
+                        let _ = app.data.in_flight.insert(
+                            key.clone(),
+                            domain::SessionLaunchInFlight {
+                                window_label: launch.window_label,
+                                phase: domain::LaunchPhase::AwaitingListing {
+                                    session,
+                                    first_poll: app.data.polls_started + 1,
+                                },
+                            },
+                        );
                     }
                     Ok(vec![
                         Effect::RecordOutcome {
@@ -1949,15 +1983,75 @@ mod tests {
         domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap()
     }
 
+    const LAUNCHED_LABEL: &str = "hub#7 (alice): review-code";
+
+    /// Marks the start for `launched()` in flight, as the executor does when it hands it out.
+    fn fly(app: &mut App) {
+        let _ = app.data.in_flight.insert(
+            launched(),
+            domain::SessionLaunchInFlight {
+                window_label: LAUNCHED_LABEL.to_string(),
+                phase: domain::LaunchPhase::Running,
+            },
+        );
+    }
+
+    /// Reports `launched()`'s window open, with `polls` listings already started.
+    fn reported_open(app: &mut App, polls: u64) {
+        fly(app);
+        app.data.polls_started = polls;
+        let _ = handle_msg(
+            app,
+            Msg::LaunchFinished(crate::auto_review::LaunchReport {
+                key: launched(),
+                session: session(),
+                result: crate::auto_review::StartResult::Launched(domain::LaunchOutcome::Opened),
+            }),
+        )
+        .unwrap();
+    }
+
+    fn polled_with(app: &mut App, poll: u64, open: &[&str]) -> Vec<Effect> {
+        let view = domain::TerminalView::Known(domain::OpenTabs::new(
+            open.iter().map(|label| ((*label).to_string(), None)),
+        ));
+        handle_msg(app, Msg::TerminalPolled { poll, view }).unwrap()
+    }
+
     fn polled(app: &mut App, poll: u64) {
-        let view = domain::TerminalView::Known(domain::OpenTabs::default());
-        let _ = handle_msg(app, Msg::TerminalPolled { poll, view }).unwrap();
+        let _ = polled_with(app, poll, &[]);
+    }
+
+    /// A session that opened and was gone before a listing could show its tab is recorded as a
+    /// failed start, so its row says it failed rather than that I closed it.
+    #[test]
+    fn a_session_gone_by_the_first_listing_after_its_report_is_recorded_failed() {
+        let mut app = App::default();
+        reported_open(&mut app, 4);
+        let effects = polled_with(&mut app, 5, &[]);
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                Effect::RecordOutcome { key, session: id, outcome: domain::LaunchOutcome::Failed(reason) },
+                Effect::AutoReview
+            ] if *key == launched() && *id == session() && reason == domain::CLOSED_AT_ONCE
+        ));
+        assert_eq!(app.data.in_flight, std::collections::HashMap::new());
+    }
+
+    #[test]
+    fn a_session_the_first_listing_after_its_report_shows_leaves_flight_unrecorded() {
+        let mut app = App::default();
+        reported_open(&mut app, 4);
+        let effects = polled_with(&mut app, 5, &[LAUNCHED_LABEL]);
+        assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
+        assert_eq!(app.data.in_flight, std::collections::HashMap::new());
     }
 
     #[test]
     fn a_launch_that_reports_back_has_its_outcome_recorded() {
         let mut app = App::default();
-        let _ = app.data.in_flight.insert(launched());
+        fly(&mut app);
         let effects = handle_msg(
             &mut app,
             Msg::LaunchFinished(crate::auto_review::LaunchReport {
@@ -1982,28 +2076,18 @@ mod tests {
     #[test]
     fn an_opened_launch_stays_in_flight_until_a_listing_started_after_its_report() {
         let mut app = App::default();
-        let _ = app.data.in_flight.insert(launched());
-        app.data.polls_started = 4;
-        let _ = handle_msg(
-            &mut app,
-            Msg::LaunchFinished(crate::auto_review::LaunchReport {
-                key: launched(),
-                session: session(),
-                result: crate::auto_review::StartResult::Launched(domain::LaunchOutcome::Opened),
-            }),
-        )
-        .unwrap();
-        assert!(app.data.launches_in_flight().contains(&launched()));
+        reported_open(&mut app, 4);
+        assert!(app.data.in_flight.contains_key(&launched()));
         polled(&mut app, 4);
-        assert!(app.data.launches_in_flight().contains(&launched()));
+        assert!(app.data.in_flight.contains_key(&launched()));
         polled(&mut app, 5);
-        assert!(!app.data.launches_in_flight().contains(&launched()));
+        assert!(!app.data.in_flight.contains_key(&launched()));
     }
 
     #[test]
     fn a_failed_launch_leaves_flight_at_once() {
         let mut app = App::default();
-        let _ = app.data.in_flight.insert(launched());
+        fly(&mut app);
         let _ = handle_msg(
             &mut app,
             Msg::LaunchFinished(crate::auto_review::LaunchReport {
@@ -2015,7 +2099,7 @@ mod tests {
             }),
         )
         .unwrap();
-        assert!(app.data.launches_in_flight().is_empty());
+        assert_eq!(app.data.in_flight, std::collections::HashMap::new());
     }
 
     /// A start that could not check its window or write its row pauses automatic reviews, with
@@ -2025,7 +2109,7 @@ mod tests {
     #[case::a_window_already_open_does_not(false)]
     fn only_a_start_refused_by_an_error_pauses_automatic_reviews(#[case] error: bool) {
         let mut app = App::default();
-        let _ = app.data.in_flight.insert(launched());
+        fly(&mut app);
         let trouble = domain::StartTrouble {
             at: chrono::Utc::now(),
             reason: "attempt to write a readonly database".to_string(),
@@ -2045,7 +2129,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
-        assert!(app.data.launches_in_flight().is_empty());
+        assert_eq!(app.data.in_flight, std::collections::HashMap::new());
         assert_eq!(app.data.start_trouble, error.then_some(trouble));
     }
 

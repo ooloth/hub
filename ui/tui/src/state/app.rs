@@ -35,12 +35,9 @@ pub(crate) struct DataState {
     pub(crate) terminal: domain::TerminalView,
     /// What automatic reviews last decided: the mode and each request's disposition.
     pub(crate) auto_review: domain::AutoReviewView,
-    /// The sessions this TUI is launching whose launch has not reported back.
-    pub(crate) in_flight: std::collections::HashSet<domain::SessionKey>,
-    /// Sessions whose launch reported its window open, each with the number of the first listing
-    /// of the terminal that started after the report. Until that listing answers, the tab may not
-    /// be in the view yet, so the session still counts as in flight.
-    pub(crate) awaiting_listing: std::collections::HashMap<domain::SessionKey, u64>,
+    /// The automatic session launches this TUI has started and not yet seen settle.
+    pub(crate) in_flight:
+        std::collections::HashMap<domain::SessionKey, domain::SessionLaunchInFlight>,
     /// How many listings of the terminal have started.
     pub(crate) polls_started: u64,
     /// The last automatic start that could not check its window or write its row, which pauses
@@ -52,18 +49,6 @@ pub(crate) struct DataState {
     /// Whether the record of agent sessions can be written. Another shape leaves sessions
     /// unrecorded rather than dropping the history (decision 037).
     pub(crate) agent_sessions_table: store::agent_sessions::TableShape,
-}
-
-impl DataState {
-    /// The sessions `domain::decide` treats as in flight: launches that have not reported back,
-    /// and windows reported open that no listing since has had the chance to show.
-    pub(crate) fn launches_in_flight(&self) -> std::collections::HashSet<domain::SessionKey> {
-        self.in_flight
-            .iter()
-            .chain(self.awaiting_listing.keys())
-            .cloned()
-            .collect()
-    }
 }
 
 #[derive(Debug, Default)]

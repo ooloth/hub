@@ -1,7 +1,7 @@
 //! One named case for each rule `decide` follows: how a disposition derives from its inputs, and
 //! the mode.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{TimeZone, Utc};
 use rstest::rstest;
@@ -11,9 +11,9 @@ use crate::pr_id::PrId;
 use crate::{
     AgentSessionId, AgentStatus, AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMaxSessions,
     AutoReviewMode, AutoReviewRules, AutoReviewSwitch, Disposition, GitHubAssociation,
-    LaunchOutcome, ManualReason, OpenTabs, PauseReason, PrKind, RecordState, RepoSlug,
-    ReviewRequest, ReviewRequestId, SessionKey, SessionRecord, SessionTrigger, StartedBy,
-    TerminalProblem, TerminalView, TrustedAuthor,
+    LaunchOutcome, LaunchPhase, ManualReason, OpenTabs, PauseReason, PrKind, RecordState, RepoSlug,
+    ReviewRequest, ReviewRequestId, SessionKey, SessionLaunchInFlight, SessionRecord,
+    SessionTrigger, StartedBy, TerminalProblem, TerminalView, TrustedAuthor,
 };
 
 fn hub() -> RepoSlug {
@@ -111,10 +111,21 @@ fn snapshot(
         config: config(3),
         terminal,
         record: RecordState::Readable(records),
-        in_flight: HashSet::new(),
+        in_flight: HashMap::new(),
         now: now(),
         start_trouble: None,
     }
+}
+
+/// Marks the automatic launch for pull request `number`'s request as in flight in this TUI.
+fn fly(snapshot: &mut AutoReviewSnapshot, number: u64) {
+    let _ = snapshot.in_flight.insert(
+        key(number),
+        SessionLaunchInFlight {
+            window_label: label(number),
+            phase: LaunchPhase::Running,
+        },
+    );
 }
 
 fn disposition_of(snapshot: &AutoReviewSnapshot, number: u64) -> Option<Disposition> {
@@ -178,7 +189,7 @@ fn a_recorded_requests_disposition_derives_from_its_outcome_its_tab_and_its_laun
         tabs(open),
     );
     if in_flight {
-        let _ = snapshot.in_flight.insert(key(12));
+        fly(&mut snapshot, 12);
     }
     assert_eq!(disposition_of(&snapshot, 12), Some(expected));
 }
@@ -194,7 +205,7 @@ fn an_opened_launch_the_terminal_has_not_listed_yet_reads_starting_and_holds_its
         tabs(&[]),
     );
     snapshot.config = config(1);
-    let _ = snapshot.in_flight.insert(key(12));
+    fly(&mut snapshot, 12);
     let view = decide(&snapshot);
     assert_eq!(view.dispositions.get(&pr(12)), Some(&Disposition::Starting));
     assert_eq!(view.starts, vec![]);
@@ -275,7 +286,7 @@ fn while_paused_an_opened_launch_awaiting_a_listing_reads_starting() {
         vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)],
         TerminalView::Unavailable(TerminalProblem::no_terminal()),
     );
-    let _ = snapshot.in_flight.insert(key(12));
+    fly(&mut snapshot, 12);
     assert_eq!(disposition_of(&snapshot, 12), Some(Disposition::Starting));
 }
 
@@ -398,8 +409,66 @@ fn a_launch_in_flight_holds_its_place_under_the_limit() {
         tabs(&[]),
     );
     snapshot.config = config(1);
-    let _ = snapshot.in_flight.insert(key(12));
+    fly(&mut snapshot, 12);
     assert_eq!(decide(&snapshot).starts, vec![]);
+}
+
+/// A start is handed out and marked in flight before its row is written, off the loop. Until the
+/// row exists, the start still reads starting, holds its place under the limit, and is not handed
+/// out again.
+#[test]
+fn a_start_in_flight_before_its_row_is_written_reads_starting_and_holds_its_place() {
+    let mut snapshot = snapshot(vec![asked(12, 0), asked(20, 5)], vec![], tabs(&[]));
+    snapshot.config = config(1);
+    fly(&mut snapshot, 12);
+    let view = decide(&snapshot);
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(view.dispositions.get(&pr(12)), Some(&Disposition::Starting));
+    assert_eq!(
+        view.dispositions.get(&pr(20)),
+        Some(&Disposition::Queued { position: 1 })
+    );
+}
+
+/// A pause stops new starts and nothing else: a session whose tab the terminal lists still shows
+/// what it is doing, and only a pause that cannot see the tabs leaves the request for me.
+#[rstest]
+#[case::paused_by_a_start_that_could_not_be_written(
+    tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    RecordState::Readable(vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)]),
+    true,
+    Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }
+)]
+#[case::paused_by_an_unreadable_record(
+    tabs(&[(12, Some(AgentStatus::Reviewing))]),
+    RecordState::Unreadable("another shape".to_string()),
+    false,
+    Disposition::Open { status: AgentStatus::Reviewing, by: None }
+)]
+#[case::paused_by_a_terminal_that_cannot_be_listed(
+    TerminalView::Unavailable(TerminalProblem::no_terminal()),
+    RecordState::Readable(vec![record(12, StartedBy::Auto, LaunchOutcome::Opened)]),
+    false,
+    Disposition::manual(ManualReason::Paused)
+)]
+fn while_paused_an_open_session_shows_its_status_when_the_tabs_are_known(
+    #[case] terminal: TerminalView,
+    #[case] record: RecordState,
+    #[case] start_trouble: bool,
+    #[case] expected: Disposition,
+) {
+    let mut snapshot = snapshot(vec![asked(12, 0)], vec![], terminal);
+    snapshot.record = record;
+    if start_trouble {
+        snapshot.start_trouble = Some(StartTrouble {
+            at: now(),
+            reason: "attempt to write a readonly database".to_string(),
+        });
+    }
+    let view = decide(&snapshot);
+    assert!(matches!(view.mode, AutoReviewMode::Paused(_)));
+    assert_eq!(view.starts, vec![]);
+    assert_eq!(view.dispositions.get(&pr(12)), Some(&expected));
 }
 
 #[test]
@@ -473,7 +542,7 @@ fn the_mode_follows_the_switch_the_terminal_and_the_record(
         },
         terminal,
         record,
-        in_flight: HashSet::new(),
+        in_flight: HashMap::new(),
         now: now(),
         start_trouble: None,
     };

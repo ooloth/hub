@@ -81,7 +81,7 @@ pub(crate) fn run(
         },
         terminal: app.data.terminal.clone(),
         record,
-        in_flight: app.data.launches_in_flight(),
+        in_flight: app.data.in_flight.clone(),
         now: Utc::now(),
         start_trouble: app.data.start_trouble.clone(),
     });
@@ -133,7 +133,13 @@ fn start_one(
         start.key(),
         "the row an automatic start writes is the request decide chose"
     );
-    let _ = app.data.in_flight.insert(session.key.clone());
+    let _ = app.data.in_flight.insert(
+        session.key.clone(),
+        domain::SessionLaunchInFlight {
+            window_label: start.window_label.clone(),
+            phase: domain::LaunchPhase::Running,
+        },
+    );
 
     let launch_config = investigations::pr::review_config(&target, PrReview::ReviewPeer);
     let spec = investigations::WorktreeSpec::PullRequest {

@@ -38,7 +38,7 @@ pub(crate) enum AfterClaim {
 fn record_press(app: &App, conn: &rusqlite::Connection, record: &domain::NewSession) -> AfterClaim {
     match hand_start(
         app.data.auto_review.dispositions.get(&record.key.signal),
-        app.data.launches_in_flight().contains(&record.key),
+        app.data.in_flight.contains_key(&record.key),
         app.data.agent_sessions_table,
     ) {
         HandStart::AlreadyStarting => AfterClaim::AlreadyStarting,

@@ -1,10 +1,11 @@
 //! `decide` driven through random runs of events: requests, re-requests, pull requests leaving
 //! the list, tabs opening and closing, launches succeeding, failing or interrupted, restarts, a
-//! second TUI on the same record launching sessions of its own, and time passing beyond the launch
-//! deadline.
+//! second TUI on the same record launching sessions of its own, starts that could not be written
+//! pausing automatic reviews, and time passing beyond the launch deadline.
 //!
-//! The model plays the executor's part as `ui/tui/src/auto_review/executor.rs` does: each start's window is checked
-//! vacant, its row is written `launching`, and its launch is in flight until it reports back. After
+//! The model plays the executor's part as `ui/tui/src/auto_review/executor.rs` does: each start is
+//! in flight from the moment it is handed out, its row is written `launching` later, off the loop,
+//! and its launch is in flight until it reports back. After
 //! every decision it checks what automatic reviews promise (decisions 036 and 037), and `decide`
 //! checks its own assertions on every call.
 
@@ -49,6 +50,11 @@ enum Event {
     OtherTuiClaims,
     /// The second TUI's oldest launch reports back.
     OtherTuiFinishes { opened: bool },
+    /// The oldest start handed out whose row is not written yet writes it, or finds the row
+    /// already taken, or reports back refused before writing it.
+    Claims { refused: bool },
+    /// A start could not check its window or write its row, which pauses automatic reviews.
+    StartTrouble,
     /// Time passes beyond the launch deadline.
     TimePasses,
     /// The loop runs `decide` and starts what it says.
@@ -66,6 +72,8 @@ fn event() -> impl Strategy<Value = Event> {
         1 => Just(Event::Restart),
         1 => Just(Event::OtherTuiClaims),
         1 => any::<bool>().prop_map(|opened| Event::OtherTuiFinishes { opened }),
+        3 => prop::bool::weighted(0.2).prop_map(|refused| Event::Claims { refused }),
+        1 => Just(Event::StartTrouble),
         1 => Just(Event::TimePasses),
         4 => Just(Event::Tick),
     ]
@@ -90,6 +98,10 @@ struct World {
     /// Each open tab, with the launch that opened it, `None` for one I opened by hand.
     tabs: BTreeMap<String, Option<SessionKey>>,
     in_flight: Vec<SessionKey>,
+    /// Starts this TUI has handed out whose rows are not written yet.
+    unclaimed: Vec<super::AutoStart>,
+    /// When a start last could not check its window or write its row.
+    trouble: Option<DateTime<Utc>>,
     /// Launches the second TUI is running, which this TUI has no record of in flight.
     other_in_flight: Vec<SessionKey>,
 }
@@ -126,12 +138,48 @@ impl World {
         }
     }
 
+    /// Whether pull request `pr`'s window is one a start handed out here is about to open.
+    fn unclaimed_label(&self, label: &str) -> bool {
+        self.unclaimed
+            .iter()
+            .any(|start| start.window_label == label)
+    }
+
     /// Whether `row`'s launch is still running in either TUI.
     fn really_launching(&self, row: &SessionRecord) -> bool {
         self.in_flight.contains(&row.key) || self.other_in_flight.contains(&row.key)
     }
 
     fn snapshot(&self) -> AutoReviewSnapshot {
+        let mut snapshot = self.snapshot_from_the_record();
+        snapshot.in_flight = self
+            .in_flight
+            .iter()
+            .map(|key| (key.clone(), label(key.signal.number)))
+            .chain(
+                self.unclaimed
+                    .iter()
+                    .map(|start| (start.key(), start.window_label.clone())),
+            )
+            .map(|(key, window_label)| {
+                (
+                    key,
+                    crate::SessionLaunchInFlight {
+                        window_label,
+                        phase: crate::LaunchPhase::Running,
+                    },
+                )
+            })
+            .collect();
+        snapshot.start_trouble = self.trouble.map(|at| super::StartTrouble {
+            at,
+            reason: "attempt to write a readonly database".to_string(),
+        });
+        snapshot
+    }
+
+    /// What a hub process with none of this TUI's launches in flight reads: the second TUI.
+    fn snapshot_from_the_record(&self) -> AutoReviewSnapshot {
         AutoReviewSnapshot {
             candidates: self.listed.values().cloned().collect(),
             config: AutoReviewConfig {
@@ -147,7 +195,7 @@ impl World {
                     .map(|tab| (tab.clone(), Some(AgentStatus::Reviewing))),
             )),
             record: RecordState::Readable(self.records.clone()),
-            in_flight: self.in_flight.iter().cloned().collect(),
+            in_flight: std::collections::HashMap::new(),
             now: self.now(),
             start_trouble: None,
         }
@@ -237,20 +285,45 @@ impl World {
             }
             &Event::LaunchFinishes { opened } => self.finish(false, opened),
             &Event::OtherTuiFinishes { opened } => self.finish(true, opened),
+            &Event::Claims { refused } => self.claim_oldest(refused),
+            Event::StartTrouble => self.trouble = Some(self.now()),
             Event::TimePasses => self.advance(7),
-            Event::Restart => self.in_flight.clear(),
+            Event::Restart => {
+                self.in_flight.clear();
+                self.unclaimed.clear();
+            }
             // The other TUI decides from the same record, so it claims what `decide` would start
-            // there; a claim only adds a row no other has.
+            // there; a claim only adds a row no other has. It cannot see a start this TUI has
+            // handed out but not written yet, so claiming then can take the two TUIs past the
+            // limit together (#489). That race is left out here: the limit is checked as each TUI
+            // can enforce it.
+            Event::OtherTuiClaims if !self.unclaimed.is_empty() => {}
             Event::OtherTuiClaims => {
-                let view = decide(&self.snapshot());
+                let view = decide(&self.snapshot_from_the_record());
                 if let Some(start) = view.starts.first().cloned() {
-                    self.claim(&start);
-                    self.other_in_flight.push(start.key());
+                    if self.records.iter().all(|row| row.key != start.key()) {
+                        self.claim(&start);
+                        self.other_in_flight.push(start.key());
+                    }
                 }
             }
             Event::Tick => self.tick()?,
         }
         Ok(())
+    }
+
+    /// Writes the row of the oldest start handed out here, as its task does off the loop, unless
+    /// the start is refused first or another TUI already holds the row.
+    fn claim_oldest(&mut self, refused: bool) {
+        if self.unclaimed.is_empty() {
+            return;
+        }
+        let start = self.unclaimed.remove(0);
+        if refused || self.records.iter().any(|row| row.key == start.key()) {
+            return;
+        }
+        self.claim(&start);
+        self.in_flight.push(start.key());
     }
 
     /// Plays the executor for each start, checking what it must never do.
@@ -274,21 +347,51 @@ impl World {
                 self.records.iter().all(|row| row.key != start.key()),
                 "a request started twice"
             );
-            self.claim(start);
-            self.in_flight.push(start.key());
+            prop_assert!(
+                self.unclaimed
+                    .iter()
+                    .all(|other| other.key() != start.key()),
+                "a request handed out twice before its row was written"
+            );
+            self.unclaimed.push(start.clone());
         }
 
         Ok(())
     }
 
-    /// Runs `decide`, plays the executor, and checks the properties.
-    fn tick(&mut self) -> Result<(), TestCaseError> {
-        let snapshot = self.snapshot();
-        let view = decide(&snapshot);
+    /// A pause stops starts and nothing else: a session whose tab is open still shows it.
+    fn check_pause(&self, view: &super::AutoReviewView) -> Result<(), TestCaseError> {
+        if matches!(view.mode, crate::AutoReviewMode::Paused(_)) {
+            prop_assert!(
+                view.starts.is_empty(),
+                "a paused decision started a session"
+            );
+            for candidate in self.listed.values() {
+                if self.tabs.contains_key(&label(candidate.pr.number)) {
+                    prop_assert!(
+                        matches!(
+                            view.dispositions.get(&candidate.pr),
+                            Some(
+                                Disposition::Open { .. }
+                                    | Disposition::Manual {
+                                        session: Some(_),
+                                        ..
+                                    }
+                            )
+                        ),
+                        "a paused decision hid the open session on {}",
+                        candidate.pr
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 
-        self.start_all(&view.starts)?;
-
-        // P4: automatic sessions open or starting never exceed the limit, in both TUIs together,
+    /// Checks the limit against what really opened or is opening sessions.
+    fn check_limit(&self) -> Result<(), TestCaseError> {
+        // P4: automatic sessions open or starting never exceed the limit, in both TUIs together
+        // outside the claim race `OtherTuiClaims` leaves out,
         // counted from what really opened them, which hub cannot always tell apart from a tab I
         // opened under the same name.
         let truly_open: BTreeSet<&str> = self
@@ -302,6 +405,11 @@ impl World {
                     .filter(|row| self.really_launching(row))
                     .map(|row| row.window_label.as_str()),
             )
+            .chain(
+                self.unclaimed
+                    .iter()
+                    .map(|start| start.window_label.as_str()),
+            )
             .collect();
         prop_assert!(
             truly_open.len() <= self.max,
@@ -309,6 +417,19 @@ impl World {
             truly_open.len(),
             self.max
         );
+        Ok(())
+    }
+
+    /// Runs `decide`, plays the executor, and checks the properties.
+    fn tick(&mut self) -> Result<(), TestCaseError> {
+        let snapshot = self.snapshot();
+        let view = decide(&snapshot);
+
+        self.start_all(&view.starts)?;
+
+        self.check_pause(&view)?;
+
+        self.check_limit()?;
         // A launch that may still be running in some TUI: in flight in this one, or `launching`
         // and younger than the launch deadline.
         let now = self.now();
@@ -325,6 +446,11 @@ impl World {
             .filter(|row| !matches!(row.outcome, LaunchOutcome::Failed(_)))
             .filter(|row| self.tabs.contains_key(&row.window_label) || starting(row))
             .map(|row| row.window_label.as_str())
+            .chain(
+                self.unclaimed
+                    .iter()
+                    .map(|start| start.window_label.as_str()),
+            )
             .collect();
 
         // A launching row reads starting only while it is younger than the launch deadline, or
@@ -378,6 +504,7 @@ impl World {
             .values()
             .filter(|candidate| candidate.trust.is_trusted() && !candidate.draft)
             .filter(|candidate| !self.tabs.contains_key(&label(candidate.pr.number)))
+            .filter(|candidate| !self.unclaimed_label(&label(candidate.pr.number)))
             // A window an earlier launch may still be opening holds a new request back.
             .filter(|candidate| {
                 !self
@@ -390,7 +517,7 @@ impl World {
                 None => false,
             })
             .count();
-        if occupied.len() < self.max {
+        if occupied.len() < self.max && !matches!(view.mode, crate::AutoReviewMode::Paused(_)) {
             prop_assert_eq!(
                 still_eligible,
                 0,

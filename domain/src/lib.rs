@@ -92,6 +92,8 @@ pub mod rex_session_id;
 pub mod screen_at_deadline;
 /// Serde helpers for non-standard wire formats (e.g. duration as seconds).
 pub mod serde_helpers;
+/// An automatic session launch this TUI has started and not yet seen settle.
+pub mod session_launch_in_flight;
 /// One recorded agent session, as automatic reviews read it back.
 pub mod session_record;
 /// A source that failed during a refresh, and why, in a form safe to log and store.
@@ -151,6 +153,7 @@ pub use review_skill::*;
 pub use rex_label::*;
 pub use rex_pane::*;
 pub use rex_session_id::*;
+pub use session_launch_in_flight::*;
 pub use session_record::*;
 pub use terminal_view::*;
 pub use untrusted::*;
