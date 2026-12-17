@@ -212,6 +212,18 @@ run covers whichever signals exist at the time. When the change concerns a kind
 of signal that has none right now, the report says that path went unobserved
 live.
 
+**Driving an automatic start.** `just tui` runs the `dev` profile, which starts
+no automatic reviews. To see one, copy `hub.toml` into a `mktemp -d` folder, set
+`auto_review = true` on the `github-prs` workflow of a repository with a pull
+request that asks for your review by name, then run `just build` and, from that
+folder, `HUB_PROFILE=dev HUB_AUTO_REVIEW=1 <repo>/target/debug/hub-tui` in the
+qa tmux session. The session it starts is real: it opens beside the TUI and runs
+`review-code` on that pull request, though its posts and pushes wait for
+approval. Afterwards, close its window and delete its row from the dev database,
+`sqlite3 ~/.hub/dev/hub.db "DELETE FROM agent_sessions WHERE signal =
+'pr:<owner>/<repo>#<n>'"`, so a later run can start it again, then delete the
+folder.
+
 **Seeing how hub behaves when sources fail.** `just sources-unreachable <recipe>`
 runs any recipe with every source refused, as a network failure would refuse it,
 while 1Password still answers: `just sources-unreachable daemon --once`, or
