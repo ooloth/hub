@@ -1,9 +1,4 @@
-use chrono::Duration;
 use serde::{Deserialize, Serialize};
-
-use crate::untrusted::UntrustedText;
-
-use crate::urgency::Urgency;
 
 /// A GCP Cloud Logging query to run for one monitoring scenario.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -34,34 +29,4 @@ pub struct GcpEnv {
     pub gcp_region: Option<String>,
     /// Queries to run against this environment.
     pub queries: Vec<GcpQuery>,
-}
-
-/// One log entry returned by a GCP Cloud Logging query.
-/// Emitted once per raw log line; the display layer groups by `message`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct GcpEntry {
-    /// Human-readable label for the query that produced this entry.
-    pub title: String,
-    /// Hub project name this entry belongs to.
-    pub project: String,
-    /// Repository of the project this entry belongs to, which locates its clone.
-    pub repo: crate::RepoSlug,
-    /// Deployment environment this entry came from (e.g. "prod").
-    pub env: String,
-    /// Display + grouping key extracted from the log payload.
-    pub message: UntrustedText,
-    /// Raw JSON log line, passed to investigation agents for context.
-    pub line: UntrustedText,
-    /// Lookback window that produced this entry (e.g. "15m").
-    pub lookback: String,
-    /// How long ago this log entry was emitted.
-    #[serde(with = "crate::serde_helpers::duration_secs")]
-    pub age: Duration,
-    /// Computed urgency for ranking this entry against other signals.
-    pub urgency: Urgency,
-    /// Link to the GCP Console log viewer for this entry.
-    pub url: String,
-    /// GCP cloud project ID (e.g. "rp006-prod-49a893d8"), distinct from the hub project name.
-    #[serde(default)]
-    pub gcp_project: String,
 }

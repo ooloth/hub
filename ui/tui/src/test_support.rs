@@ -231,3 +231,38 @@ pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSe
         other => panic!("a fresh table claims a started record, not {other:?}"),
     }
 }
+
+/// A kind of error a GCP query found in `web-app`'s `neuro` environment, last seen just now:
+/// `something broke`, written once as a two-line record.
+pub(crate) fn gcp_error_kind() -> domain::LogErrorKind {
+    let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:00Z".parse().unwrap_or_default();
+    let occurrence = domain::Occurrence {
+        stream: domain::StreamKey::new("k8s_container{pod_name=web-1}stderr"),
+        first_at: at,
+        last_at: at,
+        lines: vec![domain::UntrustedText::new(
+            r#"{"message":"something broke","code":500}"#,
+        )],
+        line_count: 1,
+        record_message: Some(domain::UntrustedText::new("something broke")),
+    };
+    let tally = domain::tally(vec![occurrence], domain::Coverage::Complete)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
+    domain::LogErrorKind {
+        origin: domain::LogOrigin::Gcp {
+            gcp_project: "web-app-prod-abc123".to_string(),
+        },
+        title: "errors".to_string(),
+        project: "web-app".to_string(),
+        repo: domain::RepoSlug::new("owner", "web-app"),
+        env: "neuro".to_string(),
+        lookback: "7d".to_string(),
+        url: "https://console.cloud.google.com/logs/query".to_string(),
+        urgency: domain::Urgency::High,
+        age: chrono::Duration::zero(),
+        tally,
+        coverage: domain::Coverage::Complete,
+    }
+}

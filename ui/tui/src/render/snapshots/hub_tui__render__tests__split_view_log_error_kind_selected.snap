@@ -1,0 +1,34 @@
+---
+source: ui/tui/src/render/mod.rs
+expression: screen_text(&buf)
+---
+╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
+│GCP · ≥3× · Exception while exporting Span.                                               errors · web-app:neuro · 47m│
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Exception while exporting Span. ─────────────────────────────────────────────────────────────────────────────────────╮
+│at least 3 occurrences in the last 7d, the latest 47m ago                                                             │
+│The query matched more entries than hub reads in a pass, so hub read only the newest, back to 2h ago.                 │
+│Seen 47m ago · 1h ago · 2h ago                                                                                        │
+│                                                                                                                      │
+│Newest occurrence, written as 5 log lines:                                                                            │
+│Exception while exporting Span.                                                                                       │
+│Traceback (most recent call last):                                                                                    │
+│  File "/app/export.py", line 155, in _export                                                                         │
+│    self._exporter.export(                                                                                            │
+│           ^^^^^^^^^^^^^^^^^^^^^^                                                                                     │
+│                                                                                                                      │
+│requests.exceptions.ConnectionError: Max retries exceeded                                                             │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰ GCP · errors · web-app:neuro ────────────────────────────────────────────────────────────────────────────────────────╯
+ o open · i investigate · Esc back

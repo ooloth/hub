@@ -434,19 +434,7 @@ mod tests {
     }
 
     fn gcp_item() -> StatusItem {
-        StatusItem::Gcp(domain::GcpEntry {
-            title: "errors".to_string(),
-            project: "web-app".to_string(),
-            repo: domain::RepoSlug::new("owner", "web-app"),
-            env: "neuro".to_string(),
-            message: domain::UntrustedText::new("something broke"),
-            line: domain::UntrustedText::new(r#"{"message":"something broke"}"#),
-            lookback: "7d".to_string(),
-            age: chrono::Duration::zero(),
-            urgency: domain::Urgency::High,
-            url: "https://console.cloud.google.com/logs/query".to_string(),
-            gcp_project: "web-app-prod-abc123".to_string(),
-        })
+        StatusItem::LogError(crate::test_support::gcp_error_kind())
     }
 
     fn loki_item() -> StatusItem {
@@ -716,16 +704,8 @@ mod tests {
         let app = app_with_items(vec![DisplayItem::Single(gcp_item())]);
         assert_eq!(
             selected_launch(&app),
-            Some(Launch::Gcp {
-                project: "web-app".to_string(),
-                repo: domain::RepoSlug::new("owner", "web-app"),
-                env: "neuro".to_string(),
-                title: "errors".to_string(),
-                message: domain::UntrustedText::new("something broke"),
-                line: domain::UntrustedText::new(r#"[{"message":"something broke"}]"#),
-                url: "https://console.cloud.google.com/logs/query".to_string(),
-                lookback: "7d".to_string(),
-                gcp_project: "web-app-prod-abc123".to_string(),
+            Some(Launch::LogError {
+                kind: crate::test_support::gcp_error_kind()
             })
         );
     }

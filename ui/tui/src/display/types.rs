@@ -54,13 +54,6 @@ impl LogLine {
 /// plus all raw log lines from that alert window (one for a single item, many for a group).
 #[derive(Clone, Debug)]
 pub(crate) enum LogDetailView {
-    Gcp {
-        project: String,
-        env: String,
-        title: String,
-        message: String,
-        lines: Vec<LogLine>,
-    },
     Loki {
         project: String,
         env: String,

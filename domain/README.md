@@ -10,8 +10,11 @@ Types and pure business logic. The shared vocabulary of the system.
 **Lives here:** the shared types and the pure logic over them, one concept per file:
 - pull requests and issues: `PullRequest`, `Issue`, `LinearIssue` and their states (`pr.rs`,
   `issue.rs`)
-- CI, Loki and GCP signals: `CiFailure`, `LokiEntry`, `GcpEntry` and the query types (`ci.rs`,
-  `loki.rs`, `gcp.rs`)
+- CI and Loki signals: `CiFailure`, `LokiEntry` and the query types (`ci.rs`, `loki.rs`, `gcp.rs`)
+- errors a log query found: `LogLine` and `LogRead` as read, `assemble` into `Occurrence`s,
+  `KindName` and `KindSignature`, `tally` into `KindTally`s, and `LogErrorKind`, the signal
+  (`log_line.rs`, `log_read.rs`, `occurrence.rs`, `kind_signature.rs`, `kind_tally.rs`,
+  `log_error_kind.rs`)
 - `Urgency`, the ranking of a signal (`urgency.rs`)
 - `Profile`, which set of hub's state a process uses (`profile.rs`)
 - whose pull requests a repository shows: `AuthorLogin`, `RepoAuthorRules` and `Involvement`

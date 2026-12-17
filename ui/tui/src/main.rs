@@ -507,31 +507,8 @@ async fn handle_launch(
         Launch::Review { target, review } => {
             auto_review::start_by_hand(app, conn, config, &target, review).await;
         }
-        Launch::Gcp {
-            project,
-            repo,
-            env,
-            title,
-            message,
-            line,
-            url,
-            lookback,
-            gcp_project,
-        } => {
-            handle_launch_gcp(
-                app,
-                config,
-                project,
-                repo,
-                env,
-                title,
-                message,
-                line,
-                url,
-                lookback,
-                gcp_project,
-            )
-            .await;
+        Launch::LogError { kind } => {
+            handle_launch_log_error(app, config, kind).await;
         }
         Launch::Loki {
             project,
@@ -796,41 +773,27 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn handle_launch_gcp(
+async fn handle_launch_log_error(
     app: &mut App,
     config: &config::Config,
-    project: String,
-    repo: domain::RepoSlug,
-    env: String,
-    title: String,
-    message: domain::UntrustedText,
-    line: domain::UntrustedText,
-    url: String,
-    lookback: String,
-    gcp_project: String,
+    kind: domain::LogErrorKind,
 ) {
-    let Some(tracked) = tracked_project(app, config, &repo) else {
+    let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
     };
+    let source = match kind.origin {
+        domain::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
+    };
     let result = launch_in_view(
-        investigations::gcp::config(
-            &project,
-            &env,
-            &title,
-            &message,
-            &line,
-            &url,
-            &lookback,
-            &gcp_project,
-        ),
+        investigations::gcp::config(&kind),
         &domain::InvestigationWindow::alert(
             &tracked.window_project(),
-            domain::AlertSource::Gcp,
-            &env,
+            source,
+            &kind.env,
             // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name, never
-            // prompt text.
-            message.expose(),
+            // prompt text. The signature names the window, so one kind keeps one window however
+            // its values change.
+            kind.tally.signature.as_untrusted().expose(),
         ),
         investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,

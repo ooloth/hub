@@ -889,18 +889,7 @@ mod tests {
 
     #[test]
     fn gcp_investigation_command() {
-        let config = gcp::config(
-            "web-app",
-            "internal",
-            "backend errors",
-            &UntrustedText::new("Parser validation error"),
-            &UntrustedText::new(
-                r#"[{"timestamp":"2026-01-01T00:00:00Z","message":"Parser validation error"}]"#,
-            ),
-            "https://console.cloud.google.com/logs",
-            "15m",
-            "my-gcp-project",
-        );
+        let config = gcp::config(&crate::test_support::gcp_error_kind());
         insta::assert_snapshot!(compose_for_snapshot(config, Some(CLEANUP), Some(DATA_PATH)));
     }
 

@@ -434,16 +434,9 @@ pub(crate) enum Launch {
         number: u64,
         author: String,
     },
-    Gcp {
-        project: String,
-        repo: domain::RepoSlug,
-        env: String,
-        title: String,
-        message: UntrustedText,
-        line: UntrustedText,
-        url: String,
-        lookback: String,
-        gcp_project: String,
+    /// An investigation of one kind of error a log query found.
+    LogError {
+        kind: domain::LogErrorKind,
     },
     Loki {
         project: String,

@@ -36,7 +36,10 @@ pub(crate) fn render_split_detail_pane(
             workflows::status::StatusItem::Issue(issue) => {
                 super::issue::render_issue_detail(frame, issue, detail_scroll, area);
             }
-            workflows::status::StatusItem::Gcp(_) | workflows::status::StatusItem::Loki(_) => {
+            workflows::status::StatusItem::LogError(kind) => {
+                super::log_kind::render_log_kind_detail(frame, kind, detail_scroll, area);
+            }
+            workflows::status::StatusItem::Loki(_) => {
                 if let Some(view) = log_detail_view_from_item(item) {
                     super::log::render_log_detail(frame, &view, detail_scroll, area);
                 } else {

@@ -30,7 +30,7 @@ pub mod daemon_pass;
 pub mod dependabot_alert;
 /// How much of one changed file's diff hub could read.
 pub mod file_patch;
-/// GCP Cloud Logging query configuration and log entry types.
+/// GCP Cloud Logging query configuration.
 pub mod gcp;
 /// A GitHub login: the shape of the name GitHub gives an account.
 pub mod github_login;
@@ -44,10 +44,22 @@ pub mod investigation_prompt;
 pub mod investigation_window;
 /// GitHub and Linear issue types and label helpers.
 pub mod issue;
+/// What an occurrence is called, and the signature that says which occurrences are the same kind.
+pub mod kind_signature;
+/// How often each kind of error occurred, and examples of it.
+pub mod kind_tally;
 /// The credential values a failure reason must never contain.
 pub mod known_secrets;
+/// One kind of error a log query found, as the list shows it.
+pub mod log_error_kind;
+/// One entry a log query returned, in the form occurrences are assembled from.
+pub mod log_line;
+/// What one log query returned, and whether it returned everything it matched.
+pub mod log_read;
 /// Loki query configuration and log entry types.
 pub mod loki;
+/// One error as it happened once, joined back together from the log lines it was written as.
+pub mod occurrence;
 /// How hub started an `op` process.
 pub mod op_spawn;
 /// Why a whole refresh pass failed, in a form safe to log and store.
@@ -138,7 +150,13 @@ pub use investigation_mcp_servers::*;
 pub use investigation_prompt::*;
 pub use investigation_window::*;
 pub use issue::*;
+pub use kind_signature::*;
+pub use kind_tally::*;
+pub use log_error_kind::*;
+pub use log_line::*;
+pub use log_read::*;
 pub use loki::*;
+pub use occurrence::*;
 pub use pr::*;
 pub use pr_authors::*;
 pub use pr_window_activity::*;

@@ -5,6 +5,7 @@ mod theme;
 pub(crate) mod detail;
 pub(crate) mod issue;
 pub(crate) mod log;
+pub(crate) mod log_kind;
 pub(crate) mod pr;
 pub(crate) mod shared;
 pub(crate) mod status_bar;
@@ -1641,6 +1642,61 @@ mod tests {
     #[test]
     fn split_view_issue_selected() {
         let mut app = split_view_app(vec![DisplayItem::Single(issue_item())], 0, 0);
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// A kind of error from a capped read, written as a traceback: the count is a lower bound,
+    /// the pane says how far back hub read, and the newest occurrence reads as it was written.
+    fn traceback_kind() -> domain::LogErrorKind {
+        let at = |minutes_before_refresh: i64| {
+            "2026-12-17T03:00:00Z"
+                .parse::<chrono::DateTime<chrono::Utc>>()
+                .unwrap()
+                - chrono::Duration::minutes(minutes_before_refresh)
+        };
+        let run = |minutes: i64| {
+            domain::Occurrence {
+            stream: domain::StreamKey::new("k8s_container{pod_name=checks-1}stderr"),
+            first_at: at(minutes),
+            last_at: at(minutes),
+            lines: [
+                "Exception while exporting Span.",
+                "Traceback (most recent call last):\n  File \"/app/export.py\", line 155, in _export\n    self._exporter.export(",
+                "           ^^^^^^^^^^^^^^^^^^^^^^",
+                "",
+                "requests.exceptions.ConnectionError: Max retries exceeded",
+            ]
+            .iter()
+            .map(|l| domain::UntrustedText::new(*l))
+            .collect(),
+            line_count: 5,
+            record_message: None,
+        }
+        };
+        let coverage = domain::Coverage::Capped {
+            oldest_read: at(120),
+        };
+        let tally = domain::tally(vec![run(47), run(107), run(167)], coverage)
+            .into_iter()
+            .next()
+            .unwrap();
+        domain::LogErrorKind {
+            age: chrono::Duration::minutes(47),
+            tally,
+            coverage,
+            ..crate::test_support::gcp_error_kind()
+        }
+    }
+
+    // SV2b: Split view with a kind of log error selected.
+    #[test]
+    fn split_view_log_error_kind_selected() {
+        let mut app = split_view_app(
+            vec![DisplayItem::Single(StatusItem::LogError(traceback_kind()))],
+            0,
+            0,
+        );
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }

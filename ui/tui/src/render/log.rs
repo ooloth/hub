@@ -14,14 +14,6 @@ pub(crate) fn render_log_detail(
     area: Rect,
 ) {
     let (title, source, project, env, message, lines) = match view {
-        LogDetailView::Gcp {
-            title,
-            project,
-            env,
-            message,
-            lines,
-            ..
-        } => (title, "GCP", project, env, message, lines),
         LogDetailView::Loki {
             title,
             project,

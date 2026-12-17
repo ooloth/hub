@@ -1,31 +1,24 @@
-use domain::{InvestigationPrompt, UntrustedText};
+use domain::{InvestigationPrompt, LogErrorKind, LogOrigin, Occurrence, UntrustedText};
 
 use super::{LaunchConfig, SupportingData};
 
 const PROMPT: &str = include_str!("../../../../prompts/investigations/gcp.md");
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn config(
-    project: &str,
-    env: &str,
-    title: &str,
-    message: &UntrustedText,
-    line: &UntrustedText,
-    url: &str,
-    lookback: &str,
-    gcp_project: &str,
-) -> LaunchConfig {
-    // expose: reading the log's own timestamp out of it, not building prompt text.
-    let log = serde_json::from_str::<serde_json::Value>(line.expose()).ok();
-    let timestamp = log
-        .as_ref()
-        .and_then(|v| v.get(0))
-        .and_then(|e| e.get("timestamp"))
-        .and_then(|t| t.as_str());
-    let incident_at = match timestamp {
-        Some(t) => t.to_string(),
-        None => String::new(),
+pub(crate) fn config(kind: &LogErrorKind) -> LaunchConfig {
+    let LogOrigin::Gcp { gcp_project } = &kind.origin;
+    let count = match kind.tally.count {
+        domain::OccurrenceCount::Exact(1) => "once".to_string(),
+        domain::OccurrenceCount::Exact(n) => format!("{n} times"),
+        domain::OccurrenceCount::AtLeast(n) => format!(
+            "at least {n} times (the query matched more entries than hub reads, so older ones \
+             were not counted)"
+        ),
     };
+    let project = &kind.project;
+    let env = &kind.env;
+    let title = &kind.title;
+    let lookback = &kind.lookback;
+    let last_at = kind.tally.last_at.to_rfc3339();
 
     LaunchConfig {
         system_prompt: PROMPT.to_string(),
@@ -34,16 +27,16 @@ pub(crate) fn config(
                 "Investigate GCP error in project {project} (env: {env}, gcp_project: {gcp_project}). Title: {title}."
             ))
             .instruction("Message:")
-            .untrusted("gcp log message", message)
+            .untrusted("gcp log message", kind.tally.name.text())
             .instruction(format!(
-                "Log lines (last {lookback}), read with the Read tool:"
+                "It occurred {count} in the last {lookback}, most recently at {last_at}."
             ))
+            .instruction("Its newest occurrences, each joined from the log lines it was written as, read with the Read tool:")
             .supporting_data_path()
-            .instruction(format!("Incident timestamp: {incident_at}."))
-            .instruction(format!("Console URL (pre-filtered): {url}")),
+            .instruction(format!("Console URL (pre-filtered): {}", kind.url)),
         supporting_data: Some(SupportingData {
             source: "gcp log lines".to_string(),
-            body: line.clone(),
+            body: UntrustedText::new(supporting_data(kind)),
         }),
         model: "opus".to_string(),
         allowed_tools: "Bash,Read".to_string(),
@@ -51,11 +44,66 @@ pub(crate) fn config(
     }
 }
 
+/// The kind's occurrence times and examples as JSON, for the agent to read.
+fn supporting_data(kind: &LogErrorKind) -> String {
+    let recent: Vec<String> = kind
+        .tally
+        .recent
+        .iter()
+        .map(chrono::DateTime::to_rfc3339)
+        .collect();
+    let examples: Vec<serde_json::Value> = kind.tally.examples.all().map(example).collect();
+    serde_json::json!({
+        "occurrences": kind.tally.count.counted(),
+        "count_is_a_lower_bound": matches!(kind.tally.count, domain::OccurrenceCount::AtLeast(_)),
+        "recent": recent,
+        "examples": examples,
+    })
+    .to_string()
+}
+
+/// The text of a log line, to lay out as JSON in the supporting-data file.
+fn laid_out(text: &UntrustedText) -> &str {
+    // expose: laid out as JSON for the supporting-data file, which the launch fences whole.
+    text.expose()
+}
+
+/// One occurrence: when and where it was written, and what it said.
+fn example(occurrence: &Occurrence) -> serde_json::Value {
+    let lines: Vec<serde_json::Value> = match &occurrence.record_message {
+        Some(_) => occurrence
+            .lines
+            .iter()
+            .map(|text| {
+                let record = laid_out(text);
+                serde_json::from_str(record)
+                    .unwrap_or_else(|_| serde_json::Value::String(record.to_string()))
+            })
+            .collect(),
+        None => occurrence
+            .lines
+            .iter()
+            .flat_map(|text| match laid_out(text) {
+                // An empty entry is a blank line the program wrote, where `str::lines` gives none.
+                "" => vec![String::new()],
+                written => written.lines().map(str::to_string).collect(),
+            })
+            .map(serde_json::Value::String)
+            .collect(),
+    };
+    serde_json::json!({
+        "at": occurrence.first_at.to_rfc3339(),
+        "stream": occurrence.stream,
+        "log_lines_written": occurrence.line_count,
+        "lines": lines,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::config;
     use crate::investigations::LaunchConfig;
-    use domain::UntrustedText;
+    use crate::test_support::gcp_error_kind;
 
     /// The prompt as the agent receives it. Supplied with a path because the
     /// Loki and GCP prompts carry a supporting-data segment.
@@ -64,32 +112,17 @@ mod tests {
             .render(Some(std::path::Path::new("/tmp/supporting-data.json")))
     }
 
-    /// An investigation of an error in `web-app` whose log lines are `line`.
-    fn web_app_error(line: &str) -> LaunchConfig {
-        config(
-            "web-app",
-            "neuro",
-            "errors",
-            &UntrustedText::new("something broke"),
-            &UntrustedText::new(line),
-            "https://console.cloud.google.com/logs/query",
-            "1h",
-            "web-app-prod-abc123",
-        )
-    }
-
     #[test]
     fn the_system_prompt_is_the_skill_without_its_front_matter() {
-        let cfg = web_app_error("{}");
+        let cfg = config(&gcp_error_kind());
 
         assert!(cfg.system_prompt.contains("## Purpose"));
         assert!(!cfg.system_prompt.starts_with("---"));
     }
 
     #[test]
-    fn the_prompt_carries_the_error_its_place_and_where_to_read_the_log_lines() {
-        let cfg =
-            web_app_error(r#"[{"message":"something broke","timestamp":"2024-01-15T10:30:00Z"}]"#);
+    fn the_prompt_carries_the_error_how_often_it_occurred_and_where_to_read_its_examples() {
+        let cfg = config(&gcp_error_kind());
 
         assert_eq!(
             rendered(&cfg),
@@ -99,32 +132,42 @@ mod tests {
              <untrusted-input source=\"gcp log message\">\n\
              something broke\n\
              </untrusted-input>\n\
-             Log lines (last 1h), read with the Read tool:\n\
+             It occurred once in the last 7d, most recently at 2026-12-17T02:00:00+00:00.\n\
+             Its newest occurrences, each joined from the log lines it was written as, read with \
+             the Read tool:\n\
              /tmp/supporting-data.json\n\
-             Incident timestamp: 2024-01-15T10:30:00Z.\n\
              Console URL (pre-filtered): https://console.cloud.google.com/logs/query"
         );
     }
 
     #[test]
-    fn the_log_lines_are_kept_unchanged_as_supporting_data() {
-        let line = r#"[{"message":"something broke","timestamp":"2024-01-15T10:30:00Z"}]"#;
-        let cfg = web_app_error(line);
+    fn a_lower_bound_says_older_occurrences_were_not_counted() {
+        let mut kind = gcp_error_kind();
+        kind.tally.count = domain::OccurrenceCount::AtLeast(494);
 
-        assert_eq!(
-            cfg.supporting_data
-                .as_ref()
-                // expose: asserting the config stored the line unchanged; the
-                // fencing of what reaches the agent is covered in command.rs.
-                .map(|data| data.body.expose()),
-            Some(line)
-        );
+        assert!(rendered(&config(&kind)).contains("at least 494 times"));
     }
 
     #[test]
-    fn a_log_without_a_timestamp_leaves_the_incident_time_empty() {
-        let cfg = web_app_error(r#"[{"message":"no timestamp here"}]"#);
+    fn the_examples_reach_the_agent_with_their_times_and_whole_records() {
+        let cfg = config(&gcp_error_kind());
+        let body = &cfg.supporting_data.as_ref().unwrap().body;
+        // expose: reading back the supporting data the config built; fencing is covered in command.rs.
+        let data: serde_json::Value = serde_json::from_str(body.expose()).unwrap();
 
-        assert!(rendered(&cfg).contains("Incident timestamp: ."));
+        assert_eq!(
+            data,
+            serde_json::json!({
+                "occurrences": 1,
+                "count_is_a_lower_bound": false,
+                "recent": ["2026-12-17T02:00:00+00:00"],
+                "examples": [{
+                    "at": "2026-12-17T02:00:00+00:00",
+                    "stream": "k8s_container{pod_name=web-1}stderr",
+                    "log_lines_written": 1,
+                    "lines": [{"message": "something broke", "code": 500}],
+                }],
+            })
+        );
     }
 }

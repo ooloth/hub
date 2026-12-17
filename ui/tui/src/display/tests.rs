@@ -110,19 +110,7 @@ fn loki() -> StatusItem {
 }
 
 fn gcp() -> StatusItem {
-    StatusItem::Gcp(domain::GcpEntry {
-        title: "errors".to_string(),
-        project: "web-app".to_string(),
-        repo: domain::RepoSlug::new("owner", "web-app"),
-        env: "neuro".to_string(),
-        message: domain::UntrustedText::new("something broke"),
-        line: domain::UntrustedText::new("{}"),
-        lookback: "1h".to_string(),
-        age: chrono::Duration::zero(),
-        urgency: domain::Urgency::High,
-        url: "https://console.cloud.google.com/logs/query".to_string(),
-        gcp_project: "web-app-prod-abc123".to_string(),
-    })
+    StatusItem::LogError(crate::test_support::gcp_error_kind())
 }
 
 fn ci_job_step() -> StatusItem {
@@ -408,13 +396,30 @@ fn a_repos_vulnerable_packages_share_one_group() {
     );
 }
 
+/// Each kind of error a log query found is a row of its own, never a group.
 #[test]
-fn group_key_gcp_returns_key() {
-    assert_eq!(
-        group_key(&gcp()),
-        Some(GroupKey::new(
-            "errors · something broke — web-app:neuro".to_string()
-        ))
+fn a_kind_of_log_error_never_groups() {
+    assert_eq!(group_key(&gcp()), None);
+}
+
+#[rstest]
+#[case::exact(domain::OccurrenceCount::Exact(6), "6×")]
+#[case::a_lower_bound(domain::OccurrenceCount::AtLeast(494), "≥494×")]
+fn a_kind_of_log_error_says_how_often_it_occurred_before_what_it_is(
+    #[case] count: domain::OccurrenceCount,
+    #[case] expected: &str,
+) {
+    let mut kind = crate::test_support::gcp_error_kind();
+    kind.tally.count = count;
+
+    let line = item_line(&StatusItem::LogError(kind));
+
+    assert_eq!(line.subcategory.as_deref(), Some(expected));
+    assert_eq!(line.flat(), "something broke");
+    assert_eq!(line.source.as_deref(), Some("errors · web-app:neuro"));
+    assert!(
+        matches!(line.separator, RowSeparator::Bullet),
+        "a kind never shows a toggle"
     );
 }
 

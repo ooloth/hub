@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 28;
+pub const SCHEMA_VERSION: i32 = 29;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,8 +50,8 @@ pub enum StatusItem {
     Linear(LinearIssue),
     /// A Loki log alert entry.
     Loki(domain::LokiEntry),
-    /// A GCP log alert entry.
-    Gcp(domain::GcpEntry),
+    /// One kind of error a GCP log query found.
+    LogError(domain::LogErrorKind),
     /// A vulnerable package, with every open Dependabot alert about it in one repository.
     Security(domain::VulnerablePackage),
     /// A blocked media download (private).
@@ -73,7 +73,27 @@ pub enum StatusItem {
     },
 }
 
+/// Where an item ranks within its urgency tier.
+///
+/// An error a log query found ranks first, most recently seen first, because one that is
+/// happening now needs attention before a signal of the same tier that has waited longer. Every
+/// other signal ranks oldest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TierRank {
+    /// An error a log query found, by how long ago it last occurred.
+    LogError(chrono::Duration),
+    /// Any other signal, by how long it has waited, longest first.
+    Other(Reverse<chrono::Duration>),
+}
+
 impl StatusItem {
+    const fn tier_rank(&self) -> TierRank {
+        match self {
+            Self::LogError(k) => TierRank::LogError(k.age),
+            _ => TierRank::Other(Reverse(self.age())),
+        }
+    }
+
     const fn urgency(&self) -> Urgency {
         match self {
             Self::Pr(pr) => pr.urgency,
@@ -81,7 +101,7 @@ impl StatusItem {
             Self::Ci(c) => c.urgency,
             Self::Linear(l) => l.urgency,
             Self::Loki(l) => l.urgency,
-            Self::Gcp(g) => g.urgency,
+            Self::LogError(k) => k.urgency,
             Self::Security(v) => v.urgency(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.urgency,
@@ -101,7 +121,7 @@ impl StatusItem {
             Self::Ci(c) => c.age,
             Self::Linear(l) => l.age,
             Self::Loki(l) => l.age,
-            Self::Gcp(g) => g.age,
+            Self::LogError(k) => k.age,
             Self::Security(v) => v.age(),
             #[cfg(feature = "private")]
             Self::MediaBlocked(b) => b.age,
@@ -218,7 +238,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
         unknown_authors,
     } = gathered;
     dedupe_prs(&mut items);
-    items.sort_by_key(|i| (i.urgency(), Reverse(i.age())));
+    items.sort_by_key(|i| (i.urgency(), i.tier_rank()));
     let failures: Vec<SourceFailure> = errors
         .iter()
         .map(|failed| SourceFailure::new(failed.source.clone(), &failed.error, secrets))
@@ -340,7 +360,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         let name = format!("gcp ({} · {})", env.project, env.env);
         sources.push(Source::new(name, async move {
             let entries = crate::gcp::run(&env).await?;
-            Ok(answer(entries.into_iter().map(StatusItem::Gcp)))
+            Ok(answer(entries.into_iter().map(StatusItem::LogError)))
         }));
     }
 
@@ -786,6 +806,45 @@ mod tests {
         StatusItem::Security(rows.into_iter().next().unwrap())
     }
 
+    /// A kind of error from a capped GCP read, with a two-line example.
+    fn log_error_kind(repo: &domain::RepoSlug) -> StatusItem {
+        let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:02Z".parse().unwrap();
+        let example = domain::Occurrence {
+            stream: domain::StreamKey::new("k8s_container{pod_name=web-1}stderr"),
+            first_at: at,
+            last_at: at,
+            lines: vec![
+                domain::UntrustedText::new("Exception while exporting Span."),
+                domain::UntrustedText::new("Traceback (most recent call last):"),
+            ],
+            line_count: 2,
+            record_message: None,
+        };
+        let tally = domain::tally(
+            vec![example],
+            domain::Coverage::Capped {
+                oldest_read: at - chrono::Duration::hours(2),
+            },
+        );
+        StatusItem::LogError(domain::LogErrorKind {
+            origin: domain::LogOrigin::Gcp {
+                gcp_project: "myapp-staging".to_string(),
+            },
+            title: "worker errors".to_string(),
+            project: "myapp".to_string(),
+            repo: repo.clone(),
+            env: "staging".to_string(),
+            lookback: "7d".to_string(),
+            url: "https://console.cloud.google.com/logs".to_string(),
+            urgency: Urgency::Medium,
+            age: chrono::Duration::minutes(9),
+            tally: tally.into_iter().next().unwrap(),
+            coverage: domain::Coverage::Capped {
+                oldest_read: at - chrono::Duration::hours(2),
+            },
+        })
+    }
+
     /// One signal of each public kind, with every optional field set and every list holding
     /// an entry.
     fn every_public_signal() -> Vec<StatusItem> {
@@ -833,19 +892,7 @@ mod tests {
                 urgency: Urgency::High,
                 url: "https://grafana.example.com/explore".to_string(),
             }),
-            StatusItem::Gcp(domain::GcpEntry {
-                title: "worker errors".to_string(),
-                project: "myapp".to_string(),
-                repo: repo.clone(),
-                env: "staging".to_string(),
-                message: domain::UntrustedText::new("a gcp message"),
-                line: domain::UntrustedText::new("{\"message\":\"a gcp message\"}"),
-                lookback: "1h".to_string(),
-                age: chrono::Duration::minutes(9),
-                urgency: Urgency::Medium,
-                url: "https://console.cloud.google.com/logs".to_string(),
-                gcp_project: "myapp-staging".to_string(),
-            }),
+            log_error_kind(&repo),
             vulnerable_package(&repo),
         ];
         // A compile error here means a public kind of signal was added: add one of it, with
@@ -858,13 +905,76 @@ mod tests {
                 | StatusItem::Ci(_)
                 | StatusItem::Linear(_)
                 | StatusItem::Loki(_)
-                | StatusItem::Gcp(_)
+                | StatusItem::LogError(_)
                 | StatusItem::Security(_) => {}
                 #[cfg(feature = "private")]
                 _ => {}
             }
         }
         items
+    }
+
+    fn with_age_and_urgency(item: StatusItem, minutes: i64, urgency: Urgency) -> StatusItem {
+        let age = chrono::Duration::minutes(minutes);
+        match item {
+            StatusItem::LogError(kind) => StatusItem::LogError(domain::LogErrorKind {
+                age,
+                urgency,
+                ..kind
+            }),
+            StatusItem::Issue(issue) => StatusItem::Issue(Issue {
+                age,
+                urgency,
+                ..issue
+            }),
+            other => other,
+        }
+    }
+
+    fn issue() -> StatusItem {
+        every_public_signal()
+            .into_iter()
+            .find(|i| matches!(i, StatusItem::Issue(_)))
+            .unwrap()
+    }
+
+    /// An error happening now needs attention before a signal of the same tier that has waited.
+    #[test]
+    fn log_errors_rank_first_in_their_tier_most_recently_seen_first() {
+        let repo = domain::RepoSlug::new("owner", "repo");
+        let gathered = Gathered {
+            items: vec![
+                with_age_and_urgency(issue(), 60, Urgency::High),
+                with_age_and_urgency(log_error_kind(&repo), 90, Urgency::High),
+                with_age_and_urgency(issue(), 600, Urgency::High),
+                with_age_and_urgency(log_error_kind(&repo), 5, Urgency::High),
+                with_age_and_urgency(log_error_kind(&repo), 1, Urgency::Low),
+            ],
+            answered: vec!["gcp (myapp · staging)".to_string()],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+
+        let order: Vec<(&str, i64)> = refresh
+            .report
+            .items
+            .iter()
+            .map(|item| match item {
+                StatusItem::LogError(k) => ("log", k.age.num_minutes()),
+                other => ("other", other.age().num_minutes()),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("log", 5),
+                ("log", 90),
+                ("other", 600),
+                ("other", 60),
+                ("log", 1)
+            ]
+        );
     }
 
     #[test]

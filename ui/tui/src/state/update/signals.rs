@@ -343,18 +343,7 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
             author: pr.author.clone(),
             head_branch: pr.head_branch.clone(),
         }),
-        StatusItem::Gcp(g) => Some(Launch::Gcp {
-            project: g.project.clone(),
-            repo: g.repo.clone(),
-            env: g.env.clone(),
-            title: g.title.clone(),
-            message: g.message.clone(),
-            // expose: parsed as JSON and re-wrapped as `UntrustedText`, so it stays fenced.
-            line: UntrustedText::new(lines_to_compact_json(&[LogLine::parse(g.line.expose())])),
-            url: g.url.clone(),
-            lookback: g.lookback.clone(),
-            gcp_project: g.gcp_project.clone(),
-        }),
+        StatusItem::LogError(kind) => Some(Launch::LogError { kind: kind.clone() }),
         StatusItem::Loki(l) => Some(Launch::Loki {
             project: l.project.clone(),
             repo: l.repo.clone(),

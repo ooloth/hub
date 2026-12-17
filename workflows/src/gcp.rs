@@ -1,17 +1,27 @@
 use anyhow::Result;
-use chrono::Utc;
-use domain::{GcpEntry, GcpEnv, GcpQuery, UntrustedText, Urgency};
+use chrono::{DateTime, Utc};
+use domain::{
+    assemble, tally, Coverage, GcpEnv, GcpQuery, LineBody, LogErrorKind, LogLine, LogOrigin,
+    StreamKey, UntrustedText, Urgency,
+};
 
-/// Queries GCP Logging for each configured query and returns matching log entries.
+/// The most entries one GCP query reads in a pass.
+///
+/// gcloud reads 1,000 entries a page, one page after another, at about 2.3 s a page (measured
+/// once, 2026-12-16: 18,659 entries in 43 s), so 10,000 entries take about 23 s of a source's
+/// 60 s.
+pub const READ_CAP: usize = 10_000;
+
+/// Queries GCP Logging for each configured query and returns each kind of error it found.
 ///
 /// # Errors
 /// Returns an error if `gcloud` exits non-zero or its output cannot be parsed.
-pub async fn run(env: &GcpEnv) -> Result<Vec<GcpEntry>> {
+pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
     let mut results = Vec::new();
 
     for query in &env.queries {
-        let entries =
-            clients::gcp::entries(&env.gcp_project, &query.query, &query.lookback).await?;
+        let read =
+            clients::gcp::read(&env.gcp_project, &query.query, &query.lookback, READ_CAP).await?;
 
         let url = console_url(
             &env.gcp_project,
@@ -20,56 +30,93 @@ pub async fn run(env: &GcpEnv) -> Result<Vec<GcpEntry>> {
             &query.lookback,
         );
 
-        results.extend(
-            entries
-                .iter()
-                .map(|entry| alert_entry(env, query, entry, &url)),
-        );
+        results.extend(kinds_found(env, query, &read, &url, Utc::now()));
     }
 
     Ok(results)
 }
 
-/// The alert one log entry raised, under the environment and query that found it.
-fn alert_entry(
+/// Each kind of error one query's read found, under the environment and query that found it.
+fn kinds_found(
     env: &GcpEnv,
     query: &GcpQuery,
-    entry: &clients::gcp::LogEntry,
+    read: &clients::gcp::GcpRead,
     url: &str,
-) -> GcpEntry {
-    GcpEntry {
-        title: query.title.clone(),
-        project: env.project.clone(),
-        repo: env.repo.clone(),
-        env: env.env.clone(),
-        message: UntrustedText::new(message_for_entry(entry, &query.message_field)),
-        line: UntrustedText::new(entry.raw.clone()),
-        lookback: query.lookback.clone(),
-        age: age_from_entry(entry),
-        urgency: Urgency::High,
-        url: url.to_string(),
-        gcp_project: env.gcp_project.clone(),
+    now: DateTime<Utc>,
+) -> Vec<LogErrorKind> {
+    let lines: Vec<LogLine> = read
+        .entries
+        .iter()
+        .map(|entry| LogLine {
+            at: entry.timestamp,
+            stream: StreamKey::new(entry.stream.clone()),
+            body: body_for_entry(entry, &query.message_field),
+        })
+        .collect();
+    let occurrences = assemble(lines)
+        .into_iter()
+        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
+        .collect();
+    tally(occurrences, read.coverage)
+        .into_iter()
+        .map(|kind| LogErrorKind {
+            origin: LogOrigin::Gcp {
+                gcp_project: env.gcp_project.clone(),
+            },
+            title: query.title.clone(),
+            project: env.project.clone(),
+            repo: env.repo.clone(),
+            env: env.env.clone(),
+            lookback: query.lookback.clone(),
+            url: url.to_string(),
+            urgency: Urgency::High,
+            age: (now - kind.last_at).max(chrono::Duration::zero()),
+            tally: kind,
+            coverage: read.coverage,
+        })
+        .collect()
+}
+
+/// Whether `occurrence` is the end of an error whose start was older than the oldest entry a
+/// capped read reached. Named from a stray source line, it would be a kind of its own.
+fn cut_off_by_the_cap(occurrence: &domain::Occurrence, coverage: Coverage) -> bool {
+    match coverage {
+        Coverage::Complete => false,
+        Coverage::Capped { oldest_read } => {
+            occurrence.first_at == oldest_read && occurrence.starts_partway()
+        }
     }
 }
 
-fn message_for_entry(entry: &clients::gcp::LogEntry, message_field: &str) -> String {
+/// What an entry says: the configured field of a structured payload, the text a program wrote,
+/// or a request's status and URL, in that order of preference.
+fn body_for_entry(entry: &clients::gcp::LogEntry, message_field: &str) -> LineBody {
+    let raw = UntrustedText::new(entry.raw.clone());
     if let Some(payload) = &entry.json_payload {
         if let Some(msg) = payload.get(message_field).and_then(|v| v.as_str()) {
-            return msg.to_string();
+            return LineBody::Structured {
+                message: UntrustedText::new(msg),
+                entry: raw,
+            };
         }
     }
     if let Some(text) = &entry.text_payload {
-        let first_line = text.lines().next().unwrap_or(text);
-        return first_line.to_string();
+        return LineBody::Text(UntrustedText::new(text.clone()));
     }
     if let Some(req) = &entry.http_request {
         let status = req.get("status").and_then(serde_json::Value::as_u64);
         let url = req.get("requestUrl").and_then(|v| v.as_str());
         if let (Some(s), Some(u)) = (status, url) {
-            return format!("HTTP {s} {u}");
+            return LineBody::Structured {
+                message: UntrustedText::new(format!("HTTP {s} {u}")),
+                entry: raw,
+            };
         }
     }
-    entry.raw.clone()
+    LineBody::Structured {
+        message: raw.clone(),
+        entry: raw,
+    }
 }
 
 fn console_url(
@@ -126,100 +173,221 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
-fn age_from_entry(entry: &clients::gcp::LogEntry) -> chrono::Duration {
-    let now = Utc::now();
-    let age = now.signed_duration_since(entry.timestamp);
-    if age < chrono::Duration::zero() {
-        chrono::Duration::zero()
-    } else {
-        age
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
-    use clients::gcp::LogEntry;
+    use clients::gcp::{GcpRead, LogEntry};
+    use domain::OccurrenceCount;
     use rstest::rstest;
     use std::collections::HashMap;
 
-    /// A log entry with no payload of any kind.
-    fn empty_entry() -> LogEntry {
-        LogEntry {
-            timestamp: Utc::now(),
-            severity: None,
-            text_payload: None,
-            json_payload: None,
-            http_request: None,
-            resource_labels: HashMap::new(),
-            raw: String::new(),
-        }
-    }
-
-    /// The alert's investigation finds its clone by this repo, so it must be
-    /// the configured project's, whatever the project is called.
-    #[test]
-    fn an_entry_carries_its_environments_repo() {
-        let env = GcpEnv {
+    fn env() -> GcpEnv {
+        GcpEnv {
             project: "My App".to_string(),
             repo: domain::RepoSlug::new("org", "myapp"),
             env: "prod".to_string(),
             gcp_project: "my-org-prod".to_string(),
             gcp_region: None,
             queries: vec![],
-        };
-        let query = domain::GcpQuery {
+        }
+    }
+
+    fn query(message_field: &str) -> GcpQuery {
+        GcpQuery {
             title: "errors".to_string(),
             query: "severity>=ERROR".to_string(),
             lookback: "1h".to_string(),
-            message_field: "message".to_string(),
+            message_field: message_field.to_string(),
+        }
+    }
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-17T03:00:00Z".parse().unwrap()
+    }
+
+    /// A log entry with no payload of any kind.
+    fn empty_entry() -> LogEntry {
+        LogEntry {
+            timestamp: now(),
+            severity: None,
+            text_payload: None,
+            json_payload: None,
+            http_request: None,
+            resource_labels: HashMap::new(),
+            stream: "pod-a".to_string(),
+            raw: String::new(),
+        }
+    }
+
+    fn kinds_in(entries: Vec<LogEntry>, message_field: &str) -> Vec<LogErrorKind> {
+        let read = GcpRead {
+            entries,
+            coverage: Coverage::Complete,
+            unreadable: 0,
+        };
+        kinds_found(
+            &env(),
+            &query(message_field),
+            &read,
+            "https://console.invalid",
+            now(),
+        )
+    }
+
+    fn kinds_in_fixture(json: &str) -> Vec<LogErrorKind> {
+        let read = clients::gcp::parse_output(json, READ_CAP).unwrap();
+        kinds_found(
+            &env(),
+            &query("message"),
+            &read,
+            "https://console.invalid",
+            now(),
+        )
+    }
+
+    fn names(kinds: &[LogErrorKind]) -> Vec<&str> {
+        kinds.iter().map(|k| k.tally.name.text().expose()).collect()
+    }
+
+    /// A logged exception from one cron run, as GKE wrote it to GCP: 53 stderr entries, one per
+    /// line of a chained traceback. Copied from a real run, with its project, namespace and pod
+    /// renamed.
+    #[test]
+    fn a_traceback_written_line_by_line_is_one_occurrence_of_one_kind() {
+        let kinds = kinds_in_fixture(include_str!("fixtures/gcp_traceback_run.json"));
+
+        assert_eq!(names(&kinds), vec!["Exception while exporting Span."]);
+        assert_eq!(kinds[0].tally.count, OccurrenceCount::Exact(1));
+        assert_eq!(kinds[0].tally.examples.newest().line_count, 53);
+    }
+
+    /// A Python warning as GKE wrote it to GCP: where it was raised, then its source line. Copied
+    /// from a real entry pair, with its project, namespace, pod and library renamed.
+    #[test]
+    fn a_warning_and_its_source_line_are_one_occurrence_named_by_the_warning() {
+        let kinds = kinds_in_fixture(include_str!("fixtures/gcp_warning.json"));
+
+        assert_eq!(
+            names(&kinds),
+            vec![
+                "DeprecationWarning: log_duration is being deprecated. Please define your own version instead."
+            ]
+        );
+        assert_eq!(kinds[0].tally.count, OccurrenceCount::Exact(1));
+    }
+
+    /// A capped read can stop between a warning and its source line, leaving the source line
+    /// as the oldest entry read. It is part of an occurrence hub did not reach, not a kind.
+    #[rstest]
+    #[case::complete(Coverage::Complete, 2)]
+    #[case::capped_at_the_fragment(
+        Coverage::Capped { oldest_read: now() - chrono::Duration::minutes(5) },
+        1
+    )]
+    fn a_fragment_cut_off_by_the_cap_is_not_a_kind(
+        #[case] coverage: Coverage,
+        #[case] expected: usize,
+    ) {
+        let entries = vec![
+            LogEntry {
+                text_payload: Some("Map stats not found in cache".to_string()),
+                ..empty_entry()
+            },
+            LogEntry {
+                timestamp: now() - chrono::Duration::minutes(5),
+                text_payload: Some("  warnings.warn(\"x\")".to_string()),
+                ..empty_entry()
+            },
+        ];
+        let read = GcpRead {
+            entries,
+            coverage,
+            unreadable: 0,
         };
 
-        let entry = alert_entry(&env, &query, &empty_entry(), "https://console.invalid");
+        let kinds = kinds_found(
+            &env(),
+            &query("message"),
+            &read,
+            "https://console.invalid",
+            now(),
+        );
 
-        assert_eq!(entry.repo, domain::RepoSlug::new("org", "myapp"));
+        assert_eq!(kinds.len(), expected);
+    }
+
+    /// The alert's investigation finds its clone by this repo, so it must be
+    /// the configured project's, whatever the project is called.
+    #[test]
+    fn a_kind_carries_its_environments_repo() {
+        let kinds = kinds_in(
+            vec![LogEntry {
+                text_payload: Some("boom".to_string()),
+                ..empty_entry()
+            }],
+            "message",
+        );
+
+        assert_eq!(kinds[0].repo, domain::RepoSlug::new("org", "myapp"));
     }
 
     #[test]
-    fn message_prefers_json_payload_field() {
+    fn a_kinds_age_is_the_time_since_it_last_occurred() {
+        let kinds = kinds_in(
+            vec![LogEntry {
+                timestamp: now() - chrono::Duration::minutes(47),
+                text_payload: Some("boom".to_string()),
+                ..empty_entry()
+            }],
+            "message",
+        );
+
+        assert_eq!(kinds[0].age, chrono::Duration::minutes(47));
+    }
+
+    fn named(entry: LogEntry, message_field: &str) -> String {
+        names(&kinds_in(vec![entry], message_field))[0].to_string()
+    }
+
+    #[test]
+    fn a_structured_entry_is_named_by_its_message_field() {
         let entry = LogEntry {
             json_payload: Some(serde_json::json!({"message": "something broke", "code": 500})),
             text_payload: Some("text fallback".to_string()),
             ..empty_entry()
         };
-        assert_eq!(message_for_entry(&entry, "message"), "something broke");
+        assert_eq!(named(entry, "message"), "something broke");
     }
 
     #[test]
-    fn message_uses_custom_field_name() {
+    fn a_structured_entry_is_named_by_the_configured_field() {
         let entry = LogEntry {
             json_payload: Some(serde_json::json!({"msg": "custom field value", "code": 500})),
             ..empty_entry()
         };
-        assert_eq!(message_for_entry(&entry, "msg"), "custom field value");
+        assert_eq!(named(entry, "msg"), "custom field value");
     }
 
     #[test]
-    fn message_falls_back_to_text_payload_first_line() {
+    fn a_text_entry_is_named_by_its_first_line() {
         let entry = LogEntry {
             text_payload: Some("line one\nline two".to_string()),
             ..empty_entry()
         };
-        assert_eq!(message_for_entry(&entry, "message"), "line one");
+        assert_eq!(named(entry, "message"), "line one");
     }
 
     #[test]
-    fn message_falls_back_to_raw_when_no_payload() {
+    fn an_entry_with_no_payload_is_named_by_its_raw_json() {
         let entry = LogEntry {
             raw: "raw log line content".to_string(),
             ..empty_entry()
         };
-        assert_eq!(message_for_entry(&entry, "message"), "raw log line content");
+        assert_eq!(named(entry, "message"), "raw log line content");
     }
 
     #[test]
-    fn message_falls_back_to_http_request_status_and_url() {
+    fn a_request_entry_is_named_by_its_status_and_url() {
         let entry = LogEntry {
             http_request: Some(
                 serde_json::json!({"status": 503, "requestUrl": "https://example.com/ingest"}),
@@ -227,19 +395,19 @@ mod tests {
             ..empty_entry()
         };
         assert_eq!(
-            message_for_entry(&entry, "message"),
+            named(entry, "message"),
             "HTTP 503 https://example.com/ingest"
         );
     }
 
     #[test]
-    fn message_json_payload_without_configured_key_falls_back_to_text() {
+    fn a_structured_entry_without_the_configured_field_is_named_by_its_text() {
         let entry = LogEntry {
             json_payload: Some(serde_json::json!({"code": 500})),
             text_payload: Some("text fallback".to_string()),
             ..empty_entry()
         };
-        assert_eq!(message_for_entry(&entry, "message"), "text fallback");
+        assert_eq!(named(entry, "message"), "text fallback");
     }
 
     #[test]

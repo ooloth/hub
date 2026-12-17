@@ -1,0 +1,310 @@
+//! What an occurrence is called, and the signature that says which occurrences are the same kind.
+
+use serde::{Deserialize, Serialize};
+
+use crate::occurrence::Occurrence;
+use crate::untrusted::UntrustedText;
+
+/// What one occurrence is called, in the words its row shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct KindName(UntrustedText);
+
+impl KindName {
+    /// The name of `occurrence`.
+    ///
+    /// A structured record is named by its message. A message logged before a traceback names it. A traceback written with no message is
+    /// named by its last exception line, the outermost exception in its chain, or by its first
+    /// line when no exception line reached the log. A Python warning drops the file and line it
+    /// was raised at, so it reads `DeprecationWarning: …`.
+    #[must_use]
+    pub fn of(occurrence: &Occurrence) -> Self {
+        if let Some(message) = &occurrence.record_message {
+            return Self(message.clone());
+        }
+        let head = occurrence
+            .lines
+            .first()
+            .and_then(|text| text.expose().lines().next())
+            .unwrap_or("");
+        let name = if head.starts_with("Traceback (most recent call last):") {
+            last_exception_line(occurrence).unwrap_or(head)
+        } else {
+            without_warning_location(head)
+        };
+        Self(UntrustedText::new(name))
+    }
+
+    /// The name itself.
+    #[must_use]
+    pub const fn text(&self) -> &UntrustedText {
+        &self.0
+    }
+}
+
+/// The last line of a traceback that names an exception: not indented, not blank, and not one of
+/// the sentences Python writes between chained tracebacks.
+fn last_exception_line(occurrence: &Occurrence) -> Option<&str> {
+    occurrence
+        .lines
+        .iter()
+        .rev()
+        .flat_map(|text| text.expose().lines().rev())
+        .find(|line| {
+            !line.trim().is_empty()
+                && !line.starts_with(char::is_whitespace)
+                && !line.starts_with("Traceback (most recent call last):")
+                && !line.starts_with("The above exception was the direct cause")
+                && !line.starts_with("During handling of the above exception")
+        })
+}
+
+/// `Category: message` from a warning written as `path.py:12: Category: message`, or the line as
+/// it is when it is not one.
+fn without_warning_location(line: &str) -> &str {
+    let Some((location, rest)) = line.split_once(": ") else {
+        return line;
+    };
+    let Some((path, line_number)) = location.rsplit_once(':') else {
+        return line;
+    };
+    let category = rest.split_once(": ").map(|(category, _)| category);
+    let is_location = !path.is_empty()
+        && !path.contains(char::is_whitespace)
+        && !line_number.is_empty()
+        && line_number.chars().all(|c| c.is_ascii_digit());
+    let is_category = category.is_some_and(|c| {
+        c.starts_with(|first: char| first.is_ascii_uppercase())
+            && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    });
+    if is_location && is_category {
+        rest
+    } else {
+        line
+    }
+}
+
+/// Which kind an occurrence is: its name with the values that change from one occurrence to the
+/// next replaced by a placeholder.
+///
+/// A value is a run of letters and digits made only of hexadecimal digits with at least one digit
+/// among them, which covers numbers, ids and hashes, or such a run written with a `0x` prefix.
+/// Values joined by `.`, `:` or `-`, such as an IP address and port or a UUID, are one value.
+/// Words, even ones spelled with the letters a to f, are kept, so names that differ in a word are
+/// different kinds.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct KindSignature(String);
+
+/// What a value is replaced with.
+const PLACEHOLDER: &str = "<v>";
+
+impl KindSignature {
+    /// The signature of `name`.
+    #[must_use]
+    pub fn of(name: &KindName) -> Self {
+        let text = name.text().expose();
+        let mut signature = String::with_capacity(text.len());
+        let mut token = String::new();
+        for c in text.chars() {
+            if c.is_ascii_alphanumeric() {
+                token.push(c);
+            } else {
+                push_token(&mut signature, &token);
+                token.clear();
+                signature.push(c);
+            }
+        }
+        push_token(&mut signature, &token);
+        Self(signature)
+    }
+
+    /// The signature itself, which is derived from text hub did not write.
+    #[must_use]
+    pub fn as_untrusted(&self) -> UntrustedText {
+        UntrustedText::new(self.0.clone())
+    }
+}
+
+/// Adds `token` to `signature`. A value that follows another value across a `.`, `:` or `-` is
+/// part of it, so an address, a version or a UUID becomes one placeholder whatever its shape.
+fn push_token(signature: &mut String, token: &str) {
+    if !is_value(token) {
+        signature.push_str(token);
+        return;
+    }
+    let joins_previous_value = [".", ":", "-"]
+        .iter()
+        .any(|separator| signature.ends_with(&format!("{PLACEHOLDER}{separator}")));
+    if joins_previous_value {
+        let _ = signature.pop();
+    } else {
+        signature.push_str(PLACEHOLDER);
+    }
+}
+
+fn is_value(token: &str) -> bool {
+    let digits = match token
+        .strip_prefix("0x")
+        .or_else(|| token.strip_prefix("0X"))
+    {
+        Some(hex) if !hex.is_empty() => return hex.chars().all(|c| c.is_ascii_hexdigit()),
+        Some(_) | None => token,
+    };
+    !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_hexdigit())
+        && digits.chars().any(|c| c.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log_line::StreamKey;
+    use chrono::DateTime;
+    use proptest::prelude::*;
+
+    fn occurrence(lines: &[&str]) -> Occurrence {
+        let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        Occurrence {
+            stream: StreamKey::new("pod-a"),
+            first_at: at,
+            last_at: at,
+            lines: lines.iter().map(|l| UntrustedText::new(*l)).collect(),
+            line_count: lines.len(),
+            record_message: None,
+        }
+    }
+
+    fn name_of(lines: &[&str]) -> String {
+        KindName::of(&occurrence(lines)).text().expose().to_string()
+    }
+
+    #[test]
+    fn a_message_logged_before_its_traceback_names_it() {
+        let name = name_of(&[
+            "Exception while exporting Span.",
+            "Traceback (most recent call last):\n  File \"a.py\", line 1",
+            "ConnectionError: refused",
+        ]);
+        assert_eq!(name, "Exception while exporting Span.");
+    }
+
+    #[test]
+    fn a_traceback_without_a_message_is_named_by_its_outermost_exception() {
+        let name = name_of(&[
+            "Traceback (most recent call last):\n  File \"a.py\", line 1, in f",
+            "ConnectionRefusedError: [Errno 111] Connection refused",
+            "",
+            "The above exception was the direct cause of the following exception:",
+            "",
+            "Traceback (most recent call last):\n  File \"b.py\", line 2, in g",
+            "requests.exceptions.ConnectionError: Max retries exceeded",
+        ]);
+        assert_eq!(
+            name,
+            "requests.exceptions.ConnectionError: Max retries exceeded"
+        );
+    }
+
+    #[test]
+    fn a_traceback_whose_exception_line_never_reached_the_log_is_named_by_its_first_line() {
+        let name = name_of(&["Traceback (most recent call last):", "           ^^^^^^^"]);
+        assert_eq!(name, "Traceback (most recent call last):");
+    }
+
+    #[rstest::rstest]
+    #[case::a_library_warning(
+        "/opt/venv/lib/python3.11/site-packages/applog/log.py:124: DeprecationWarning: log_duration is being deprecated.",
+        "DeprecationWarning: log_duration is being deprecated."
+    )]
+    #[case::a_warning_class_without_warning_in_its_name(
+        "/app/types.py:9: PydanticDeprecatedSince20: Support for class-based config is deprecated",
+        "PydanticDeprecatedSince20: Support for class-based config is deprecated"
+    )]
+    #[case::a_message_with_a_colon_that_is_not_a_warning(
+        "Listening at: http://0.0.0.0:8000 (1)",
+        "Listening at: http://0.0.0.0:8000 (1)"
+    )]
+    #[case::a_plain_message("Map stats not found in cache", "Map stats not found in cache")]
+    fn a_warning_drops_the_place_it_was_raised(#[case] line: &str, #[case] expected: &str) {
+        assert_eq!(name_of(&[line]), expected);
+    }
+
+    fn signature(name: &str) -> KindSignature {
+        KindSignature::of(&KindName(UntrustedText::new(name)))
+    }
+
+    #[rstest::rstest]
+    #[case::a_pid("Worker exiting (pid: 7)", "Worker exiting (pid: 912)")]
+    #[case::an_ip_and_port(
+        "Get \"http://10.130.129.240:8000/ready\"",
+        "Get \"http://10.2.0.17:8050/ready\""
+    )]
+    #[case::a_uuid(
+        "job 8517a84e-25f4-42f9-a490-88bdca5a90bf failed",
+        "job 0b3e1c2d-0000-4abc-9def-123456789abc failed"
+    )]
+    #[case::a_hex_address("object at 0x7f3a2c", "object at 0xdeadbeef")]
+    fn names_that_differ_only_in_values_share_a_signature(#[case] a: &str, #[case] b: &str) {
+        assert_eq!(signature(a), signature(b));
+    }
+
+    #[rstest::rstest]
+    #[case::a_word("Reagent not found", "Reagent info not found")]
+    #[case::a_hex_spelled_word("cache is dead", "cache is fed")]
+    fn names_that_differ_in_a_word_are_different_kinds(#[case] a: &str, #[case] b: &str) {
+        assert_ne!(signature(a), signature(b));
+    }
+
+    fn value() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "[0-9]{1,8}",
+            "0x[0-9a-f]{1,12}",
+            "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
+            "[0-9a-f]{7}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{11}[0-9]",
+        ]
+    }
+
+    /// Words made of letters outside a to f, so no word can be read as a value.
+    fn word() -> impl Strategy<Value = String> {
+        "[g-zG-Z]{1,10}"
+    }
+
+    proptest! {
+        #[test]
+        fn names_that_differ_only_in_their_values_are_one_kind(
+            words in prop::collection::vec(word(), 1..6),
+            first in prop::collection::vec(value(), 6),
+            second in prop::collection::vec(value(), 6),
+        ) {
+            let render = |values: &[String]| {
+                words
+                    .iter()
+                    .zip(values)
+                    .map(|(w, v)| format!("{w} {v}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            prop_assert_eq!(signature(&render(&first)), signature(&render(&second)));
+        }
+
+        #[test]
+        fn names_that_differ_in_a_word_are_two_kinds(
+            words in prop::collection::vec(word(), 1..6),
+            other in word(),
+            values in prop::collection::vec(value(), 6),
+        ) {
+            prop_assume!(other != words[0]);
+            let render = |ws: &[String]| {
+                ws.iter()
+                    .zip(&values)
+                    .map(|(w, v)| format!("{w} {v}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let mut changed = words.clone();
+            changed[0].clone_from(&other);
+            prop_assert_ne!(signature(&render(&words)), signature(&render(&changed)));
+        }
+    }
+}
