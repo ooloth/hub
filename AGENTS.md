@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
