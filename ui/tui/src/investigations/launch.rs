@@ -82,7 +82,7 @@ pub(crate) struct LaunchConfig {
 pub(crate) enum WorktreeSpec {
     /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk, which the
     /// background refresh never touches. Removed when the session exits unless it holds
-    /// uncommitted or unpushed work. Every investigation in a repository uses it, because any of
+    /// uncommitted or unpushed work or a process is still working in it. Every investigation in a repository uses it, because any of
     /// them can end in a fix.
     EphemeralFresh { project: config::Project },
     /// Create or reuse a persistent PR worktree.
@@ -168,7 +168,7 @@ pub(crate) async fn launch(
     };
 
     let hub_tui = match std::env::current_exe()
-        .context("hub-tui could not find its own path, which an automatic session's hook runs")
+        .context("hub-tui could not find its own path, which the window's worktree cleanup runs")
     {
         Ok(path) => path,
         Err(err) => {
@@ -280,7 +280,7 @@ async fn discard(
 ) -> anyhow::Error {
     let mut left = Vec::new();
     if let Some(worktree) = ephemeral {
-        if let Err(removal) = workflows::fetch::remove_investigation_worktree(
+        if let Err(removal) = workflows::worktree_cleanup::remove_investigation_worktree(
             &worktree.bare,
             &worktree.path,
             deadline,

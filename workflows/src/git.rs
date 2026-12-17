@@ -1,9 +1,7 @@
-//! Low-level git primitives — generic wrappers around `git` subprocess calls.
+//! Small git helpers with no knowledge of hub's domain concepts (investigations, projects).
 //!
-//! This module contains only reusable git operations with no knowledge of hub's
-//! domain concepts (investigations, projects). Feature-specific worktree
-//! logic — where to put worktrees, when to clean them up, branch naming conventions —
-//! belongs in the feature's own module (`fetch.rs`), not here.
+//! Git runs only through the clone lock's runner (`clone_lock/git_run.rs`). Where worktrees go
+//! belongs in `fetch.rs`, and when they are removed in `worktree_cleanup.rs`.
 use anyhow::{Context, Result};
 use std::path::Path;
 

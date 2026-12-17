@@ -3,10 +3,11 @@
 //! This covers fetching each tracked repository, its default-branch worktree,
 //! PR worktrees, and detached investigation worktrees.
 //!
-//! A PR worktree is removed when its remote head branch is deleted. An
-//! investigation worktree is removed by its window's command when the agent
-//! exits and it holds no uncommitted or unpushed work, or by
-//! `remove_investigation_worktree` when the window never opened.
+//! A PR worktree is removed when its remote head branch is deleted, and an
+//! investigation worktree by its window's command when the agent exits, each
+//! only when nothing in it would be lost (`crate::worktree_cleanup`). A launch
+//! whose window never opened removes its worktree with
+//! `worktree_cleanup::remove_investigation_worktree`.
 //! See `docs/architecture/worktrees.md`.
 
 use crate::clone_lock::{LockedClone, GIT_LOCAL_TIMEOUT, LOCK_WAIT};
@@ -35,8 +36,8 @@ pub fn bare_clone(repo: &RepoSlug) -> PathBuf {
 /// Creates or updates a bare clone for each project under `~/.hub/repos/<repo name>/`.
 ///
 /// On each call, fetches latest refs and prunes deleted remote branches. After
-/// fetching, removes any linked worktrees whose remote tracking ref is gone
-/// (indicating a merged or closed PR branch).
+/// fetching, removes each linked worktree whose remote tracking ref is gone
+/// (a merged or closed PR branch), unless something in it would be lost.
 ///
 /// Every project is tried, and each one whose clone or worktrees could not be updated is returned
 /// with why, so one failure neither stops the rest nor goes unreported.
@@ -232,7 +233,7 @@ async fn ensure_pr_worktree_within(
 /// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
 /// its agent exits, unless something in it would be lost
 /// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`), or
-/// [`remove_investigation_worktree`] when that window never opened.
+/// [`crate::worktree_cleanup::remove_investigation_worktree`] when that window never opened.
 ///
 /// Every investigation that runs in a repository uses this at launch, because the agent
 /// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
@@ -353,8 +354,6 @@ async fn create_investigation_worktree(clone: &LockedClone, deadline: Deadline) 
 
     Ok(worktree)
 }
-
-pub use crate::worktree_cleanup::remove_investigation_worktree;
 
 /// The commit each `origin/*` branch points at, as the clone has it now.
 async fn remote_heads(clone: &LockedClone, deadline: Deadline) -> Result<Vec<String>> {
@@ -628,7 +627,7 @@ mod tests {
             ),
             (
                 "worktree removal",
-                remove_investigation_worktree(&bare, &worktree, soon())
+                crate::worktree_cleanup::remove_investigation_worktree(&bare, &worktree, soon())
                     .await
                     .err(),
             ),
@@ -803,9 +802,13 @@ mod tests {
         .await
         .unwrap();
 
-        remove_investigation_worktree(&bare, &worktree, Deadline::unbounded())
-            .await
-            .unwrap();
+        crate::worktree_cleanup::remove_investigation_worktree(
+            &bare,
+            &worktree,
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
 
         assert!(!worktree.exists(), "{} is still there", worktree.display());
         let list = tokio::process::Command::new("git")

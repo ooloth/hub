@@ -20,6 +20,8 @@ mod hub_env_reads;
 mod lint_inheritance;
 /// Debug builds pack their debug information, so rebuilds leave no object files behind.
 mod packed_debug_info;
+/// Which files count as code that ships, for the checks over it.
+mod shipped_code;
 /// Every snapshot file is produced by a test.
 mod snapshot_coverage;
 /// No git hook's environment reaches the tests.

@@ -1,10 +1,11 @@
 //! What an agent session hub starts on its own may not do without a keypress (decision 036).
 //!
-//! The session runs in auto mode and reads text other people wrote, so each call that sends
-//! something to another system waits for my approval. Claude Code runs `hub-tui
-//! ask-before-sending` before every Bash and MCP tool call, and asks me first whenever
-//! `domain::outbound_call` finds a send. A program that opens its own connection cannot be told
-//! apart, so auto mode's classifier is the only check on it.
+//! The session runs in auto mode and reads text other people wrote, so the sends hub can recognise
+//! wait for my approval. Claude Code runs `hub-tui ask-before-sending` before every Bash and MCP
+//! tool call, and asks me first whenever `domain::outbound_call` finds a send. What it does not
+//! recognise, such as a `gh` action outside its list, a command run through `bash -c`, a heredoc
+//! fed to a shell or a program that opens its own connection, has only auto mode's classifier as
+//! a check.
 
 use std::io::Read as _;
 use std::path::Path;

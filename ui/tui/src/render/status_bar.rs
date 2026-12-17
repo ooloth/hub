@@ -387,8 +387,8 @@ mod clone_updates_tests {
     #[case::several_projects(
         CloneUpdates::Failed(vec![
             failure("hub", "git fetch timed out after 60s"),
-            failure("atlas", "git fetch failed"),
-            failure("dash", "git fetch failed"),
+            failure("web", "git fetch failed"),
+            failure("api", "git fetch failed"),
         ]),
         Some("! hub +2 more repo clones and worktrees not updated: git fetch timed out after 60s")
     )]

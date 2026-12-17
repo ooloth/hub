@@ -1,8 +1,8 @@
 /// A shell command split into words, with heredoc bodies set aside.
 ///
 /// Heredoc bodies are prose, and prose has apostrophes that look like unbalanced quotes
-/// to a word splitter. They are removed before splitting and still scanned as part of
-/// the command text, so setting them aside loses nothing.
+/// to a word splitter, so they are removed before splitting. A caller that needs them, such as
+/// the banned-terms guard, scans the command text itself; `OutboundCall` never sees them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellWords {
     /// The words, in order, operators included.

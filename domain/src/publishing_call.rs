@@ -1,6 +1,9 @@
 use crate::shell_words::{ShellWords, Word};
 
-/// The kinds of `gh` call that publish text. Each reads its body from different flags.
+/// The kinds of `gh` call that publish text.
+///
+/// Each reads its body from different flags. The banned-terms guard scans their text, and
+/// `OutboundCall` treats each as a send, so a `gh` action missing here is neither scanned nor held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishKind {
     /// `issue` or `pr`: create, comment, edit, review, close, merge, reopen.

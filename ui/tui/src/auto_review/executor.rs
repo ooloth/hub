@@ -256,7 +256,9 @@ pub(super) async fn launch_within_give_up(
 }
 
 /// Runs `launch`, failing with how long it was given once `limit` has passed. Dropping the launch
-/// there stops what it started, as the clone lock's git runner kills git's whole process group.
+/// there kills the git it started, whose runner kills git's whole process group. A terminal call
+/// already running on a blocking thread is not stopped, so a window can still open after the
+/// launch was recorded as timed out.
 async fn given_up_at(
     limit: std::time::Duration,
     launch: impl std::future::Future<Output = anyhow::Result<WindowPlace>>,

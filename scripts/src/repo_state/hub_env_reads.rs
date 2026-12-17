@@ -1,8 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::domain_purity::rust_files_under;
-use super::workspace::WorkspaceMember;
-use crate::repo_root::repo_root;
+use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 
 /// Where hub's own environment variables are read: `config` parses each into a typed value at
 /// startup, so the rest of hub takes the value, not the variable.
@@ -11,16 +9,9 @@ const CONFIG: &str = "config/src";
 /// Each line of `source`, before its tests and outside comments, that reads a `HUB_` environment
 /// variable.
 fn hub_env_reads(source: &str) -> Vec<(usize, String)> {
-    source
-        .lines()
-        .enumerate()
-        .take_while(|(_, text)| !text.contains("#[cfg(test)]"))
-        .filter(|(_, text)| !text.trim_start().starts_with("//"))
-        .filter(|(_, text)| {
-            (text.contains("env::var(") || text.contains("env::var_os(")) && text.contains("HUB_")
-        })
-        .map(|(index, text)| (index + 1, text.trim().to_string()))
-        .collect()
+    code_lines_matching(source, |text| {
+        (text.contains("env::var(") || text.contains("env::var_os(")) && text.contains("HUB_")
+    })
 }
 
 /// A `HUB_` variable read anywhere but `config` skips the parse that turns it into a typed value
@@ -28,22 +19,7 @@ fn hub_env_reads(source: &str) -> Vec<(usize, String)> {
 /// and tests are left out.
 #[test]
 fn only_config_reads_hubs_environment_variables() {
-    let root = repo_root();
-    let members = WorkspaceMember::of_this_repo().unwrap();
-    let files: Vec<PathBuf> = members
-        .iter()
-        .filter(|member| member.name != "scripts")
-        .flat_map(|member| rust_files_under(member.dir()).unwrap())
-        .filter(|file| !file.starts_with(root.join(CONFIG)))
-        .filter(|file| {
-            let name = file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default();
-            name != "tests.rs" && !name.ends_with("_tests.rs")
-        })
-        .filter(|file| !file.components().any(|part| part.as_os_str() == "tests"))
-        .collect();
+    let files: Vec<PathBuf> = shipped_rust_files(CONFIG);
     assert!(
         files
             .iter()
@@ -80,11 +56,4 @@ fn a_read_in_a_comment_or_test_module_is_not_counted() {
             .collect::<Vec<_>>(),
         vec![3, 4]
     );
-}
-
-fn relative(file: &Path) -> String {
-    file.strip_prefix(repo_root())
-        .unwrap_or(file)
-        .display()
-        .to_string()
 }

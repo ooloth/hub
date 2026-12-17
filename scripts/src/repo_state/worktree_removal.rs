@@ -1,8 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::domain_purity::rust_files_under;
-use super::workspace::WorkspaceMember;
-use crate::repo_root::repo_root;
+use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 
 /// The one file allowed to remove a worktree in code that ships
 /// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`).
@@ -10,38 +8,16 @@ const CLEANUP: &str = "workflows/src/worktree_cleanup.rs";
 
 /// Each line of `source`, before its tests and outside comments, that removes a worktree.
 fn worktree_removals(source: &str) -> Vec<(usize, String)> {
-    source
-        .lines()
-        .enumerate()
-        .take_while(|(_, text)| !text.contains("#[cfg(test)]"))
-        .filter(|(_, text)| !text.trim_start().starts_with("//"))
-        .filter(|(_, text)| {
-            text.contains(r#""worktree", "remove""#) || text.contains("worktree remove")
-        })
-        .map(|(index, text)| (index + 1, text.trim().to_string()))
-        .collect()
+    code_lines_matching(source, |text| {
+        text.contains(r#""worktree", "remove""#) || text.contains("worktree remove")
+    })
 }
 
 /// A worktree removed anywhere but the cleanup skips the checks that keep work and running
 /// sessions. The `scripts` crate, which ships in no binary (Decision 025), and tests are left out.
 #[test]
 fn only_worktree_cleanup_removes_worktrees() {
-    let root = repo_root();
-    let members = WorkspaceMember::of_this_repo().unwrap();
-    let files: Vec<PathBuf> = members
-        .iter()
-        .filter(|member| member.name != "scripts")
-        .flat_map(|member| rust_files_under(member.dir()).unwrap())
-        .filter(|file| *file != root.join(CLEANUP))
-        .filter(|file| {
-            let name = file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default();
-            name != "tests.rs" && !name.ends_with("_tests.rs")
-        })
-        .filter(|file| !file.components().any(|part| part.as_os_str() == "tests"))
-        .collect();
+    let files: Vec<PathBuf> = shipped_rust_files(CLEANUP);
     assert!(
         files
             .iter()
@@ -78,11 +54,4 @@ fn a_removal_in_a_comment_or_test_module_is_not_counted() {
             .collect::<Vec<_>>(),
         vec![3, 4]
     );
-}
-
-fn relative(file: &Path) -> String {
-    file.strip_prefix(repo_root())
-        .unwrap_or(file)
-        .display()
-        .to_string()
 }

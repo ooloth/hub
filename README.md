@@ -23,7 +23,7 @@ prioritized view with agentic capabilities built in:
   the installed TUI starts a `review-code` session in the background for requests for your review
   by name, at most `[prs] auto_review_max_sessions` at once.
   [Decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
-  says which requests start one. Each call it makes that posts, pushes or sends something waits for your approval. Each such row shows
+  says which requests start one. Each `gh` post, `git push` and other send hub's hook recognises waits for your approval. Each such row shows
   what hub does about the request, and `s` brings a PR's session into view
 - **Agent hand-off** — `a` on an agent-filed issue open in the detail pane approves it,
   relabelling it `status:ready-for-agent` for the agent workflows that pick it up (in the list

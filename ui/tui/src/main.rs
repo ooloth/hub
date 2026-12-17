@@ -116,8 +116,8 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Claude Code runs this before each call an automatic session makes (decision 036), so it
-    // answers before anything else loads.
+    // Claude Code runs this before each Bash or MCP call an automatic session makes (decision
+    // 036), so it answers before anything else loads.
     if std::env::args().nth(1).as_deref() == Some(investigations::unattended::HOOK_ARG) {
         return investigations::unattended::run_hook();
     }
@@ -508,7 +508,6 @@ async fn handle_effect(
 }
 
 /// Opens the window a launch asks for and starts its agent session there.
-#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
 fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key_launch::Keys) {
     match launch {
         Launch::Ci {

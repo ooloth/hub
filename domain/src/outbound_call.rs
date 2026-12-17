@@ -258,9 +258,9 @@ fn acli_changes(args: &[Word]) -> bool {
 /// something.
 ///
 /// A tool counts as a read only when its name is `get`, `search`, `lookup` or `fetch`, alone or
-/// followed by an uppercase letter or `_`, which every read tool of the one server hub passes
-/// sessions follows but one. Any other name, including a verb nobody has seen, may change
-/// something.
+/// followed by an uppercase letter or `_`. Every read tool of the MCP server this rule was checked
+/// against follows it but one, which is treated as a send. Any other name, including a verb nobody
+/// has seen, may change something.
 #[must_use]
 pub fn mcp_tool_may_send(tool: &str) -> bool {
     let Some(name) = tool

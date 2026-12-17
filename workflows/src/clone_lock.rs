@@ -3,8 +3,8 @@
 //!
 //! Two `git fetch` runs in one clone fail with `cannot lock ref … is at X but expected Y` once the
 //! remote's refs have moved, and a launch whose fetch fails that way cannot make its PR worktree.
-//! The TUI's refresh and every launch take this lock first, so they run one after another, and
-//! git reaches a clone only through the [`LockedClone`] the lock returns.
+//! The TUI's refresh, every launch and every worktree removal take this lock first, so they run
+//! one after another, and git reaches a clone only through the [`LockedClone`] the lock returns.
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -266,7 +266,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::{lock_path, making_path, LockedClone};
+    use super::{lock_path, making_path, test_support, LockedClone};
     use crate::deadline::Deadline;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -331,27 +331,7 @@ mod tests {
     async fn another_process_holding_the_lock_is_waited_for() {
         let tmp = tempfile::tempdir().unwrap();
         let bare = clone_in(tmp.path());
-        let ready = tmp.path().join("ready");
-        let mut holder = std::process::Command::new("python3")
-            .args([
-                "-c",
-                "import fcntl, sys, time, pathlib\n\
-                 f = open(sys.argv[1], 'a')\n\
-                 fcntl.flock(f, fcntl.LOCK_EX)\n\
-                 pathlib.Path(sys.argv[2]).touch()\n\
-                 time.sleep(30)",
-            ])
-            .arg(lock_path(&bare))
-            .arg(&ready)
-            .spawn()
-            .unwrap();
-        for _ in 0..100 {
-            if ready.exists() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(ready.exists(), "the other process never took the lock");
+        let mut holder = test_support::hold_in_another_process(&bare, tmp.path()).await;
         let refused = LockedClone::acquire(&bare, Duration::from_millis(300)).await;
         holder.kill().unwrap();
         let _ = holder.wait();

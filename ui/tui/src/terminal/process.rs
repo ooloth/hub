@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 ///
 /// Both pipes are read on threads of their own while it runs, so a command whose output is larger
 /// than a pipe holds, such as `rex block inspect`, never blocks on a full pipe until its time is
-/// up. Blocking: the poll and the automatic starts call it on blocking threads, and a keypress
-/// such as `s` calls it on the event loop, which waits on it as on every keypress action. The
+/// up. Blocking, so every caller runs it on a blocking thread, off the event loop. The
 /// async twin for git is `git` in `workflows/src/clone_lock/git_run.rs`.
 pub(super) fn output_within(command: &mut Command, limit: Duration) -> Result<Output> {
     let mut child = command
