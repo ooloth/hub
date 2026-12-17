@@ -436,7 +436,7 @@ pub(crate) enum Launch {
     },
     /// An investigation of one kind of error a log query found.
     LogError {
-        kind: domain::LogErrorKind,
+        kind: domain::monitoring::error_kind::LogErrorKind,
     },
     Loki {
         project: String,

@@ -438,7 +438,7 @@ mod tests {
     }
 
     fn loki_item() -> StatusItem {
-        StatusItem::Loki(domain::LokiEntry {
+        StatusItem::Loki(domain::monitoring::loki_entry::LokiEntry {
             title: "MemoryError".to_string(),
             project: "project-x".to_string(),
             repo: domain::RepoSlug::new("owner", "project-x"),

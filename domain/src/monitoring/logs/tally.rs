@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::kind_signature::{KindName, KindSignature};
-use crate::log_read::Coverage;
-use crate::occurrence::Occurrence;
+use crate::monitoring::logs::entries::Coverage;
+use crate::monitoring::logs::kinds::{KindName, KindSignature};
+use crate::monitoring::logs::occurrences::Occurrence;
 
 /// The most occurrence times a kind keeps.
 pub const MAX_RECENT_TIMES: usize = 10;
@@ -176,7 +176,7 @@ pub fn tally(occurrences: Vec<Occurrence>, coverage: Coverage) -> Vec<KindTally>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log_line::StreamKey;
+    use crate::monitoring::logs::entries::StreamKey;
     use crate::untrusted::UntrustedText;
 
     fn at(minute: i64) -> DateTime<Utc> {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::occurrence::Occurrence;
+use crate::monitoring::logs::occurrences::Occurrence;
 use crate::untrusted::UntrustedText;
 
 /// What one occurrence is called, in the words its row shows.
@@ -159,7 +159,7 @@ fn is_value(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log_line::StreamKey;
+    use crate::monitoring::logs::entries::StreamKey;
     use chrono::DateTime;
     use proptest::prelude::*;
 

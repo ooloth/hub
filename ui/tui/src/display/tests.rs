@@ -95,7 +95,7 @@ fn ci_failure() -> domain::CiFailure {
 }
 
 fn loki() -> StatusItem {
-    StatusItem::Loki(domain::LokiEntry {
+    StatusItem::Loki(domain::monitoring::loki_entry::LokiEntry {
         title: "MemoryError".to_string(),
         project: "project-x".to_string(),
         repo: domain::RepoSlug::new("owner", "project-x"),
@@ -403,10 +403,16 @@ fn a_kind_of_log_error_never_groups() {
 }
 
 #[rstest]
-#[case::exact(domain::OccurrenceCount::Exact(6), "something broke · 6×")]
-#[case::a_lower_bound(domain::OccurrenceCount::AtLeast(494), "something broke · ≥494×")]
+#[case::exact(
+    domain::monitoring::logs::tally::OccurrenceCount::Exact(6),
+    "something broke · 6×"
+)]
+#[case::a_lower_bound(
+    domain::monitoring::logs::tally::OccurrenceCount::AtLeast(494),
+    "something broke · ≥494×"
+)]
 fn a_kind_of_log_error_says_how_often_it_occurred_after_what_it_is(
-    #[case] count: domain::OccurrenceCount,
+    #[case] count: domain::monitoring::logs::tally::OccurrenceCount,
     #[case] expected: &str,
 ) {
     let mut kind = crate::test_support::gcp_error_kind();

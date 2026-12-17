@@ -1,4 +1,6 @@
-use domain::{InvestigationPrompt, LogErrorKind, LogOrigin, Occurrence, UntrustedText};
+use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
+use domain::monitoring::logs::occurrences::Occurrence;
+use domain::{InvestigationPrompt, UntrustedText};
 
 use super::{LaunchConfig, SupportingData};
 
@@ -7,9 +9,9 @@ const PROMPT: &str = include_str!("../../../../prompts/investigations/gcp.md");
 pub(crate) fn config(kind: &LogErrorKind) -> LaunchConfig {
     let LogOrigin::Gcp { gcp_project } = &kind.origin;
     let count = match kind.tally.count {
-        domain::OccurrenceCount::Exact(1) => "once".to_string(),
-        domain::OccurrenceCount::Exact(n) => format!("{n} times"),
-        domain::OccurrenceCount::AtLeast(n) => format!(
+        domain::monitoring::logs::tally::OccurrenceCount::Exact(1) => "once".to_string(),
+        domain::monitoring::logs::tally::OccurrenceCount::Exact(n) => format!("{n} times"),
+        domain::monitoring::logs::tally::OccurrenceCount::AtLeast(n) => format!(
             "at least {n} times (the query matched more entries than hub reads, so older ones \
              were not counted)"
         ),
@@ -55,7 +57,7 @@ fn supporting_data(kind: &LogErrorKind) -> String {
     let examples: Vec<serde_json::Value> = kind.tally.examples.all().map(example).collect();
     serde_json::json!({
         "occurrences": kind.tally.count.counted(),
-        "count_is_a_lower_bound": matches!(kind.tally.count, domain::OccurrenceCount::AtLeast(_)),
+        "count_is_a_lower_bound": matches!(kind.tally.count, domain::monitoring::logs::tally::OccurrenceCount::AtLeast(_)),
         "recent": recent,
         "examples": examples,
     })
@@ -143,7 +145,7 @@ mod tests {
     #[test]
     fn a_lower_bound_says_older_occurrences_were_not_counted() {
         let mut kind = gcp_error_kind();
-        kind.tally.count = domain::OccurrenceCount::AtLeast(494);
+        kind.tally.count = domain::monitoring::logs::tally::OccurrenceCount::AtLeast(494);
 
         assert!(rendered(&config(&kind)).contains("at least 494 times"));
     }

@@ -3,7 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::log_line::{LineBody, LogLine, StreamKey};
+use crate::monitoring::logs::entries::{LineBody, LogLine, StreamKey};
 use crate::untrusted::UntrustedText;
 
 /// The most lines an occurrence keeps. A longer occurrence still counts every line it was written

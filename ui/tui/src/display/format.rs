@@ -267,23 +267,27 @@ fn ci_line(c: &domain::CiFailure) -> LineParts {
 
 /// How many times a kind of error occurred, as its row says it: `6×`, or `≥494×` when hub read
 /// only the newest entries its query matched.
-pub(crate) fn occurrence_count_text(count: domain::OccurrenceCount) -> String {
+pub(crate) fn occurrence_count_text(
+    count: domain::monitoring::logs::tally::OccurrenceCount,
+) -> String {
     match count {
-        domain::OccurrenceCount::Exact(n) => format!("{n}×"),
-        domain::OccurrenceCount::AtLeast(n) => format!("≥{n}×"),
+        domain::monitoring::logs::tally::OccurrenceCount::Exact(n) => format!("{n}×"),
+        domain::monitoring::logs::tally::OccurrenceCount::AtLeast(n) => format!("≥{n}×"),
     }
 }
 
 /// The service a log query ran against, as a row's category names it.
-pub(crate) const fn log_origin_label(origin: &domain::LogOrigin) -> &'static str {
+pub(crate) const fn log_origin_label(
+    origin: &domain::monitoring::error_kind::LogOrigin,
+) -> &'static str {
     match origin {
-        domain::LogOrigin::Gcp { .. } => "GCP",
+        domain::monitoring::error_kind::LogOrigin::Gcp { .. } => "GCP",
     }
 }
 
 /// A kind of error's row: what went wrong, then how often, as a group's row gives its count,
 /// with the query and environment that found it on the right.
-fn log_error_line(k: &domain::LogErrorKind) -> LineParts {
+fn log_error_line(k: &domain::monitoring::error_kind::LogErrorKind) -> LineParts {
     LineParts {
         separator: RowSeparator::Bullet,
         primary: texts(vec![k.tally.name.text().expose().to_string()]),

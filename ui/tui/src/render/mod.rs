@@ -1648,7 +1648,7 @@ mod tests {
 
     /// A kind of error from a capped read, written as a traceback: the count is a lower bound,
     /// the pane says how far back hub read, and the newest occurrence reads as it was written.
-    fn traceback_kind() -> domain::LogErrorKind {
+    fn traceback_kind() -> domain::monitoring::error_kind::LogErrorKind {
         let at = |minutes_before_refresh: i64| {
             "2026-12-17T03:00:00Z"
                 .parse::<chrono::DateTime<chrono::Utc>>()
@@ -1656,8 +1656,8 @@ mod tests {
                 - chrono::Duration::minutes(minutes_before_refresh)
         };
         let run = |minutes: i64| {
-            domain::Occurrence {
-            stream: domain::StreamKey::new("k8s_container{pod_name=checks-1}stderr"),
+            domain::monitoring::logs::occurrences::Occurrence {
+            stream: domain::monitoring::logs::entries::StreamKey::new("k8s_container{pod_name=checks-1}stderr"),
             first_at: at(minutes),
             last_at: at(minutes),
             lines: [
@@ -1674,14 +1674,15 @@ mod tests {
             record_message: None,
         }
         };
-        let coverage = domain::Coverage::Capped {
+        let coverage = domain::monitoring::logs::entries::Coverage::Capped {
             oldest_read: at(120),
         };
-        let tally = domain::tally(vec![run(47), run(107), run(167)], coverage)
-            .into_iter()
-            .next()
-            .unwrap();
-        domain::LogErrorKind {
+        let tally =
+            domain::monitoring::logs::tally::tally(vec![run(47), run(107), run(167)], coverage)
+                .into_iter()
+                .next()
+                .unwrap();
+        domain::monitoring::error_kind::LogErrorKind {
             age: chrono::Duration::minutes(47),
             tally,
             coverage,

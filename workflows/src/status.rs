@@ -49,9 +49,9 @@ pub enum StatusItem {
     /// A Linear issue.
     Linear(LinearIssue),
     /// A Loki log alert entry.
-    Loki(domain::LokiEntry),
+    Loki(domain::monitoring::loki_entry::LokiEntry),
     /// One kind of error a GCP log query found.
-    LogError(domain::LogErrorKind),
+    LogError(domain::monitoring::error_kind::LogErrorKind),
     /// A vulnerable package, with every open Dependabot alert about it in one repository.
     Security(domain::VulnerablePackage),
     /// A blocked media download (private).
@@ -196,9 +196,9 @@ pub struct StatusParams {
     /// Names of private workflows to run.
     pub private_workflow_names: Vec<String>,
     /// Loki environments to query.
-    pub loki_envs: Vec<domain::LokiEnv>,
+    pub loki_envs: Vec<domain::monitoring::queries::loki::LokiEnv>,
     /// GCP environments to query.
-    pub gcp_envs: Vec<domain::GcpEnv>,
+    pub gcp_envs: Vec<domain::monitoring::queries::gcp::GcpEnv>,
     /// Extra named credentials passed to private workflows.
     pub extra_credentials: HashMap<String, Secret<String>>,
 }
@@ -351,7 +351,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
     for env in loki_envs {
         let name = format!("loki ({} · {})", env.project, env.env);
         sources.push(Source::new(name, async move {
-            let entries = crate::loki::run(&env).await?;
+            let entries = crate::monitoring::loki_logs::run(&env).await?;
             Ok(answer(entries.into_iter().map(StatusItem::Loki)))
         }));
     }
@@ -359,7 +359,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
     for env in gcp_envs {
         let name = format!("gcp ({} · {})", env.project, env.env);
         sources.push(Source::new(name, async move {
-            let entries = crate::gcp::run(&env).await?;
+            let entries = crate::monitoring::gcp_logs::run(&env).await?;
             Ok(answer(entries.into_iter().map(StatusItem::LogError)))
         }));
     }
@@ -416,8 +416,8 @@ fn dedupe_prs(items: &mut Vec<StatusItem>) {
 mod tests {
     use super::*;
 
-    fn loki_env(token: Option<Secret<String>>) -> domain::LokiEnv {
-        domain::LokiEnv {
+    fn loki_env(token: Option<Secret<String>>) -> domain::monitoring::queries::loki::LokiEnv {
+        domain::monitoring::queries::loki::LokiEnv {
             project: "app".to_string(),
             repo: domain::RepoSlug::new("ooloth", "app"),
             env: "prod".to_string(),
@@ -440,7 +440,7 @@ mod tests {
             linear_token: None,
             private_workflow_names: vec![],
             loki_envs: vec![loki_env(None)],
-            gcp_envs: vec![domain::GcpEnv {
+            gcp_envs: vec![domain::monitoring::queries::gcp::GcpEnv {
                 project: "api".to_string(),
                 repo: domain::RepoSlug::new("ooloth", "api"),
                 env: "staging".to_string(),
@@ -809,8 +809,10 @@ mod tests {
     /// A kind of error from a capped GCP read, with a two-line example.
     fn log_error_kind(repo: &domain::RepoSlug) -> StatusItem {
         let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:02Z".parse().unwrap();
-        let example = domain::Occurrence {
-            stream: domain::StreamKey::new("k8s_container{pod_name=web-1}stderr"),
+        let example = domain::monitoring::logs::occurrences::Occurrence {
+            stream: domain::monitoring::logs::entries::StreamKey::new(
+                "k8s_container{pod_name=web-1}stderr",
+            ),
             first_at: at,
             last_at: at,
             lines: vec![
@@ -820,14 +822,14 @@ mod tests {
             line_count: 2,
             record_message: None,
         };
-        let tally = domain::tally(
+        let tally = domain::monitoring::logs::tally::tally(
             vec![example],
-            domain::Coverage::Capped {
+            domain::monitoring::logs::entries::Coverage::Capped {
                 oldest_read: at - chrono::Duration::hours(2),
             },
         );
-        StatusItem::LogError(domain::LogErrorKind {
-            origin: domain::LogOrigin::Gcp {
+        StatusItem::LogError(domain::monitoring::error_kind::LogErrorKind {
+            origin: domain::monitoring::error_kind::LogOrigin::Gcp {
                 gcp_project: "myapp-staging".to_string(),
             },
             title: "worker errors".to_string(),
@@ -839,7 +841,7 @@ mod tests {
             urgency: Urgency::Medium,
             age: chrono::Duration::minutes(9),
             tally: tally.into_iter().next().unwrap(),
-            coverage: domain::Coverage::Capped {
+            coverage: domain::monitoring::logs::entries::Coverage::Capped {
                 oldest_read: at - chrono::Duration::hours(2),
             },
         })
@@ -880,7 +882,7 @@ mod tests {
                 age: chrono::Duration::days(1),
                 urgency: Urgency::Medium,
             }),
-            StatusItem::Loki(domain::LokiEntry {
+            StatusItem::Loki(domain::monitoring::loki_entry::LokiEntry {
                 title: "app errors".to_string(),
                 project: "myapp".to_string(),
                 repo: repo.clone(),
@@ -917,11 +919,13 @@ mod tests {
     fn with_age_and_urgency(item: StatusItem, minutes: i64, urgency: Urgency) -> StatusItem {
         let age = chrono::Duration::minutes(minutes);
         match item {
-            StatusItem::LogError(kind) => StatusItem::LogError(domain::LogErrorKind {
-                age,
-                urgency,
-                ..kind
-            }),
+            StatusItem::LogError(kind) => {
+                StatusItem::LogError(domain::monitoring::error_kind::LogErrorKind {
+                    age,
+                    urgency,
+                    ..kind
+                })
+            }
             StatusItem::Issue(issue) => StatusItem::Issue(Issue {
                 age,
                 urgency,

@@ -776,13 +776,13 @@ fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReview
 async fn handle_launch_log_error(
     app: &mut App,
     config: &config::Config,
-    kind: domain::LogErrorKind,
+    kind: domain::monitoring::error_kind::LogErrorKind,
 ) {
     let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
     };
     let source = match kind.origin {
-        domain::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
+        domain::monitoring::error_kind::LogOrigin::Gcp { .. } => domain::AlertSource::Gcp,
     };
     let result = launch_in_view(
         investigations::gcp::config(&kind),

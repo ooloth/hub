@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use domain::Coverage;
+use domain::monitoring::logs::entries::Coverage;
 use std::collections::{BTreeMap, HashMap};
 
 /// A single structured log entry returned by `gcloud logging read`.

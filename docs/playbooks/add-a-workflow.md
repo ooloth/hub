@@ -33,7 +33,8 @@ pure — no I/O, no imports from other hub crates.
 
 Each domain type that surfaces items in the status list needs two standard fields:
 `urgency: domain::Urgency` and `age: chrono::Duration`. These drive the
-unified sort order (`urgency` ascending, then `age` descending within a tier).
+unified sort order: `urgency` ascending, then within a tier an error a log query found, most
+recently seen first, then every other signal by `age`, oldest first.
 
 ## 3. Implement the workflow
 

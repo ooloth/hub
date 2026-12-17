@@ -2,7 +2,9 @@
 //! its newest occurrence in full.
 
 use chrono::{DateTime, Duration, Utc};
-use domain::{Coverage, LogErrorKind, Occurrence};
+use domain::monitoring::error_kind::LogErrorKind;
+use domain::monitoring::logs::entries::Coverage;
+use domain::monitoring::logs::occurrences::Occurrence;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -69,8 +71,10 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 fn log_kind_lines(kind: &LogErrorKind, width: usize) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     let count = match kind.tally.count {
-        domain::OccurrenceCount::Exact(n) => plural(n, "occurrence", "occurrences"),
-        domain::OccurrenceCount::AtLeast(n) => {
+        domain::monitoring::logs::tally::OccurrenceCount::Exact(n) => {
+            plural(n, "occurrence", "occurrences")
+        }
+        domain::monitoring::logs::tally::OccurrenceCount::AtLeast(n) => {
             format!("at least {}", plural(n, "occurrence", "occurrences"))
         }
     };

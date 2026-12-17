@@ -1,4 +1,6 @@
-//! One entry a log query returned, in the form occurrences are assembled from.
+//! The entries a log query returned, and whether they were all it matched.
+//!
+//! Occurrences are assembled from these.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -47,4 +49,17 @@ pub struct LogLine {
     pub stream: StreamKey,
     /// What it says.
     pub body: LineBody,
+}
+
+/// Whether a query's read reached every entry the query matched in its lookback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Coverage {
+    /// Every entry the query matched was read.
+    Complete,
+    /// The query matched more entries than hub reads in one pass. Hub read the newest ones, back
+    /// to `oldest_read`, and nothing older.
+    Capped {
+        /// The time of the oldest entry hub read.
+        oldest_read: DateTime<Utc>,
+    },
 }

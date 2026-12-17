@@ -1,3 +1,5 @@
+//! The GCP Cloud Logging queries `hub.toml` configures for each environment.
+
 use serde::{Deserialize, Serialize};
 
 /// A GCP Cloud Logging query to run for one monitoring scenario.

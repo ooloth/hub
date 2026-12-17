@@ -1,9 +1,11 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use domain::{
-    assemble, tally, Coverage, GcpEnv, GcpQuery, LineBody, LogErrorKind, LogLine, LogOrigin,
-    StreamKey, UntrustedText, Urgency,
-};
+use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
+use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
+use domain::monitoring::logs::occurrences::assemble;
+use domain::monitoring::logs::tally::tally;
+use domain::monitoring::queries::gcp::{GcpEnv, GcpQuery};
+use domain::{UntrustedText, Urgency};
 
 /// The most entries one GCP query reads in a pass.
 ///
@@ -79,7 +81,10 @@ fn kinds_found(
 
 /// Whether `occurrence` is the end of an error whose start was older than the oldest entry a
 /// capped read reached. Named from a stray source line, it would be a kind of its own.
-fn cut_off_by_the_cap(occurrence: &domain::Occurrence, coverage: Coverage) -> bool {
+fn cut_off_by_the_cap(
+    occurrence: &domain::monitoring::logs::occurrences::Occurrence,
+    coverage: Coverage,
+) -> bool {
     match coverage {
         Coverage::Complete => false,
         Coverage::Capped { oldest_read } => {
@@ -177,7 +182,7 @@ fn percent_encode(s: &str) -> String {
 mod tests {
     use super::*;
     use clients::gcp::{GcpRead, LogEntry};
-    use domain::OccurrenceCount;
+    use domain::monitoring::logs::tally::OccurrenceCount;
     use rstest::rstest;
     use std::collections::HashMap;
 

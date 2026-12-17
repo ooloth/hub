@@ -234,10 +234,12 @@ pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSe
 
 /// A kind of error a GCP query found in `web-app`'s `neuro` environment, last seen just now:
 /// `something broke`, written once as a two-line record.
-pub(crate) fn gcp_error_kind() -> domain::LogErrorKind {
+pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
     let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:00Z".parse().unwrap_or_default();
-    let occurrence = domain::Occurrence {
-        stream: domain::StreamKey::new("k8s_container{pod_name=web-1}stderr"),
+    let occurrence = domain::monitoring::logs::occurrences::Occurrence {
+        stream: domain::monitoring::logs::entries::StreamKey::new(
+            "k8s_container{pod_name=web-1}stderr",
+        ),
         first_at: at,
         last_at: at,
         lines: vec![domain::UntrustedText::new(
@@ -246,12 +248,15 @@ pub(crate) fn gcp_error_kind() -> domain::LogErrorKind {
         line_count: 1,
         record_message: Some(domain::UntrustedText::new("something broke")),
     };
-    let tally = domain::tally(vec![occurrence], domain::Coverage::Complete)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
-    domain::LogErrorKind {
-        origin: domain::LogOrigin::Gcp {
+    let tally = domain::monitoring::logs::tally::tally(
+        vec![occurrence],
+        domain::monitoring::logs::entries::Coverage::Complete,
+    )
+    .into_iter()
+    .next()
+    .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
+    domain::monitoring::error_kind::LogErrorKind {
+        origin: domain::monitoring::error_kind::LogOrigin::Gcp {
             gcp_project: "web-app-prod-abc123".to_string(),
         },
         title: "errors".to_string(),
@@ -263,6 +268,6 @@ pub(crate) fn gcp_error_kind() -> domain::LogErrorKind {
         urgency: domain::Urgency::High,
         age: chrono::Duration::zero(),
         tally,
-        coverage: domain::Coverage::Complete,
+        coverage: domain::monitoring::logs::entries::Coverage::Complete,
     }
 }

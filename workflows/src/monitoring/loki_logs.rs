@@ -1,6 +1,8 @@
 use anyhow::Result;
 use chrono::Utc;
-use domain::{LokiEntry, LokiEnv, LokiQuery, UntrustedText, Urgency};
+use domain::monitoring::loki_entry::LokiEntry;
+use domain::monitoring::queries::loki::{LokiEnv, LokiQuery};
+use domain::{UntrustedText, Urgency};
 use secrecy::ExposeSecret;
 
 /// Queries Loki for each configured query and returns matching log entries.
@@ -139,7 +141,7 @@ mod tests {
             grafana_url: None,
             queries: vec![],
         };
-        let query = domain::LokiQuery {
+        let query = domain::monitoring::queries::loki::LokiQuery {
             title: "errors".to_string(),
             query: "{app=\"myapp\"}".to_string(),
             lookback: "1h".to_string(),

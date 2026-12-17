@@ -1,0 +1,10 @@
+//! How the entries a log query returned become kinds of error, step by step.
+
+/// The entries a query returned, and whether they were all it matched.
+pub mod entries;
+/// What makes two occurrences the same kind: a name, and a signature with its values removed.
+pub mod kinds;
+/// Entries joined back into the occurrences they were written as.
+pub mod occurrences;
+/// Occurrences counted by kind, with their recent times and examples.
+pub mod tally;

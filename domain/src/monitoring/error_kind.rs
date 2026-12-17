@@ -3,8 +3,8 @@
 use chrono::Duration;
 use serde::{Deserialize, Serialize};
 
-use crate::kind_tally::KindTally;
-use crate::log_read::Coverage;
+use crate::monitoring::logs::entries::Coverage;
+use crate::monitoring::logs::tally::KindTally;
 use crate::urgency::Urgency;
 
 /// Which log service the query ran against.
