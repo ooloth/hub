@@ -1,12 +1,26 @@
-//! Claiming a window by name or label: finding it if it is open, or the right to open it, and what
-//! the status bar says about where it is.
+//! The windows hub opens, found by name or label: claiming one (finding it if it is open, or the
+//! right to open it), bringing one into view, listing the tabs open in every session, and what the
+//! status bar says about each.
 
 use super::detect::Terminal;
 use super::rex::SessionWindows;
 use super::{rex, tmux};
 use anyhow::Result;
-use domain::{InvestigationWindow, RexLabel, RexSessionId};
+use domain::{
+    AgentStatus, InvestigationWindow, OpenTabs, RexSessionId, TerminalProblem, TerminalView,
+};
 use std::path::Path;
+
+/// Whether opening a window may move tmux to it.
+///
+/// A Rex tab opens in the background either way (decision 035).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Focus {
+    /// A key opened it, so tmux moves to the new window, and to an open one it finds.
+    Take,
+    /// hub opened it on its own, so what I see and where my keys go stay as they were.
+    Keep,
+}
 
 /// The right to open one window, given out only for a name the terminal did
 /// not already have.
@@ -23,6 +37,7 @@ use std::path::Path;
 pub(crate) struct VacantWindow {
     target: Target,
     window: InvestigationWindow,
+    focus: Focus,
 }
 
 /// Where a vacant window will open.
@@ -56,12 +71,15 @@ pub(crate) enum WindowClaim {
 /// Where a window is once hub has found or opened it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum WindowPlace {
-    /// tmux has brought the window into view.
+    /// tmux opened the window and brought it into view.
     InView,
-    /// A new Rex tab opened in the background, beside the TUI.
-    Opened(RexLabel),
-    /// The Rex tab was already open, and is left where it is.
-    AlreadyOpen(RexLabel),
+    /// tmux already had the window, and brought it into view.
+    Selected,
+    /// The window opened in the background, beside the TUI: a Rex tab, or a tmux window hub
+    /// opened on its own. The status bar names it by its label.
+    Opened(InvestigationWindow),
+    /// The window was already open, and is left where it is.
+    AlreadyOpen(InvestigationWindow),
 }
 
 impl WindowPlace {
@@ -71,9 +89,9 @@ impl WindowPlace {
     /// would look the same as a keypress that did nothing.
     pub(crate) fn notice(&self) -> Option<String> {
         match self {
-            Self::InView => None,
-            Self::Opened(label) => Some(format!("Opened {label}")),
-            Self::AlreadyOpen(label) => Some(format!("Already open: {label}")),
+            Self::InView | Self::Selected => None,
+            Self::Opened(window) => Some(format!("Opened {}", window.label())),
+            Self::AlreadyOpen(window) => Some(format!("Already open: {}", window.label())),
         }
     }
 }
@@ -113,14 +131,230 @@ pub(crate) fn claim(window: &InvestigationWindow, purpose: &str) -> Result<Windo
         Terminal::Tmux => match find_window(&tmux::open_windows()?, &window.to_string()) {
             Some(id) => {
                 tmux::select_window(&id)?;
-                Ok(WindowClaim::Reused(WindowPlace::InView))
+                Ok(WindowClaim::Reused(WindowPlace::Selected))
             }
             None => Ok(WindowClaim::Vacant(VacantWindow {
                 target: Target::Tmux,
                 window: window.clone(),
+                focus: Focus::Take,
             })),
         },
-        Terminal::Rex(pane) => Ok(claim_in_rex(window, rex::open_windows(&pane)?)),
+        Terminal::Rex(pane) => Ok(claim_in_rex(window, rex::open_windows(&pane)?, Focus::Take)),
+    }
+}
+
+/// What became of a quiet request for a window.
+pub(crate) enum QuietClaim {
+    /// The terminal did not have the window. Only this can be opened, and it opens in the
+    /// background.
+    Vacant(VacantWindow),
+    /// The terminal already had the window, and it was left as it is.
+    Occupied,
+}
+
+/// Like [`claim`], but it never changes what I see: a window already open is left where it is,
+/// even in tmux, and a vacant one opens in the background. The claim hub starts a session
+/// with on its own.
+pub(crate) fn claim_quietly(window: &InvestigationWindow, purpose: &str) -> Result<QuietClaim> {
+    let terminal = Terminal::detect(
+        std::env::var("TMUX").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
+        purpose,
+    )?;
+    // A window of the same name in any session is a session already running, so a quiet claim
+    // looks in every one, though a vacant window opens beside the TUI (decision 035).
+    Ok(match terminal {
+        Terminal::Tmux => quiet_claim_in_tmux(window, &tmux::every_window()?),
+        Terminal::Rex(pane) => {
+            let label = window.label().as_str();
+            if rex::every_tab(&[])?.iter().any(|tab| tab.label == label) {
+                QuietClaim::Occupied
+            } else {
+                match claim_in_rex(window, rex::open_windows(&pane)?, Focus::Keep) {
+                    WindowClaim::Reused(_) => QuietClaim::Occupied,
+                    WindowClaim::Vacant(vacant) => QuietClaim::Vacant(vacant),
+                }
+            }
+        }
+    })
+}
+
+/// The quiet claim for `window` in tmux, given every window on the server. It only reads the
+/// listing, so it cannot select a window, which is what keeps a claim hub makes on its own from
+/// moving tmux.
+fn quiet_claim_in_tmux(window: &InvestigationWindow, every: &[ListedWindow]) -> QuietClaim {
+    let name = window.to_string();
+    if every.iter().any(|listed| listed.name == name) {
+        QuietClaim::Occupied
+    } else {
+        QuietClaim::Vacant(VacantWindow {
+            target: Target::Tmux,
+            window: window.clone(),
+            focus: Focus::Keep,
+        })
+    }
+}
+
+/// What the enclosing terminal calls `window`, as [`tabs`] lists it: its tmux name in tmux and its
+/// label in Rex, or `None` outside both. Read from the environment alone, so it runs no program.
+pub(crate) fn window_name(window: &InvestigationWindow) -> Option<String> {
+    let terminal = Terminal::detect(
+        std::env::var("TMUX").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
+        "name a window",
+    )
+    .ok()?;
+    Some(match terminal {
+        Terminal::Tmux => Target::Tmux.name_of(window),
+        Terminal::Rex(_) => window.label().as_str().to_string(),
+    })
+}
+
+/// Every tab open in every session of the terminal, so a session hub started stays counted and
+/// tracked after the TUI moves to another session, with what its agent is doing for each tab
+/// named in `wanted` where the terminal says: in Rex from each tab's `program_status`, and in
+/// tmux, which reports nothing, none.
+///
+/// With neither terminal around the TUI, or when the listing fails, the view is unavailable with
+/// why, never an empty list, so nothing reads as closed that may be open.
+pub(crate) fn tabs(wanted: &[String]) -> TerminalView {
+    view_of(
+        std::env::var("TMUX").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
+        |terminal| match terminal {
+            Terminal::Tmux => Ok(tmux::every_window()?
+                .into_iter()
+                .map(|window| (window.name, None))
+                .collect()),
+            Terminal::Rex(_) => Ok(rex::every_tab(wanted)?
+                .into_iter()
+                .map(|tab| (tab.label, tab.status))
+                .collect()),
+        },
+    )
+}
+
+/// The view `list` gives of the terminal `TMUX` and `REX_BLOCK` name. Separate from [`tabs`] so
+/// the outcomes are tested without a terminal.
+fn view_of(
+    tmux: Option<&str>,
+    rex_block: Option<&str>,
+    list: impl FnOnce(Terminal) -> Result<Vec<(String, Option<AgentStatus>)>>,
+) -> TerminalView {
+    let set = |value: Option<&str>| value.is_some_and(|value| !value.is_empty());
+    if !set(tmux) && !set(rex_block) {
+        return TerminalView::Unavailable(TerminalProblem::no_terminal());
+    }
+    match Terminal::detect(tmux, rex_block, "automatic reviews").and_then(list) {
+        Ok(tabs) => TerminalView::Known(OpenTabs::new(tabs)),
+        Err(err) => TerminalView::Unavailable(TerminalProblem::new(format!("{err:#}"))),
+    }
+}
+
+/// What became of a request to see a session's window.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Shown {
+    /// tmux brought the window into view, or the Rex app now shows its tab.
+    InView,
+    /// None of the windows asked for is open.
+    NotOpen,
+    /// One is open, but in another session, which the TUI does not switch to; with that
+    /// session's name.
+    Elsewhere(String),
+}
+
+/// Brings the first of `windows` that is open into view, trying them in order.
+///
+/// In tmux the window is selected. In Rex the app is asked to show the tab, which needs Remote
+/// Control (decision 038). Only a window in the TUI's session is brought into view (decision 035);
+/// in either terminal, one open in another session is reported by its session's name.
+///
+/// `purpose` names what the caller was trying to do, so a missing terminal stays actionable.
+pub(crate) fn show(windows: &[InvestigationWindow], purpose: &str) -> Result<Shown> {
+    let terminal = Terminal::detect(
+        std::env::var("TMUX").ok().as_deref(),
+        std::env::var("REX_BLOCK").ok().as_deref(),
+        purpose,
+    )?;
+
+    match terminal {
+        Terminal::Tmux => {
+            let names: Vec<String> = windows.iter().map(ToString::to_string).collect();
+            match first_open(&tmux::open_windows()?, &names) {
+                Some(id) => {
+                    tmux::select_window(&id)?;
+                    Ok(Shown::InView)
+                }
+                None => Ok(held_elsewhere(&names, &tmux::every_window()?)),
+            }
+        }
+        Terminal::Rex(pane) => {
+            let SessionWindows {
+                session,
+                windows: open,
+            } = rex::open_windows(&pane)?;
+            let labels: Vec<String> = windows
+                .iter()
+                .map(|window| window.label().as_str().to_string())
+                .collect();
+            match first_open(&open, &labels) {
+                Some(id) => {
+                    rex::show_window(&session, &id)?;
+                    Ok(Shown::InView)
+                }
+                None => {
+                    let every: Vec<ListedWindow> = rex::every_tab(&[])?
+                        .into_iter()
+                        .map(|tab| ListedWindow {
+                            session: tab.session_label,
+                            name: tab.label,
+                        })
+                        .collect();
+                    Ok(held_elsewhere(&labels, &every))
+                }
+            }
+        }
+    }
+}
+
+/// Where the first of `names`, in that order, is open in another session, or that none is.
+fn held_elsewhere(names: &[String], every: &[ListedWindow]) -> Shown {
+    match names
+        .iter()
+        .find_map(|name| every.iter().find(|listed| &listed.name == name))
+    {
+        Some(listed) => Shown::Elsewhere(listed.session.clone()),
+        None => Shown::NotOpen,
+    }
+}
+
+/// The id of the first window named in `names`, taken in that order, that is open.
+fn first_open(open: &[OpenWindow], names: &[String]) -> Option<String> {
+    names.iter().find_map(|name| find_window(open, name))
+}
+
+/// What Rex says when its app takes no actions because Remote Control is off, as Rex 1.0.1 words
+/// it: `Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under
+/// General.` (seen 2026-12-15).
+const REMOTE_CONTROL_OFF: &str = "not accepting actions";
+
+/// What the status bar says after a request to see `subject`'s session, if anything.
+///
+/// A window brought into view needs no words. Rex's refusal while Remote Control is off becomes
+/// the one step that fixes it, because its own wording runs past the status bar. Any other
+/// failure, or that one if Rex rewords it, shows its whole chain, so nothing is hidden when the
+/// wording does not match.
+pub(crate) fn show_notice(result: Result<Shown>, subject: &str) -> Option<String> {
+    match result {
+        Ok(Shown::InView) => None,
+        Ok(Shown::NotOpen) => Some(format!("No agent session open for {subject}")),
+        Ok(Shown::Elsewhere(session)) => Some(format!(
+            "The agent session for {subject} is open in the {session} session"
+        )),
+        Err(err) if format!("{err:#}").contains(REMOTE_CONTROL_OFF) => {
+            Some("Turn on Remote Control in Rex (Settings → General) to switch tabs".to_string())
+        }
+        Err(err) => Some(format!("couldn't show the session for {subject}: {err:#}")),
     }
 }
 
@@ -129,23 +363,33 @@ pub(crate) fn claim(window: &InvestigationWindow, purpose: &str) -> Result<Windo
 ///
 /// Separate from `claim` so the choice between the two outcomes is tested
 /// without a Rex server.
-fn claim_in_rex(window: &InvestigationWindow, listing: SessionWindows) -> WindowClaim {
+fn claim_in_rex(
+    window: &InvestigationWindow,
+    listing: SessionWindows,
+    focus: Focus,
+) -> WindowClaim {
     let SessionWindows { session, windows } = listing;
     match find_window(&windows, window.label().as_str()) {
-        Some(_) => WindowClaim::Reused(WindowPlace::AlreadyOpen(window.label().clone())),
+        Some(_) => WindowClaim::Reused(WindowPlace::AlreadyOpen(window.clone())),
         None => WindowClaim::Vacant(VacantWindow {
             target: Target::Rex(session),
             window: window.clone(),
+            focus,
         }),
     }
 }
 
 impl VacantWindow {
+    /// What the terminal will call the window, as [`tabs`] lists it.
+    pub(crate) fn name(&self) -> String {
+        self.target.name_of(&self.window)
+    }
+
     /// Opens the window and runs `command` in it, returning where it is.
     ///
-    /// A tmux window becomes the one in view. A Rex tab opens in the
-    /// background (decision 035). Taking `self` by value spends the claim, so
-    /// one check cannot open two windows.
+    /// A tmux window a key claimed becomes the one in view, and one hub claimed on its own opens
+    /// detached. A Rex tab opens in the background either way (decision 035). Taking `self` by
+    /// value spends the claim, so one check cannot open two windows.
     pub(crate) fn open(
         self,
         cwd: Option<&Path>,
@@ -154,19 +398,35 @@ impl VacantWindow {
     ) -> Result<WindowPlace> {
         assert!(!command.is_empty(), "window command must not be empty");
 
-        let Self { target, window } = self;
+        let Self {
+            target,
+            window,
+            focus,
+        } = self;
         let name = target.name_of(&window);
         match target {
             Target::Tmux => {
-                tmux::new_window(&name, cwd, env, command)?;
-                Ok(WindowPlace::InView)
+                tmux::new_window(&name, cwd, env, command, focus)?;
+                match focus {
+                    Focus::Take => Ok(WindowPlace::InView),
+                    Focus::Keep => Ok(WindowPlace::Opened(window)),
+                }
             }
             Target::Rex(session) => {
                 rex::new_window(&session, &name, cwd, env, command)?;
-                Ok(WindowPlace::Opened(window.label().clone()))
+                Ok(WindowPlace::Opened(window))
             }
         }
     }
+}
+
+/// A window in some session of the terminal, as a listing of every session names it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct ListedWindow {
+    /// The name of the session that holds it: tmux's session name, or Rex's session label.
+    pub(super) session: String,
+    /// The window's name: its tmux name, or its Rex label.
+    pub(super) name: String,
 }
 
 /// A window the terminal currently has open.
@@ -194,7 +454,9 @@ fn find_window(open: &[OpenWindow], name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        claim_in_rex, find_window, launch_notice, OpenWindow, Target, WindowClaim, WindowPlace,
+        claim_in_rex, find_window, first_open, held_elsewhere, launch_notice, quiet_claim_in_tmux,
+        show_notice, view_of, Focus, ListedWindow, OpenWindow, QuietClaim, Shown, Target,
+        WindowClaim, WindowPlace,
     };
     use crate::terminal::rex::SessionWindows;
     use anyhow::Context as _;
@@ -351,7 +613,7 @@ mod tests {
             session: RexSessionId::parse("session:tui").unwrap(),
             windows: open(tabs),
         };
-        match claim_in_rex(window, listing) {
+        match claim_in_rex(window, listing, Focus::Take) {
             WindowClaim::Reused(place) => Outcome::Reused(place),
             WindowClaim::Vacant(vacant) => match vacant.target {
                 Target::Rex(id) => Outcome::InSession(id.to_string()),
@@ -384,7 +646,7 @@ mod tests {
     #[rstest]
     #[case::open(
         vec!["tui", "hub#330 (alice): investigate"],
-        Outcome::Reused(WindowPlace::AlreadyOpen(investigation_of_330().label().clone()))
+        Outcome::Reused(WindowPlace::AlreadyOpen(investigation_of_330()))
     )]
     #[case::only_other_tabs(vec!["tui", "hub#330 (alice): lazygit"], Outcome::InSession("session:tui".to_string()))]
     #[case::empty(vec![], Outcome::InSession("session:tui".to_string()))]
@@ -421,11 +683,11 @@ mod tests {
     #[rstest]
     #[case(WindowPlace::InView, None)]
     #[case(
-        WindowPlace::Opened(investigation_of_330().label().clone()),
+        WindowPlace::Opened(investigation_of_330()),
         Some("Opened hub#330 (alice): investigate")
     )]
     #[case(
-        WindowPlace::AlreadyOpen(investigation_of_330().label().clone()),
+        WindowPlace::AlreadyOpen(investigation_of_330()),
         Some("Already open: hub#330 (alice): investigate")
     )]
     fn each_place_names_the_tab(#[case] place: WindowPlace, #[case] expected: Option<&str>) {
@@ -449,5 +711,224 @@ mod tests {
     #[test]
     fn a_launch_in_view_says_nothing() {
         assert_eq!(launch_notice(Ok(WindowPlace::InView)), None);
+    }
+
+    // ── show ─────────────────────────────────────────────────────────────────
+
+    fn names(of: &[&str]) -> Vec<String> {
+        of.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    #[test]
+    fn the_first_window_asked_for_that_is_open_is_the_one_shown() {
+        let tabs = open(&["hub#12: investigate", "hub#12 (alice): review-code"]);
+        assert_eq!(
+            first_open(
+                &tabs,
+                &names(&["hub#12 (alice): review-code", "hub#12: investigate"])
+            ),
+            Some("@1".to_string())
+        );
+    }
+
+    #[test]
+    fn a_later_window_is_shown_when_the_earlier_ones_are_closed() {
+        let tabs = open(&["dotfiles#3: lazygit", "hub#12: investigate"]);
+        assert_eq!(
+            first_open(
+                &tabs,
+                &names(&["hub#12 (alice): review-code", "hub#12: investigate"])
+            ),
+            Some("@1".to_string())
+        );
+    }
+
+    #[test]
+    fn nothing_is_shown_when_no_window_asked_for_is_open() {
+        let tabs = open(&["hub#120 (alice): review-code"]);
+        assert_eq!(
+            first_open(&tabs, &names(&["hub#12 (alice): review-code"])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_window_brought_into_view_needs_no_notice() {
+        assert_eq!(show_notice(Ok(Shown::InView), "hub#12"), None);
+    }
+
+    #[test]
+    fn a_pull_request_with_no_session_says_so() {
+        assert_eq!(
+            show_notice(Ok(Shown::NotOpen), "hub#12"),
+            Some("No agent session open for hub#12".to_string())
+        );
+    }
+
+    #[test]
+    fn rex_s_refusal_says_to_turn_on_remote_control() {
+        let refusal = anyhow::anyhow!(
+            "exit status: 1: Error: Rex.app is not accepting actions. Turn on Remote Control in its Settings under General."
+        );
+        assert_eq!(
+            show_notice(Err(refusal), "hub#12"),
+            Some("Turn on Remote Control in Rex (Settings → General) to switch tabs".to_string())
+        );
+    }
+
+    #[test]
+    fn any_other_failure_shows_its_whole_chain() {
+        let failure = anyhow::anyhow!("exit status: 1: Error: connection refused")
+            .context("rex client ls failed");
+        assert_eq!(
+            show_notice(Err(failure), "hub#12"),
+            Some(
+                "couldn't show the session for hub#12: rex client ls failed: exit status: 1: Error: connection refused"
+                    .to_string()
+            )
+        );
+    }
+
+    // ── tabs ─────────────────────────────────────────────────────────────────
+
+    #[rstest]
+    #[case::neither_set(None, None)]
+    #[case::both_empty(Some(""), Some(""))]
+    fn no_tmux_or_rex_is_unavailable_not_nothing_open(
+        #[case] tmux: Option<&str>,
+        #[case] rex_block: Option<&str>,
+    ) {
+        let view = view_of(tmux, rex_block, |_| panic!("nothing to list"));
+        assert_eq!(
+            view,
+            domain::TerminalView::Unavailable(domain::TerminalProblem::no_terminal())
+        );
+    }
+
+    #[test]
+    fn a_listing_that_fails_is_unavailable_with_its_reason() {
+        let view = view_of(Some("/tmp/tmux-504/default,1,0"), None, |_| {
+            Err(anyhow::anyhow!("server exited unexpectedly")).context("tmux list-windows failed")
+        });
+        assert_eq!(
+            view,
+            domain::TerminalView::Unavailable(domain::TerminalProblem::new(
+                "tmux list-windows failed: server exited unexpectedly"
+            ))
+        );
+    }
+
+    #[test]
+    fn a_rex_block_that_names_no_pane_is_unavailable() {
+        let view = view_of(None, Some("not-a-pane"), |_| panic!("nothing to list"));
+        assert!(
+            matches!(view, domain::TerminalView::Unavailable(_)),
+            "{view:?}"
+        );
+    }
+
+    #[test]
+    fn every_tab_listed_is_open_with_what_the_terminal_said() {
+        let view = view_of(Some("/tmp/tmux-504/default,1,0"), None, |_| {
+            Ok(vec![
+                ("tui".to_string(), None),
+                (
+                    "hub#12 (alice): review-code".to_string(),
+                    Some(domain::AgentStatus::Reviewing),
+                ),
+            ])
+        });
+        let domain::TerminalView::Known(tabs) = view else {
+            panic!("a listing that worked is known: {view:?}");
+        };
+        assert!(tabs.contains("tui"));
+        assert_eq!(
+            tabs.status("hub#12 (alice): review-code"),
+            Some(domain::AgentStatus::Reviewing)
+        );
+        assert_eq!(tabs.status("tui"), Some(domain::AgentStatus::Open));
+        assert_eq!(tabs.status("hub#13 (alice): review-code"), None);
+    }
+
+    // ── quiet claims ─────────────────────────────────────────────────────────
+
+    /// A claim hub makes on its own carries its focus to the window it opens, so the window
+    /// opens detached, and the claim's own lookup selects nothing.
+    #[test]
+    fn a_quiet_claim_in_rex_opens_in_the_background_and_a_found_tab_is_left_alone() {
+        let listing = || SessionWindows {
+            session: RexSessionId::parse("session:tui").unwrap(),
+            windows: open(&["tui"]),
+        };
+        match claim_in_rex(&investigation_of_330(), listing(), Focus::Keep) {
+            WindowClaim::Vacant(vacant) => {
+                assert_eq!(vacant.focus, Focus::Keep);
+                assert_eq!(vacant.name(), "hub#330 (alice): investigate");
+            }
+            WindowClaim::Reused(_) => panic!("no tab of that label is open"),
+        }
+    }
+
+    fn listed(windows: &[(&str, &str)]) -> Vec<ListedWindow> {
+        windows
+            .iter()
+            .map(|(session, name)| ListedWindow {
+                session: (*session).to_string(),
+                name: (*name).to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_quiet_claim_in_tmux_leaves_an_open_window_alone_and_opens_a_new_one_detached() {
+        let window = investigation_of_330();
+        assert!(matches!(
+            quiet_claim_in_tmux(&window, &listed(&[("work", "tui"), ("work", "hub:pr:330")])),
+            QuietClaim::Occupied
+        ));
+        match quiet_claim_in_tmux(&window, &listed(&[("work", "tui")])) {
+            QuietClaim::Vacant(vacant) => {
+                assert_eq!(vacant.focus, Focus::Keep);
+                assert_eq!(vacant.name(), "hub:pr:330");
+            }
+            QuietClaim::Occupied => panic!("no window of that name is open"),
+        }
+    }
+
+    /// A session hub started in another tmux session, such as before the TUI restarted there,
+    /// is a session already running, so no second one opens beside the TUI.
+    #[test]
+    fn a_window_open_in_another_session_is_occupied() {
+        assert!(matches!(
+            quiet_claim_in_tmux(
+                &investigation_of_330(),
+                &listed(&[("work", "tui"), ("old work", "hub:pr:330")])
+            ),
+            QuietClaim::Occupied
+        ));
+    }
+
+    #[test]
+    fn a_session_open_elsewhere_names_the_session_that_holds_it() {
+        let names = ["hub:review:330".to_string(), "hub:pr:330".to_string()];
+        assert_eq!(
+            held_elsewhere(
+                &names,
+                &listed(&[("work", "tui"), ("old work", "hub:pr:330")])
+            ),
+            Shown::Elsewhere("old work".to_string())
+        );
+        assert_eq!(
+            held_elsewhere(&names, &listed(&[("work", "tui")])),
+            Shown::NotOpen
+        );
+    }
+
+    #[test]
+    fn a_session_open_elsewhere_says_where() {
+        assert_eq!(
+            show_notice(Ok(Shown::Elsewhere("In Flight".to_string())), "hub#330").as_deref(),
+            Some("The agent session for hub#330 is open in the In Flight session")
+        );
     }
 }

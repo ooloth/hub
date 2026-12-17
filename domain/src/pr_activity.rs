@@ -156,9 +156,26 @@ pub struct PrActivity {
     pub bodies: Vec<ReviewBody>,
     /// When I last did anything on it: a review, a reply in a thread, or a top-level comment.
     pub my_latest: Option<DateTime<Utc>>,
+    /// The newest request for my review by name, among the last ones read, if one asked for me,
+    /// with when GitHub recorded it. A cache written before hub read this holds none, and the next
+    /// refresh fills it in.
+    #[serde(default)]
+    pub my_request: Option<crate::ReviewRequest>,
 }
 
 impl PrActivity {
+    /// The request for my review by name that is still waiting, when one is: the newest one read,
+    /// while I am still among the people asked. A request I answered, or one that was withdrawn,
+    /// stays on the timeline but no longer waits.
+    #[must_use]
+    pub fn pending_request_for_me(&self) -> Option<&crate::ReviewRequest> {
+        if self.requests.contains(&Requested::Me) {
+            self.my_request.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// The newest feedback waiting on me, if any is: a thread whose newest comment is someone
     /// else's, changes requested by a reviewer who has not been asked again, or a person's review
     /// body newer than anything of mine.
@@ -225,5 +242,40 @@ impl PrActivity {
                 at: body.at,
             });
         threads.chain(changes).chain(bodies).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PrActivity, Requested};
+    use crate::{ReviewRequest, ReviewRequestId};
+    use chrono::{TimeZone, Utc};
+
+    fn asked(requests: Vec<Requested>) -> PrActivity {
+        PrActivity {
+            requests,
+            my_request: Some(ReviewRequest {
+                id: ReviewRequestId::parse("RRE_abc").unwrap(),
+                requested_at: Utc.with_ymd_and_hms(2026, 12, 15, 21, 0, 0).unwrap(),
+            }),
+            ..PrActivity::default()
+        }
+    }
+
+    #[test]
+    fn a_request_for_me_that_still_waits_is_pending() {
+        let activity = asked(vec![Requested::Person("ada".to_string()), Requested::Me]);
+        assert_eq!(
+            activity
+                .pending_request_for_me()
+                .map(|request| request.id.as_str()),
+            Some("RRE_abc")
+        );
+    }
+
+    #[test]
+    fn a_request_i_am_no_longer_asked_on_is_not_pending() {
+        let activity = asked(vec![Requested::Team("Team".to_string())]);
+        assert_eq!(activity.pending_request_for_me(), None);
     }
 }

@@ -101,7 +101,9 @@ just db                 # open the profile's SQLite database in visidata
 ```
 
 Every recipe that runs hub from source uses the `dev` profile, so it reads and writes
-`~/.hub/dev/`. `HUB_PROFILE=default just tui` reaches the installed hub's state instead. The
+`~/.hub/dev/`. `HUB_PROFILE=default just tui` reaches the installed hub's state instead, and
+like the installed TUI it starts automatic review sessions in repositories that set
+`auto_review`; with the `dev` profile, the TUI starts them only with `HUB_AUTO_REVIEW=1`. The
 `daemon-*` recipes manage the installed daemon, which always uses `default`.
 
 ## Common tasks

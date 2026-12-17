@@ -2,10 +2,12 @@
 number: 020
 status: accepted
 date: 2026-09-16
-amended: 2026-10-18
+amended: 2026-12-15
 ---
 
 # 020 — Hub runs an unattended surface
+
+> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** 036 replaces this record's rule that a keypress starts every investigation, for `review-code` sessions in repos that opt in. The rest of this record stands.
 
 ## Forced by
 

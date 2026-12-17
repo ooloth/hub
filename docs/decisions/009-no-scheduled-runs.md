@@ -1,5 +1,7 @@
 # 009 — Hub drops scheduled runs; Tier 3 Execute is human-triggered
 
+> **⚠ Amended by [Decision 036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md).** 036 replaces this record's rule that a keypress starts every investigation, for `review-code` sessions in repos that opt in. The rest of this record stands.
+
 > **⚠ Partially reversed by [Decision 012](012-task-model.md), then reversed
 > again by [Decision 019](019-drop-task-model-filesystem-sessions.md).** 012
 > deferred scheduled runs rather than abandoning them, routing their return
@@ -24,7 +26,7 @@
 > cache, which is the access this record names as the line Claude Desktop
 > Routines cannot cross. What stays true is that agents are human-initiated:
 > the unattended surface detects and notifies, and a keypress still starts
-> every investigation.
+> every investigation. 036 later replaced that rule for `review-code` sessions in repos that opt in.
 
 ## Context
 

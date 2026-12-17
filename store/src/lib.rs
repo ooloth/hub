@@ -2,6 +2,8 @@
 
 pub use rusqlite::Connection;
 
+/// The record of every agent session hub starts.
+pub mod agent_sessions;
 /// The daemon's health record: one row describing its last pass.
 pub mod daemon_health;
 /// Reading the cached signals and the daemon's health record together.

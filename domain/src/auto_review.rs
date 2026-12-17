@@ -1,0 +1,551 @@
+//! Which requests for my review hub starts a session for on its own, and what it says about each
+//! (decision 036).
+//!
+//! Every automatic-review decision comes from [`decide`], one pure function over a snapshot of
+//! the cached pull requests, the session record, the terminal's tabs, the configuration and the
+//! launches this TUI has in flight. Nothing about a session is stored that the terminal already
+//! reports; [`crate::SessionRecord`] holds what is.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use chrono::{DateTime, Utc};
+
+use crate::pr_activity::Requested;
+use crate::pr_id::PrId;
+use crate::{
+    AgentStep, AuthorTrust, AutoReviewConfig, AutoReviewMode, AutoReviewSwitch, Disposition,
+    LaunchOutcome, ManualReason, PauseReason, PrKind, PullRequest, RecordState, ReviewRequest,
+    SessionKey, SessionRecord, SessionTrigger, StartedBy, TerminalView,
+};
+
+/// What a `launching` row older than [`crate::LAUNCH_DEADLINE`] reads as: the hub process that
+/// started it stopped, or gave up, before it reported back.
+pub const INTERRUPTED: &str = "hub stopped before the session opened";
+
+/// How long automatic reviews stay paused after a start could not check its window or write its
+/// row.
+pub const START_TROUBLE_PAUSE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A start that could not check its window or write its row, and when.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StartTrouble {
+    /// When it happened.
+    pub at: DateTime<Utc>,
+    /// Why, as the error chain read.
+    pub reason: String,
+}
+
+/// What [`decide`] reads about one pull request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReviewCandidate {
+    /// Which pull request.
+    pub pr: PrId,
+    /// Its author's login.
+    pub author: String,
+    /// How it relates to me.
+    pub kind: PrKind,
+    /// Whether it is a draft.
+    pub draft: bool,
+    /// How far hub trusts its author.
+    pub trust: AuthorTrust,
+    /// The request for my review by name still waiting on it, if one was read.
+    pub request: Option<ReviewRequest>,
+    /// Whether GitHub lists me by name among the reviewers it still waits on.
+    pub asked_by_name: bool,
+    /// Whether GitHub lists a team, or a reviewer hub cannot see, among them.
+    pub asked_through_team: bool,
+    /// What the terminal would call its `review-code` window, or `None` when hub has no name for
+    /// it.
+    pub window_label: Option<String>,
+}
+
+impl ReviewCandidate {
+    /// What [`decide`] reads about `pr`, whose `review-code` window the terminal would call
+    /// `window_label`.
+    #[must_use]
+    pub fn of(pr: &PullRequest, window_label: Option<String>) -> Self {
+        Self {
+            pr: PrId::of(pr),
+            author: pr.author.clone(),
+            kind: pr.kind,
+            draft: pr.draft,
+            trust: pr.author_trust.clone(),
+            request: pr.activity.pending_request_for_me().cloned(),
+            asked_by_name: pr.activity.requests.contains(&Requested::Me),
+            asked_through_team: pr
+                .activity
+                .requests
+                .iter()
+                .any(|requested| matches!(requested, Requested::Team(_))),
+            window_label,
+        }
+    }
+}
+
+/// A request hub starts a session for now.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AutoStart {
+    /// The pull request.
+    pub pr: PrId,
+    /// The request.
+    pub request: ReviewRequest,
+    /// What the terminal will call the session's window.
+    pub window_label: String,
+}
+
+impl AutoStart {
+    /// What the session is recorded under.
+    #[must_use]
+    pub fn key(&self) -> SessionKey {
+        request_key(&self.pr, &self.request)
+    }
+}
+
+/// What a session for `request` on `pr` is recorded under.
+fn request_key(pr: &PrId, request: &ReviewRequest) -> SessionKey {
+    SessionKey {
+        signal: pr.clone(),
+        step: AgentStep::Review,
+        trigger: SessionTrigger::ReviewRequest(request.id.clone()),
+    }
+}
+
+/// Everything [`decide`] reads.
+#[derive(Clone, Debug, Default)]
+pub struct AutoReviewSnapshot {
+    /// The cached pull requests.
+    pub candidates: Vec<ReviewCandidate>,
+    /// How automatic reviews are configured.
+    pub config: AutoReviewConfig,
+    /// What the terminal last said about its tabs.
+    pub terminal: TerminalView,
+    /// What the session record held.
+    pub record: RecordState,
+    /// The sessions this TUI is launching: whose launch has not reported back, or reported its
+    /// window open before a listing of the terminal taken since could show the tab.
+    pub in_flight: HashSet<SessionKey>,
+    /// When `decide` runs, against which a `launching` row's age is read.
+    pub now: DateTime<Utc>,
+    /// The last start that could not check its window or write its row, if any.
+    pub start_trouble: Option<StartTrouble>,
+}
+
+/// What [`decide`] concluded.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AutoReviewView {
+    /// Whether automatic reviews run.
+    pub mode: AutoReviewMode,
+    /// What hub does about each request for my review in a repository with them on.
+    pub dispositions: HashMap<PrId, Disposition>,
+    /// The requests to start sessions for now, oldest request first.
+    pub starts: Vec<AutoStart>,
+}
+
+/// What hub does about the requests for my review, given `snapshot`.
+///
+/// # Panics
+/// Panics if an assertion in `check` fails, which only a bug here can cause.
+#[must_use]
+pub fn decide(snapshot: &AutoReviewSnapshot) -> AutoReviewView {
+    let rules = &snapshot.config.rules;
+    if snapshot.config.switch == AutoReviewSwitch::DevProfile || !rules.is_on_anywhere() {
+        return AutoReviewView::default();
+    }
+    let candidates: Vec<&ReviewCandidate> = snapshot
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.kind == PrKind::ToReview && rules.covers(&candidate.pr.repo))
+        .collect();
+    if let Some(view) = start_trouble_pause(&candidates, snapshot) {
+        return view;
+    }
+    let records = match &snapshot.record {
+        RecordState::Readable(records) => records.as_slice(),
+        RecordState::Unreadable(reason) => {
+            return paused(
+                &candidates,
+                &[],
+                snapshot,
+                PauseReason::Record(reason.clone()),
+            );
+        }
+    };
+    let tabs = match &snapshot.terminal {
+        TerminalView::Unknown => {
+            return AutoReviewView {
+                mode: AutoReviewMode::StartingUp,
+                ..AutoReviewView::default()
+            };
+        }
+        TerminalView::Unavailable(problem) => {
+            return paused(
+                &candidates,
+                records,
+                snapshot,
+                PauseReason::Terminal(problem.clone()),
+            );
+        }
+        TerminalView::Known(tabs) => tabs,
+    };
+    let by_key: HashMap<&SessionKey, &SessionRecord> =
+        records.iter().map(|record| (&record.key, record)).collect();
+
+    let Places {
+        starting,
+        open,
+        launching,
+    } = places(records, tabs, snapshot);
+    let max = rules.max_sessions().get();
+
+    let mut dispositions = HashMap::new();
+    let mut eligible: Vec<AutoStart> = Vec::new();
+    for candidate in &candidates {
+        let recorded = candidate
+            .request
+            .as_ref()
+            .and_then(|request| by_key.get(&request_key(&candidate.pr, request)).copied());
+        let disposition = match disposition_of(candidate, recorded, tabs, &starting, &launching) {
+            Ok(disposition) => disposition,
+            Err(start) => {
+                eligible.push(start);
+                continue;
+            }
+        };
+        let _ = dispositions.insert(candidate.pr.clone(), disposition);
+    }
+
+    eligible.sort_by(|a, b| (a.request.requested_at, &a.pr).cmp(&(b.request.requested_at, &b.pr)));
+    let room = max.saturating_sub(open);
+    let queued = eligible.split_off(room.min(eligible.len()));
+    let starts = eligible;
+    for start in &starts {
+        let _ = dispositions.insert(start.pr.clone(), Disposition::Starting);
+    }
+    for (index, waiting) in queued.iter().enumerate() {
+        let _ = dispositions.insert(
+            waiting.pr.clone(),
+            Disposition::Queued {
+                position: index + 1,
+            },
+        );
+    }
+
+    check(
+        &starts,
+        &queued,
+        room,
+        &by_key,
+        &candidates,
+        &dispositions,
+        snapshot,
+    );
+    AutoReviewView {
+        mode: AutoReviewMode::On,
+        dispositions,
+        starts,
+    }
+}
+
+/// What the record's sessions hold right now.
+struct Places {
+    /// Sessions whose launch may still be running.
+    starting: HashSet<SessionKey>,
+    /// How many automatic sessions take a place under the limit.
+    open: usize,
+    /// Windows a starting launch is opening, which no second session may open under.
+    launching: BTreeSet<String>,
+}
+
+/// Which sessions are starting and which places they hold.
+///
+/// A launch is starting while this TUI has it in flight, or while its row says `launching` and is
+/// younger than the launch deadline, which covers a launch another hub process runs. Automatic
+/// sessions take a place under the limit while their tab is open or their launch is starting,
+/// whether or not their pull request is still listed (decision 036). A failed launch opened
+/// nothing, so a tab of the same name is someone else's.
+fn places(
+    records: &[SessionRecord],
+    tabs: &crate::OpenTabs,
+    snapshot: &AutoReviewSnapshot,
+) -> Places {
+    let starting: HashSet<SessionKey> = records
+        .iter()
+        .filter(|record| is_starting(record, snapshot))
+        .map(|record| record.key.clone())
+        .collect();
+    let occupied: BTreeSet<&str> = records
+        .iter()
+        .filter(|record| record.by == StartedBy::Auto)
+        .filter(|record| !matches!(record.outcome, LaunchOutcome::Failed(_)))
+        .filter(|record| tabs.contains(&record.window_label) || starting.contains(&record.key))
+        .map(|record| record.window_label.as_str())
+        .collect();
+    let open = occupied.len();
+    let launching = records
+        .iter()
+        .filter(|record| starting.contains(&record.key))
+        .map(|record| record.window_label.clone())
+        .collect();
+    Places {
+        starting,
+        open,
+        launching,
+    }
+}
+
+/// What hub does about `candidate`'s request, or the start it would be when nothing holds it back.
+fn disposition_of(
+    candidate: &ReviewCandidate,
+    recorded: Option<&SessionRecord>,
+    tabs: &crate::OpenTabs,
+    starting: &HashSet<SessionKey>,
+    launching: &BTreeSet<String>,
+) -> Result<Disposition, AutoStart> {
+    match recorded {
+        Some(record) => Ok(settled(candidate, record, tabs, starting, launching)),
+        None => match unrecorded(candidate) {
+            Err(reason) => Ok(Disposition::Manual {
+                reason,
+                session: candidate
+                    .window_label
+                    .as_deref()
+                    .and_then(|label| tabs.status(label)),
+            }),
+            Ok(start) => held_back(&start, tabs, launching).ok_or(start),
+        },
+    }
+}
+
+/// The paused view while a start that could not check its window or write its row is less than
+/// [`START_TROUBLE_PAUSE`] old, or `None` once starts may resume.
+fn start_trouble_pause(
+    candidates: &[&ReviewCandidate],
+    snapshot: &AutoReviewSnapshot,
+) -> Option<AutoReviewView> {
+    let trouble = snapshot.start_trouble.as_ref()?;
+    // A trouble timestamped after `now`, which only a clock set back can give, still pauses.
+    let recent = match snapshot.now.signed_duration_since(trouble.at).to_std() {
+        Ok(age) => age < START_TROUBLE_PAUSE,
+        Err(_) => true,
+    };
+    if !recent {
+        return None;
+    }
+    let records = match &snapshot.record {
+        RecordState::Readable(records) => records.as_slice(),
+        RecordState::Unreadable(_) => &[],
+    };
+    Some(paused(
+        candidates,
+        records,
+        snapshot,
+        PauseReason::Start(trouble.reason.clone()),
+    ))
+}
+
+/// Whether `record`'s launch may still be running: in flight in this TUI, or `launching` and
+/// younger than the launch deadline, in whichever hub process started it.
+fn is_starting(record: &SessionRecord, snapshot: &AutoReviewSnapshot) -> bool {
+    match record.outcome {
+        LaunchOutcome::Launching | LaunchOutcome::Opened
+            if snapshot.in_flight.contains(&record.key) =>
+        {
+            true
+        }
+        LaunchOutcome::Launching => record.may_still_be_launching(snapshot.now),
+        LaunchOutcome::Failed(_) | LaunchOutcome::Opened => false,
+    }
+}
+
+/// The disposition of a request the record holds a session for.
+///
+/// A tab open on the pull request reads as open whatever the outcome says, attributed to the
+/// record only when it carries the record's window label. A window a starting launch is opening
+/// reads as starting.
+fn settled(
+    candidate: &ReviewCandidate,
+    record: &SessionRecord,
+    tabs: &crate::OpenTabs,
+    starting: &HashSet<SessionKey>,
+    launching: &BTreeSet<String>,
+) -> Disposition {
+    if let Some(label) = &candidate.window_label {
+        if let Some(status) = tabs.status(label) {
+            let by = (&record.window_label == label).then_some(record.by);
+            return Disposition::Open { status, by };
+        }
+        if launching.contains(label.as_str()) {
+            return Disposition::Starting;
+        }
+    }
+    if let Some(status) = tabs.status(&record.window_label) {
+        return Disposition::Open {
+            status,
+            by: Some(record.by),
+        };
+    }
+    if starting.contains(&record.key) {
+        return Disposition::Starting;
+    }
+    match &record.outcome {
+        LaunchOutcome::Launching => Disposition::Failed {
+            by: record.by,
+            reason: INTERRUPTED.to_string(),
+        },
+        LaunchOutcome::Opened => Disposition::Closed { by: record.by },
+        LaunchOutcome::Failed(reason) => Disposition::Failed {
+            by: record.by,
+            reason: reason.clone(),
+        },
+    }
+}
+
+/// What holds back an eligible request: a tab already open on its pull request, such as an
+/// earlier request's session, or a window an in-flight launch is opening. A new session never
+/// opens on top of an old one.
+fn held_back(
+    start: &AutoStart,
+    tabs: &crate::OpenTabs,
+    launching: &BTreeSet<String>,
+) -> Option<Disposition> {
+    if let Some(status) = tabs.status(&start.window_label) {
+        return Some(Disposition::Open { status, by: None });
+    }
+    launching
+        .contains(start.window_label.as_str())
+        .then_some(Disposition::Starting)
+}
+
+/// The start an unrecorded request would be, or why hub leaves it for me.
+fn unrecorded(candidate: &ReviewCandidate) -> Result<AutoStart, ManualReason> {
+    let Some(request) = &candidate.request else {
+        return Err(
+            match (candidate.asked_by_name, candidate.asked_through_team) {
+                (false, true) => ManualReason::Team,
+                (true, _) | (false, false) => ManualReason::NoRequestRead,
+            },
+        );
+    };
+    if candidate.draft {
+        return Err(ManualReason::Draft);
+    }
+    if let AuthorTrust::Untrusted(association) = &candidate.trust {
+        return Err(ManualReason::Author(
+            candidate.author.clone(),
+            association.clone(),
+        ));
+    }
+    let Some(window_label) = &candidate.window_label else {
+        return Err(ManualReason::NoWindow);
+    };
+    Ok(AutoStart {
+        pr: candidate.pr.clone(),
+        request: request.clone(),
+        window_label: window_label.clone(),
+    })
+}
+
+/// What hub does while paused: a launch still in flight and a failure keep saying so, and every
+/// other request is left for me, since hub cannot tell which sessions are open.
+fn paused(
+    candidates: &[&ReviewCandidate],
+    records: &[SessionRecord],
+    snapshot: &AutoReviewSnapshot,
+    reason: PauseReason,
+) -> AutoReviewView {
+    let dispositions = candidates
+        .iter()
+        .map(|candidate| {
+            let recorded = candidate.request.as_ref().and_then(|request| {
+                let key = request_key(&candidate.pr, request);
+                records.iter().find(|record| record.key == key)
+            });
+            let disposition = match recorded {
+                Some(record) if is_starting(record, snapshot) => Disposition::Starting,
+                Some(SessionRecord {
+                    outcome: LaunchOutcome::Failed(reason),
+                    by,
+                    ..
+                }) => Disposition::Failed {
+                    by: *by,
+                    reason: reason.clone(),
+                },
+                _ => Disposition::manual(ManualReason::Paused),
+            };
+            (candidate.pr.clone(), disposition)
+        })
+        .collect();
+    AutoReviewView {
+        mode: AutoReviewMode::Paused(reason),
+        dispositions,
+        starts: Vec::new(),
+    }
+}
+
+/// The assertions only a bug in [`decide`] can break, one condition each.
+fn check(
+    starts: &[AutoStart],
+    queued: &[AutoStart],
+    room: usize,
+    recorded: &HashMap<&SessionKey, &SessionRecord>,
+    candidates: &[&ReviewCandidate],
+    dispositions: &HashMap<PrId, Disposition>,
+    snapshot: &AutoReviewSnapshot,
+) {
+    assert!(
+        starts.len() <= room,
+        "decide starts {} sessions with room for {room}",
+        starts.len()
+    );
+    assert!(
+        starts
+            .iter()
+            .all(|start| !recorded.contains_key(&start.key())),
+        "decide starts a session for a request already recorded"
+    );
+    assert!(
+        starts
+            .iter()
+            .all(|start| !snapshot.in_flight.contains(&start.key())),
+        "decide starts a session for a request this TUI is launching"
+    );
+    for start in starts {
+        let Some(candidate) = candidates.iter().find(|candidate| candidate.pr == start.pr) else {
+            unreachable!("decide starts a session for a pull request it was not given");
+        };
+        assert!(
+            candidate.trust.is_trusted(),
+            "decide starts a session for an untrusted author"
+        );
+        assert!(!candidate.draft, "decide starts a session for a draft");
+        assert!(
+            candidate.request.as_ref() == Some(&start.request),
+            "decide starts a session for a request through a team"
+        );
+    }
+    assert!(
+        starts
+            .iter()
+            .chain(queued)
+            .zip(starts.iter().chain(queued).skip(1))
+            .all(|(a, b)| (a.request.requested_at, &a.pr) <= (b.request.requested_at, &b.pr)),
+        "decide starts requests out of order"
+    );
+    let mut positions: Vec<usize> = dispositions
+        .values()
+        .filter_map(|disposition| match disposition {
+            Disposition::Queued { position } => Some(*position),
+            _ => None,
+        })
+        .collect();
+    positions.sort_unstable();
+    assert!(
+        positions.iter().copied().eq(1..=positions.len()),
+        "decide numbers the queue with a gap: {positions:?}"
+    );
+}
+
+#[cfg(test)]
+mod sequence_tests;
+#[cfg(test)]
+mod tests;

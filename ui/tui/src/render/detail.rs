@@ -19,11 +19,19 @@ pub(crate) fn render_split_detail_pane(
     selected_row: Option<&FlatRow>,
     detail_scroll: &mut u16,
     border_style: Style,
+    dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
 ) {
     match selected_row {
         Some(FlatRow::Single(item) | FlatRow::GroupChild { item, .. }) => match item {
             workflows::status::StatusItem::Pr(pr) => {
-                super::pr::render_pr_detail(frame, pr, detail_scroll, area, border_style);
+                super::pr::render_pr_detail(
+                    frame,
+                    pr,
+                    detail_scroll,
+                    area,
+                    border_style,
+                    dispositions.get(&domain::pr_id::PrId::of(pr)),
+                );
             }
             workflows::status::StatusItem::Issue(issue) => {
                 super::issue::render_issue_detail(frame, issue, detail_scroll, area);

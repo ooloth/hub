@@ -72,6 +72,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
+                    &app.data,
                     content_area,
                 );
             }
@@ -88,6 +89,7 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     *selected,
                     filter,
                     app.ui.query_input.as_deref(),
+                    &app.data,
                     list_area,
                 );
 
@@ -102,11 +104,12 @@ fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratat
                     selected_row,
                     detail_scroll,
                     unified::filter_chrome_style(filter, app.ui.query_input.as_deref()),
+                    &app.data.auto_review.dispositions,
                 );
             }
         },
         Screen::MergingPr { pr, .. } => {
-            pr::render_pr_detail(frame, pr, &mut 0, content_area, dim());
+            pr::render_pr_detail(frame, pr, &mut 0, content_area, dim(), None);
         }
     }
 }
@@ -345,7 +348,7 @@ mod tests {
 
     #[test]
     fn status_bar_right_partial_then_idle() {
-        // Frame 1: long right text ("! source-a unreachable (updated unknown)")
+        // Frame 1: long right text ("! source-a failed (updated unknown)")
         // Frame 2: empty right text (Idle + no timestamp → "")
         // Catches stale characters if the longer text isn't fully overwritten.
         let buf = draw_two(&mut partial_app(), &mut idle_app(), 80, 5);
@@ -634,6 +637,7 @@ mod tests {
                     head_branch: "feature".to_string(),
                     ownership: PrOwnership::Mine,
                     author: "alice".to_string(),
+                    review_request: None,
                 }),
                 ..unified_list_app(vec![DisplayItem::Single(pr())]).ui
             },
@@ -738,17 +742,17 @@ mod tests {
     #[case::partial_no_timestamp(
         RefreshState::Partial(vec!["media".to_string()]),
         None,
-        "! media unreachable (updated unknown)"
+        "! media failed (updated unknown)"
     )]
     #[case::partial_updated_within_a_minute(
         RefreshState::Partial(vec!["media".to_string()]),
         Some(chrono::Duration::seconds(10)),
-        "! media unreachable (updated just now)"
+        "! media failed (updated just now)"
     )]
     #[case::partial_multiple_sources(
         RefreshState::Partial(vec!["media".to_string(), "linear issues".to_string()]),
         Some(chrono::Duration::minutes(2)),
-        "! media, linear issues unreachable (updated 2m ago)"
+        "! media, linear issues failed (updated 2m ago)"
     )]
     fn right_status_describes_the_refresh_and_when_it_last_updated(
         #[case] state: RefreshState,
@@ -1081,6 +1085,32 @@ mod tests {
     }
 
     #[test]
+    fn full_screen_unified_list_security_alerts_collapsed_under_their_repo() {
+        // A repo's vulnerable packages fold into one row that names the repo, beside a CI row.
+        use domain::{AlertSeverity, DependencyScope};
+        let repo = domain::RepoSlug::new("owner", "repo");
+        let glob = crate::test_support::security(
+            &repo,
+            vec![crate::test_support::dependabot_alert(
+                "glob",
+                199,
+                AlertSeverity::Medium,
+                DependencyScope::Development,
+                Some("14.0.6"),
+            )],
+        );
+        let mut app = unified_list_app(vec![
+            DisplayItem::Single(ci_item()),
+            DisplayItem::Group {
+                label: GroupKey::new("dependabot · owner/repo".to_string()),
+                items: vec![crate::test_support::cross_spawn_security(), glob],
+            },
+        ]);
+        let buf = draw(&mut app, 80, 15);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    #[test]
     fn full_screen_unified_list_category_filter() {
         // U4: Category filter active — focus-colour border + category label in the title.
         let mut app = app_on(make_screen(
@@ -1221,6 +1251,122 @@ mod tests {
         let mut app = unified_list_app(turn_rows());
         let buf = draw(&mut app, width, 11);
         insta::assert_snapshot!(snapshot, screen_text(&buf));
+    }
+
+    /// The first three pull requests of `turn_rows` with agents reviewing, waiting on me and
+    /// finished: each shows its agent's status where its turn reason was, and the rest keep theirs.
+    #[test]
+    fn full_screen_unified_list_agent_statuses() {
+        let mut app = unified_list_app(turn_rows());
+        let repo = domain::RepoSlug::new("ooloth", "hub");
+        let on = |number| domain::pr_id::PrId {
+            repo: repo.clone(),
+            number,
+        };
+        app.data.agent_statuses = std::collections::HashMap::from([
+            (on(344), domain::AgentStatus::Reviewing),
+            (on(370), domain::AgentStatus::NeedsYou),
+            (on(371), domain::AgentStatus::ReviewReady),
+        ]);
+        let buf = draw(&mut app, 200, 11);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// One row for each disposition, fed to rows of any kind so each one's row text shows: a
+    /// queued one gives its place, a starting, open or failed session says so, one hub leaves for
+    /// me says it is manual, and a closed session's row keeps its turn reason.
+    #[test]
+    fn full_screen_unified_list_review_dispositions() {
+        let mut app = unified_list_app(turn_rows());
+        let repo = domain::RepoSlug::new("ooloth", "hub");
+        let on = |number| domain::pr_id::PrId {
+            repo: repo.clone(),
+            number,
+        };
+        app.data.auto_review.dispositions = std::collections::HashMap::from([
+            (on(344), domain::Disposition::Queued { position: 2 }),
+            (on(370), domain::Disposition::Starting),
+            (
+                on(371),
+                domain::Disposition::Open {
+                    status: domain::AgentStatus::Reviewing,
+                    by: Some(domain::StartedBy::Auto),
+                },
+            ),
+            (
+                on(372),
+                domain::Disposition::Failed {
+                    by: domain::StartedBy::Auto,
+                    reason: "no clone".to_string(),
+                },
+            ),
+            (
+                on(373),
+                domain::Disposition::manual(domain::ManualReason::Draft),
+            ),
+            (
+                on(374),
+                domain::Disposition::Closed {
+                    by: domain::StartedBy::Auto,
+                },
+            ),
+        ]);
+        let buf = draw(&mut app, 200, 11);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// The detail pane's `review` field says what hub does about a request in a repository with
+    /// automatic reviews.
+    #[test]
+    fn split_view_pr_queued_for_an_automatic_review() {
+        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        app.data.auto_review.dispositions = std::collections::HashMap::from([(
+            domain::pr_id::PrId::of(&review_request()),
+            domain::Disposition::Queued { position: 2 },
+        )]);
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// A failed start's reason wraps in the detail pane's `review` field rather than being cut.
+    #[test]
+    fn split_view_pr_whose_automatic_review_failed() {
+        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        app.data.auto_review.dispositions = std::collections::HashMap::from([(
+            domain::pr_id::PrId::of(&review_request()),
+            domain::Disposition::Failed {
+                by: domain::StartedBy::Auto,
+                reason: "[investigation] launcher \"/Users/someone/.cache/scratch/launcher.sh\" in hub.toml can't run: it has no execute bit"
+                    .to_string(),
+            },
+        )]);
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// A pause shows beside the daemon's warning, and says why.
+    #[test]
+    fn status_bar_auto_review_paused_beside_the_daemon_warning() {
+        let mut app = App::default();
+        app.data.auto_review.mode = domain::AutoReviewMode::Paused(domain::PauseReason::Terminal(
+            domain::TerminalProblem::no_terminal(),
+        ));
+        let buf = draw(&mut app, 160, 5);
+        insta::assert_snapshot!(status_row(&buf));
+    }
+
+    /// Automatic reviews running add nothing to the status bar.
+    #[rstest]
+    #[case::on(domain::AutoReviewMode::On)]
+    #[case::starting_up(domain::AutoReviewMode::StartingUp)]
+    fn status_bar_says_nothing_while_automatic_reviews_run(#[case] mode: domain::AutoReviewMode) {
+        let mut running = app_with_a_current_daemon();
+        running.data.auto_review.mode = mode;
+        let mut off = app_with_a_current_daemon();
+        assert_eq!(
+            status_row(&draw(&mut running, 120, 5)),
+            status_row(&draw(&mut off, 120, 5))
+        );
     }
 
     #[test]
@@ -1575,6 +1721,7 @@ mod tests {
                     head_branch: "feature".to_string(),
                     ownership,
                     author: "alice".to_string(),
+                    review_request: None,
                 }),
                 ..split.ui
             },

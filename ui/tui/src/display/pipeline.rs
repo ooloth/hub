@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use workflows::status::StatusItem;
 
-use super::format::{group_key, item_category, item_line, item_urgency};
+use super::format::{group_key, item_category, item_urgency, shown_line};
 use super::types::{DisplayItem, Filter, FlatRow, GroupKey, QueryTerms};
 
 pub(crate) fn flatten(items: &[DisplayItem], expanded: &HashSet<GroupKey>) -> Vec<FlatRow> {
@@ -75,6 +75,14 @@ pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
         }
     }
 
+    for display_item in &mut result {
+        if let DisplayItem::Group { items, .. } = display_item {
+            if matches!(items.first(), Some(StatusItem::Security(_))) {
+                super::security::order_by_severity(items);
+            }
+        }
+    }
+
     result
         .into_iter()
         .map(|d| match d {
@@ -92,7 +100,14 @@ pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
         .collect()
 }
 
-pub(crate) fn build_unified(items: Vec<StatusItem>, filter: &Filter) -> Vec<DisplayItem> {
+/// The items the list shows under `filter`, ranked and grouped. A search matches what each row
+/// shows, so `review_text` gives a pull request's review state, which its row shows in place of
+/// the turn reason.
+pub(crate) fn build_unified(
+    items: Vec<StatusItem>,
+    filter: &Filter,
+    review_text: impl Fn(&domain::PullRequest) -> Option<String>,
+) -> Vec<DisplayItem> {
     let filtered: Vec<StatusItem> = items
         .into_iter()
         .filter(|item| {
@@ -103,7 +118,7 @@ pub(crate) fn build_unified(items: Vec<StatusItem>, filter: &Filter) -> Vec<Disp
             }
             if let Some(q) = &filter.query {
                 let terms = QueryTerms::parse(q);
-                let text = item_line(item).all_text().to_lowercase();
+                let text = shown_line(item, &review_text).all_text().to_lowercase();
                 if !terms.matches(&text) {
                     return false;
                 }

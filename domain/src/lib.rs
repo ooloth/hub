@@ -1,7 +1,19 @@
 //! Domain types and pure logic for hub.
 
+/// What hub records about each agent session it starts.
+pub mod agent_session;
+/// What a pull request's agent session is doing, as its row shows it.
+pub mod agent_status;
+/// How far hub trusts a pull request's author.
+pub mod author_trust;
 /// Whether a pull request or issue is mine or someone else's.
 pub mod authorship;
+/// Which requests for my review hub starts a session for on its own.
+pub mod auto_review;
+/// Where and how many review sessions hub starts on its own.
+pub mod auto_review_config;
+/// Whether automatic reviews run, and if they cannot, why.
+pub mod auto_review_mode;
 /// CI failure signals from GitHub Actions.
 pub mod ci;
 /// One failed attempt by the daemon to obtain its credentials.
@@ -14,6 +26,8 @@ pub mod credential_notification;
 pub mod daemon_health;
 /// One refresh pass of the daemon, as it is logged and recorded.
 pub mod daemon_pass;
+/// One open Dependabot security alert, and the values it is read into.
+pub mod dependabot_alert;
 /// How much of one changed file's diff hub could read.
 pub mod file_patch;
 /// GCP Cloud Logging query configuration and log entry types.
@@ -60,6 +74,12 @@ pub mod profile;
 pub mod project_short_name;
 /// Why a pull request is waiting on me, as the card counts it.
 pub mod reason_kind;
+/// Whether hub starts a review session for a request on its own, and if not, why.
+pub mod review_disposition;
+/// One request for my review by name, as GitHub recorded it.
+pub mod review_request;
+/// The id GitHub gives one request for a review.
+pub mod review_request_id;
 /// A review skill hub can start on a pull request.
 pub mod review_skill;
 /// The label a Rex tab hub opens carries.
@@ -72,16 +92,22 @@ pub mod rex_session_id;
 pub mod screen_at_deadline;
 /// Serde helpers for non-standard wire formats (e.g. duration as seconds).
 pub mod serde_helpers;
+/// One recorded agent session, as automatic reviews read it back.
+pub mod session_record;
 /// A source that failed during a refresh, and why, in a form safe to log and store.
 pub mod source_failure;
 /// Which sources a refresh heard from, and which failed.
 pub mod source_outcomes;
+/// What the terminal around the TUI last said about the tabs open in it.
+pub mod terminal_view;
 /// Which pull requests one refresh found waiting on me.
 pub mod turns_seen;
 /// Text hub did not write.
 pub mod untrusted;
 /// Urgency ranking used across all signal types.
 pub mod urgency;
+/// One vulnerable package in one repository, with every open alert about it.
+pub mod vulnerable_package;
 /// The one card that says how many pull requests are waiting on me, and why.
 pub mod waiting_card;
 /// Which pull requests the card counts as waiting on me.
@@ -95,8 +121,15 @@ mod window_segment;
 // `#[serde(with = ...)]` attributes. This repo's own types use `crate::serde_helpers::duration_secs`.
 pub use serde_helpers::duration_secs;
 
+pub use agent_session::*;
+pub use agent_status::*;
+pub use author_trust::*;
 pub use authorship::*;
+pub use auto_review::*;
+pub use auto_review_config::*;
+pub use auto_review_mode::*;
 pub use ci::*;
+pub use dependabot_alert::*;
 pub use file_patch::*;
 pub use gcp::*;
 pub use github_login::*;
@@ -111,10 +144,16 @@ pub use pr_authors::*;
 pub use pr_window_activity::*;
 pub use profile::*;
 pub use project_short_name::*;
+pub use review_disposition::*;
+pub use review_request::*;
+pub use review_request_id::*;
 pub use review_skill::*;
 pub use rex_label::*;
 pub use rex_pane::*;
 pub use rex_session_id::*;
+pub use session_record::*;
+pub use terminal_view::*;
 pub use untrusted::*;
 pub use urgency::*;
+pub use vulnerable_package::*;
 pub use window_project::*;

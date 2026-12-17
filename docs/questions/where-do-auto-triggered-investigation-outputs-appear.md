@@ -42,4 +42,9 @@ deferred. See the epic issue for the full context.
 _Findings are working evidence, not settled fact. Nothing here binds a decision until it
 graduates into a decision record._
 
-...
+- *Sourced* ([Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md),
+  [#468](https://github.com/ooloth/hub/issues/468)): review sessions hub starts on its own open in
+  a tab or window beside the TUI, and the PR's row says what the agent is doing where the
+  terminal reports it (Rex; see `domain::AgentStatus`), and only that a session is open in tmux.
+  That answers where their output appears
+  for review requests; other kinds of signal stay open here.

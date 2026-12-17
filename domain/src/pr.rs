@@ -7,9 +7,48 @@ use crate::pr_activity::{Opinion, PrActivity};
 ///
 /// Deserializing validates exactly as parsing does, so a slug read from
 /// `hub.toml` or the cache is as trustworthy as one parsed in code.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+///
+/// GitHub matches owner and repository names without regard to ASCII case (read 2026-12-16:
+/// `gh api repos/OOLOTH/HUB` and the GraphQL `repository(owner: "OOLOTH", name: "HUB")` both
+/// answer `ooloth/hub`), so two slugs that
+/// differ only in case are one repository: equality, hashing and ordering all compare the
+/// lowercased slug, while display keeps the spelling it was given.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RepoSlug(String);
+
+impl RepoSlug {
+    /// What equality, hashing and ordering compare: the slug with ASCII letters lowercased.
+    fn key(&self) -> String {
+        self.0.to_ascii_lowercase()
+    }
+}
+
+impl PartialEq for RepoSlug {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+}
+
+impl Eq for RepoSlug {}
+
+impl std::hash::Hash for RepoSlug {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
+}
+
+impl Ord for RepoSlug {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+
+impl PartialOrd for RepoSlug {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 impl RepoSlug {
     /// # Panics
@@ -256,6 +295,10 @@ pub struct PullRequest {
     /// GitHub login of the PR author, as GraphQL spells it: an app's login has no `[bot]`, so
     /// Renovate is `renovate`.
     pub author: String,
+    /// How far hub trusts the author to start a review on its own. A cache written before hub
+    /// read it holds none, and reads as untrusted until the next refresh.
+    #[serde(default)]
+    pub author_trust: crate::AuthorTrust,
     /// Aggregate review decision, if any reviewers have responded.
     pub review_decision: Option<ReviewDecision>,
     /// Number of comments on the PR: those in review threads and top-level ones together.
@@ -297,6 +340,48 @@ mod tests {
     use super::*;
     use crate::pr_activity::Participant;
     use rstest::rstest;
+
+    /// Flips the case of every ASCII letter in `slug` that `flips` marks, cycling through it.
+    fn recased(slug: &str, flips: &[bool]) -> String {
+        slug.chars()
+            .zip(flips.iter().cycle())
+            .map(|(c, &flip)| match (flip, c.is_ascii_lowercase()) {
+                (false, _) => c,
+                (true, true) => c.to_ascii_uppercase(),
+                (true, false) => c.to_ascii_lowercase(),
+            })
+            .collect()
+    }
+
+    proptest::proptest! {
+        /// GitHub matches repository names without regard to case, so `Ooloth/Hub` in `hub.toml`
+        /// is the repository GitHub calls `ooloth/hub`: equal, hashed alike and sorted alike, while
+        /// each keeps its own spelling for display.
+        #[test]
+        fn slugs_differing_only_in_case_are_one_repository(
+            owner in "[a-zA-Z0-9-]{1,10}",
+            repo in "[a-zA-Z0-9_.-]{1,10}",
+            flips in proptest::collection::vec(proptest::bool::ANY, 1..8),
+        ) {
+            let Ok(written) = format!("{owner}/{repo}").parse::<RepoSlug>() else {
+                return Ok(());
+            };
+            let other: RepoSlug = recased(&written.to_string(), &flips).parse().unwrap();
+            proptest::prop_assert_eq!(&written, &other);
+            proptest::prop_assert_eq!(written.cmp(&other), std::cmp::Ordering::Equal);
+            let set: std::collections::HashSet<RepoSlug> = [written.clone(), other.clone()].into();
+            proptest::prop_assert_eq!(set.len(), 1);
+            proptest::prop_assert_eq!(other.to_string(), recased(&written.to_string(), &flips));
+        }
+    }
+
+    #[test]
+    fn different_repositories_stay_different() {
+        let hub: RepoSlug = "ooloth/hub".parse().unwrap();
+        let other: RepoSlug = "ooloth/hubs".parse().unwrap();
+        assert_ne!(hub, other);
+        assert_ne!(hub.cmp(&other), std::cmp::Ordering::Equal);
+    }
 
     #[rstest]
     #[case("ooloth/hub", "hub")]
@@ -355,6 +440,7 @@ mod tests {
             urgency: crate::urgency::Urgency::Medium,
             kind: PrKind::ToReview,
             author: "alice".to_string(),
+            author_trust: crate::AuthorTrust::default(),
             draft: false,
             review_decision,
             comment_count: 0,

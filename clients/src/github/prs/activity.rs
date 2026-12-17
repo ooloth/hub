@@ -1,10 +1,11 @@
-//! Who is asked to review a pull request, who spoke last in its open threads, what each
-//! reviewer concluded, and who left comment reviews, read from the response that reads a pull
-//! request's fields into [`PrActivity`].
+//! Who is asked to review a pull request, the newest request for my review by name, who spoke
+//! last in its open threads, what each reviewer concluded, and who left comment reviews, read from
+//! the response that reads a pull request's fields into [`PrActivity`].
 use chrono::{DateTime, Utc};
 use domain::pr_activity::{
     LatestVerdict, OpenThread, Opinion, Participant, PrActivity, Requested, ReviewBody,
 };
+use domain::{ReviewRequest, ReviewRequestId};
 use serde::Deserialize;
 
 /// The fields every read of a pull request's fields asks for so that whose move it is, and who
@@ -12,12 +13,20 @@ use serde::Deserialize;
 /// pending (GitHub's schema description, read 2026-12-15), which names everyone who left only
 /// comment reviews however many reviews the pull request has; no turn rule reads it.
 ///
-/// GitHub prices a query by its `first` and `last` arguments before it runs. A read of 10 pull
-/// requests' fields (`fields_query` in `fetch.rs`, these fields included) costs 6 points of the
-/// hourly rate limit and asks for 11,320 of the 500,000 nodes a query may ask for, read with
-/// `rateLimit(dryRun: true)` on 2026-12-15. Reading each thread's first comment as well, to see
-/// who opened it, raised the same read without `latestReviews` from 6 to 11 points (read
-/// 2026-11-30), so it is not read.
+/// `reviewRequestEvents` gives the newest requests for a review, oldest first, each with its own
+/// id and the time GitHub recorded it, so a request made again is told apart from the one before
+/// it (decision 037) and waiting requests are taken oldest first.
+///
+/// GitHub prices a query by its `first` and `last` arguments before it runs, so the data a pull
+/// request holds does not change the price. A read of 10 pull requests' fields (`fields_query` in
+/// `fetch.rs`, these fields and the author's `authorAssociation` included) costs 6 points of the
+/// hourly rate limit and asks for 11,520 of the 500,000 nodes a query may ask for, read with
+/// `rateLimit(dryRun: true)` on 2026-12-16 for 10 ooloth/hub pull requests. The request's
+/// `createdAt` and the author's `authorAssociation` and `__typename` are scalars and left both
+/// figures as they were. Without `reviewRequestEvents` the same read cost 6 points and 11,320
+/// nodes (read 2026-12-15). Reading each thread's first comment as well, to see who opened it,
+/// raised the same read without `latestReviews` from 6 to 11 points (read 2026-11-30), so it is
+/// not read.
 pub(super) const ACTIVITY_FIELDS: &str = "
             latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
             reviewRequests(first: 20) { totalCount nodes { requestedReviewer { __typename
@@ -27,7 +36,9 @@ pub(super) const ACTIVITY_FIELDS: &str = "
             } }
             recentReviews: reviews(last: 100) { nodes { state author { __typename login } submittedAt body } }
             latestReviews(first: 100) { nodes { state author { __typename login } submittedAt } }
-            recentComments: comments(last: 100) { nodes { author { login } createdAt } }";
+            recentComments: comments(last: 100) { nodes { author { login } createdAt } }
+            reviewRequestEvents: timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
+                ... on ReviewRequestedEvent { id createdAt requestedReviewer { __typename ... on User { login } } } } }";
 
 /// The activity fields of one pull request in a read of its fields. Every read asks for all of
 /// them, so a response without one fails to parse rather than reading as no activity.
@@ -45,6 +56,21 @@ pub(super) struct ActivityNodes {
     latest_reviews: Connection<LatestReviewNode>,
     #[serde(rename = "recentComments")]
     recent_comments: Connection<TopLevelCommentNode>,
+    #[serde(rename = "reviewRequestEvents")]
+    review_request_events: Connection<RequestEventNode>,
+}
+
+/// One request for a review, as the pull request's timeline records it, oldest first.
+#[derive(Deserialize)]
+struct RequestEventNode {
+    id: String,
+    /// When GitHub recorded the request. Required, so an answer without it fails to parse rather
+    /// than reading as a request with no time.
+    #[serde(rename = "createdAt")]
+    created_at: String,
+    /// `None` when the requested reviewer cannot be seen with this token.
+    #[serde(rename = "requestedReviewer")]
+    requested_reviewer: Option<RequestedReviewer>,
 }
 
 impl ActivityNodes {
@@ -178,6 +204,7 @@ pub(super) fn activity(nodes: &ActivityNodes, me: &str, author: &str) -> PrActiv
         .filter(|comment| comment.author.as_ref().is_some_and(|a| is_me(&a.login, me)))
         .filter_map(|comment| time(&comment.created_at));
     PrActivity {
+        my_request: latest_request_naming(&nodes.review_request_events.nodes, me),
         requests: nodes
             .review_requests
             .nodes
@@ -250,6 +277,23 @@ fn participant(actor: &Actor, me: &str) -> Participant {
     } else {
         Participant::Person(actor.login.clone())
     }
+}
+
+/// The newest request in `events` that asked for `me` by name, with when GitHub recorded it.
+///
+/// A request through a team names no person, so it never counts. An id GitHub returned empty, or
+/// a time that does not parse, is no request.
+fn latest_request_naming(events: &[RequestEventNode], me: &str) -> Option<ReviewRequest> {
+    let event = events.iter().rev().find(|event| {
+        matches!(
+            requested(event.requested_reviewer.as_ref(), me),
+            Requested::Me
+        )
+    })?;
+    Some(ReviewRequest {
+        id: ReviewRequestId::parse(&event.id)?,
+        requested_at: time(&event.created_at)?,
+    })
 }
 
 /// Who a review is requested from. A reviewer this token cannot see, which GitHub returns as
@@ -347,7 +391,8 @@ mod tests {
             "reviewThreads": { "nodes": [] },
             "recentReviews": { "nodes": [] },
             "latestReviews": { "nodes": [] },
-            "recentComments": { "nodes": [] }
+            "recentComments": { "nodes": [] },
+            "reviewRequestEvents": { "nodes": [] }
         });
         let serde_json::Value::Object(fields) = json else {
             panic!("activity JSON must be an object: {json}");
@@ -696,6 +741,83 @@ mod tests {
                 opinion: Opinion::Approved,
                 at: at("2026-05-16T02:00:00Z"),
             }]
+        );
+    }
+
+    /// Review request events in the shape GitHub's `timelineItems` returned for a pull request on
+    /// 2026-12-15, oldest first, with the ids shortened and the logins replaced: I was asked, then
+    /// ada, then a team, then I was asked again.
+    fn request_events() -> serde_json::Value {
+        serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_first", "createdAt": "2026-12-15T01:00:00Z", "requestedReviewer": { "__typename": "User", "login": "ooloth" } },
+            { "id": "RRE_ada", "createdAt": "2026-12-15T02:00:00Z", "requestedReviewer": { "__typename": "User", "login": "ada" } },
+            { "id": "RRE_team", "createdAt": "2026-12-15T03:00:00Z", "requestedReviewer": { "__typename": "Team" } },
+            { "id": "RRE_again", "createdAt": "2026-12-15T04:00:00Z", "requestedReviewer": { "__typename": "User", "login": "ooloth" } }
+        ] } })
+    }
+
+    #[test]
+    fn the_newest_request_for_me_by_name_is_the_one_read() {
+        let request = read(request_events()).my_request;
+        assert_eq!(
+            request.as_ref().map(|request| request.id.as_str()),
+            Some("RRE_again")
+        );
+    }
+
+    /// `timelineItems` exactly as GitHub answered it for ooloth/dotfiles#383 on 2026-12-16, a
+    /// request for my review by name.
+    const CAPTURED_REQUEST: &str = r#"{"reviewRequestEvents":{"nodes":[{"id":"RRE_lADOEPXvoM8AAAABn7bhRs8AAAAJHojxew","createdAt":"2026-12-13T02:27:46Z","requestedReviewer":{"__typename":"User","login":"ooloth"}}]}}"#;
+
+    #[test]
+    fn the_time_of_the_newest_request_naming_me_is_read_from_its_event() {
+        let request = read(serde_json::from_str(CAPTURED_REQUEST).unwrap()).my_request;
+        assert_eq!(
+            request,
+            Some(ReviewRequest {
+                id: ReviewRequestId::parse("RRE_lADOEPXvoM8AAAABn7bhRs8AAAAJHojxew").unwrap(),
+                requested_at: at("2026-12-13T02:27:46Z"),
+            })
+        );
+    }
+
+    #[test]
+    fn a_request_event_without_its_time_fails_the_read() {
+        let nodes = serde_json::json!({
+            "latestOpinionatedReviews": { "nodes": [] },
+            "reviewRequests": { "totalCount": 0, "nodes": [] },
+            "reviewThreads": { "nodes": [] },
+            "recentReviews": { "nodes": [] },
+            "latestReviews": { "nodes": [] },
+            "recentComments": { "nodes": [] },
+            "reviewRequestEvents": { "nodes": [
+                { "id": "RRE_x", "requestedReviewer": { "__typename": "User", "login": "ooloth" } }
+            ] }
+        });
+        assert!(serde_json::from_value::<ActivityNodes>(nodes).is_err());
+    }
+
+    #[test]
+    fn requests_for_other_people_and_teams_are_no_request_for_me() {
+        let activity = read(serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_ada", "createdAt": "2026-12-15T01:00:00Z", "requestedReviewer": { "__typename": "User", "login": "ada" } },
+            { "id": "RRE_team", "createdAt": "2026-12-15T01:00:00Z", "requestedReviewer": { "__typename": "Team" } },
+            { "id": "RRE_unseen", "createdAt": "2026-12-15T01:00:00Z", "requestedReviewer": null }
+        ] } }));
+        assert_eq!(activity.my_request, None);
+    }
+
+    #[test]
+    fn my_login_is_matched_without_regard_to_case() {
+        let activity = read(serde_json::json!({ "reviewRequestEvents": { "nodes": [
+            { "id": "RRE_upper", "createdAt": "2026-12-15T01:00:00Z", "requestedReviewer": { "__typename": "User", "login": "OOLOTH" } }
+        ] } }));
+        assert_eq!(
+            activity
+                .my_request
+                .as_ref()
+                .map(|request| request.id.as_str()),
+            Some("RRE_upper")
         );
     }
 }

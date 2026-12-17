@@ -254,6 +254,7 @@ mod tests {
             kind,
             draft: false,
             author: "someone".to_string(),
+            author_trust: crate::AuthorTrust::default(),
             review_decision: None,
             comment_count: 0,
             head_branch: "notify".to_string(),
@@ -740,6 +741,7 @@ mod tests {
                     commenters: Vec::new(),
                     bodies,
                     my_latest: my_latest.map(minute),
+                    my_request: None,
                 },
             )
     }

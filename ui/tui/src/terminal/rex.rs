@@ -4,10 +4,12 @@
 //! the session that holds the TUI's pane (decision 035). hub asks Rex which
 //! session holds the pane, lists that session's tabs, and a new tab names
 //! the session by the id the listing printed, so the tab opens where hub looked.
+//! The poll and automatic starts find hub's tabs in every session (`every_tab`).
 
+use super::process::output_within;
 use super::window::OpenWindow;
 use anyhow::{bail, Context, Result};
-use domain::{RexPane, RexSessionId};
+use domain::{AgentStatus, RexPane, RexSessionId};
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
@@ -29,6 +31,203 @@ const SHELL: &str = "/bin/sh";
 pub(super) struct SessionWindows {
     pub(super) session: RexSessionId,
     pub(super) windows: Vec<OpenWindow>,
+}
+
+/// A Rex app client's id, such as `client:01a24c89-…`, as `rex client ls --json` prints it.
+///
+/// Opaque: hub relies on no format, so it is checked only by reading it from Rex's answer in
+/// `parse_app_client`, which refuses one starting with `-` that `rex` would read as an option.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct RexClientId(String);
+
+/// Brings the tab `window_id` of `session` into view in the Rex app that shows that session.
+///
+/// Uses the app's `session.select` action, which needs Remote Control on; decision 038 says why,
+/// and why not `rex window focus`. With it off, the error carries the app's own message saying to
+/// turn it on.
+pub(super) fn show_window(session: &RexSessionId, window_id: &str) -> Result<()> {
+    let listing =
+        run(&["client".into(), "ls".into(), "--json".into()]).context("rex client ls failed")?;
+    let Some(client) = parse_app_client(&listing, session)? else {
+        bail!("no Rex app is showing this session");
+    };
+    let _ = run(&show_window_args(&client, session, window_id))?;
+    Ok(())
+}
+
+/// The connected Rex app that shows `session`, from `rex client ls --json`.
+///
+/// Returns an error when the output is not a listing of clients, or the app's id starts with `-`,
+/// which `rex` would read as an option.
+fn parse_app_client(listing: &str, session: &RexSessionId) -> Result<Option<RexClientId>> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(listing).context("rex client ls printed something other than JSON")?;
+    let Some(clients) = parsed.get("clients").and_then(serde_json::Value::as_array) else {
+        bail!("rex client ls printed no clients array");
+    };
+    let shows_session = |client: &&serde_json::Value| {
+        let field = |name: &str| client.get(name).and_then(serde_json::Value::as_str);
+        let is_app = client
+            .get("info")
+            .and_then(|info| info.get("kind"))
+            .and_then(serde_json::Value::as_str)
+            == Some("app");
+        let shows = match client
+            .get("session_ids")
+            .and_then(serde_json::Value::as_array)
+        {
+            Some(ids) => ids.iter().any(|id| id.as_str() == Some(session.as_str())),
+            None => false,
+        };
+        is_app && field("connection_state") == Some("connected") && shows
+    };
+    match clients
+        .iter()
+        .find(shows_session)
+        .and_then(|client| client.get("client_id").and_then(serde_json::Value::as_str))
+    {
+        Some(id) if id.starts_with('-') => {
+            bail!("rex client ls printed a client id starting with '-': {id}")
+        }
+        Some(id) => Ok(Some(RexClientId(id.to_string()))),
+        None => Ok(None),
+    }
+}
+
+/// The arguments to `rex` that ask the app `client` to show tab `window_id` of `session`.
+fn show_window_args(
+    client: &RexClientId,
+    session: &RexSessionId,
+    window_id: &str,
+) -> Vec<OsString> {
+    vec![
+        "-C".into(),
+        client.0.clone().into(),
+        "do".into(),
+        "session.select".into(),
+        format!("session_id={}", session.as_str()).into(),
+        format!("window_id={window_id}").into(),
+    ]
+}
+
+/// Every tab in every Rex session, with the session that holds it, and what its agent is doing
+/// for each tab labelled in `wanted`.
+///
+/// Rex lists one session's windows per call, so the sessions are read first, then each one's
+/// windows: a session hub started stays counted and tracked after the TUI's tab moves to another
+/// session.
+///
+/// A tab's state comes from the `program_status` of the pane it has focused, which Claude Code
+/// reports to Rex (`rex api describe com.superlogical.terminal.program_status` lists its states),
+/// mapped by [`AgentStatus::of_rex_state`]. A tab whose status call fails has no status,
+/// rather than failing the whole listing, and a tab not in `wanted` is not asked.
+pub(super) fn every_tab(wanted: &[String]) -> Result<Vec<SessionTab>> {
+    let sessions = parse_sessions(&run(&["ls".into(), "--json".into()]).context("rex ls failed")?)?;
+    let mut tabs = Vec::new();
+    for (session, session_label) in sessions {
+        let listing = run(&window_listing_args(&session)).context("rex window ls failed")?;
+        for (label, block) in parse_tab_blocks(&listing)? {
+            let status = match (wanted.contains(&label), block) {
+                (true, Some(block)) => run(&program_status_args(&session, &block))
+                    .and_then(|answer| parse_program_state(&answer))
+                    .ok()
+                    .map(|state| AgentStatus::of_rex_state(state.as_deref())),
+                (false, _) | (true, None) => None,
+            };
+            tabs.push(SessionTab {
+                session_label: session_label.clone(),
+                label,
+                status,
+            });
+        }
+    }
+    Ok(tabs)
+}
+
+/// One tab, as [`every_tab`] lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct SessionTab {
+    /// The label of the session that holds it.
+    pub(super) session_label: String,
+    /// The tab's label.
+    pub(super) label: String,
+    /// What its agent is doing, when it was asked and said.
+    pub(super) status: Option<AgentStatus>,
+}
+
+/// Each session in a `rex ls --json` listing, with its label.
+///
+/// Returns an error when the output is not a listing of sessions.
+fn parse_sessions(listing: &str) -> Result<Vec<(RexSessionId, String)>> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(listing).context("rex ls printed something other than JSON")?;
+    let Some(sessions) = parsed.get("sessions").and_then(serde_json::Value::as_array) else {
+        bail!("rex ls printed no sessions array");
+    };
+    Ok(sessions
+        .iter()
+        .filter_map(|session| {
+            let id = RexSessionId::parse(session.get("session_id")?.as_str()?)?;
+            let label = session
+                .get("label")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Some((id, label))
+        })
+        .collect())
+}
+
+/// Each labelled tab in a `rex window ls --json` listing, with the pane it has focused, when the
+/// listing names one.
+///
+/// Returns an error when the output is not a listing of windows.
+fn parse_tab_blocks(listing: &str) -> Result<Vec<(String, Option<String>)>> {
+    let parsed: serde_json::Value =
+        serde_json::from_str(listing).context("rex window ls printed something other than JSON")?;
+    let Some(windows) = parsed.get("windows").and_then(serde_json::Value::as_array) else {
+        bail!("rex window ls printed no windows array");
+    };
+    Ok(windows
+        .iter()
+        .filter_map(|window| {
+            let label = window.get("label").and_then(serde_json::Value::as_str)?;
+            let block = window
+                .get("focused_block_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            Some((label.to_string(), block))
+        })
+        .collect())
+}
+
+/// The arguments to `rex` that ask the pane `block` of `session` what its program reports.
+fn program_status_args(session: &RexSessionId, block: &str) -> Vec<OsString> {
+    vec![
+        "block".into(),
+        "call".into(),
+        "-s".into(),
+        session.as_str().into(),
+        "-b".into(),
+        block.into(),
+        "program_status".into(),
+    ]
+}
+
+/// The state in a `program_status` answer, or `None` when the pane reports none.
+///
+/// Returns an error when the output is not a `program_status` answer.
+fn parse_program_state(status: &str) -> Result<Option<String>> {
+    let parsed: serde_json::Value = serde_json::from_str(status)
+        .context("rex block call program_status printed something other than JSON")?;
+    let Some(records) = parsed.get("records").and_then(serde_json::Value::as_array) else {
+        bail!("rex block call program_status printed no records array");
+    };
+    Ok(records
+        .first()
+        .and_then(|record| record.get("state"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string))
 }
 
 /// The session that holds `pane`, and the windows open in it.
@@ -84,9 +283,7 @@ pub(super) fn new_window(
 /// and anything `rex` printed would land on top of it. A failure carries
 /// `rex`'s stderr and never `args`, which hold the prompts and MCP config.
 fn run(args: &[OsString]) -> Result<String> {
-    let out = Command::new("rex")
-        .args(invocation(args))
-        .output()
+    let out = output_within(Command::new("rex").args(invocation(args)), RUN_TIMEOUT)
         .context("failed to run rex")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -104,6 +301,11 @@ fn run(args: &[OsString]) -> Result<String> {
 /// 2026-11-30 (Rex `0.1.0-preview.16`). `--autostart=false` stops a call from
 /// starting a server, because hub only ever talks to the Rex that encloses it.
 const OPTIONS: [&str; 3] = ["--timeout", "2s", "--autostart=false"];
+
+/// How long hub lets one `rex` run, whatever its own `--timeout` does, so a `rex` that never
+/// returns cannot hold the poll, a start or a keypress such as `s` forever. Above `--timeout`, which covers the
+/// connection and the request each, so a working call never meets it.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// `args` behind the options every `rex` call takes.
 fn invocation(args: &[OsString]) -> Vec<OsString> {
@@ -242,8 +444,9 @@ fn parse_window_listing(listing: &str) -> Result<SessionWindows> {
 #[cfg(test)]
 mod tests {
     use super::{
-        invocation, new_window_args, parse_pane_session, parse_window_listing, window_listing_args,
-        ENV, SHELL,
+        invocation, new_window_args, parse_app_client, parse_pane_session, parse_program_state,
+        parse_sessions, parse_tab_blocks, parse_window_listing, show_window_args,
+        window_listing_args, RexClientId, ENV, SHELL,
     };
     use domain::RexSessionId;
     use proptest::prelude::*;
@@ -565,5 +768,161 @@ mod tests {
                 .collect();
             prop_assert_eq!(values_seen_by_the_command(&env), values);
         }
+    }
+
+    /// `rex client ls --json` as Rex 1.0.1 printed it on 2026-12-15, with the app's machine label
+    /// replaced: the app, a second connection from the same app process that carries no `info`,
+    /// and the `rex` command that asked.
+    const CLIENT_LISTING: &str = r#"{"clients":[{"client_id":"client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10","info":{"kind":"app","platform":"macos","name":"Rex","version":"1.0.1-snapshot.2302","label":"a-mac"},"principal":{"kind":"peer","transport":"unix","display":"uid 504","uid":504,"gid":20,"pid":50161},"connected_at":"2026-12-06T13:06:32.644757-05:00","connection_state":"connected","session_ids":["session:01a19cf8-b1b5-72ea-af30-ee9ccf43ec86","session:01a17aa1-051b-7b98-a328-ba981c77fd28"]},{"client_id":"client:01a24c89-41fd-7347-b219-5effacc1641e","principal":{"kind":"peer","transport":"unix","display":"uid 504","uid":504,"gid":20,"pid":50161},"connected_at":"2026-12-06T13:06:33.469216-05:00","connection_state":"connected"},{"client_id":"client:01a27c4f-e459-73ef-b51a-1f7b03343426","info":{"kind":"cli","platform":"macos","name":"rex","version":"1.0.1-preview.1"},"principal":{"kind":"peer","transport":"unix","display":"uid 504","uid":504,"gid":20,"pid":8171},"connected_at":"2026-12-15T19:45:40.313258-05:00","connection_state":"connected"}]}"#;
+
+    #[test]
+    fn the_app_showing_the_session_is_the_client_asked_to_show_a_tab() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        assert_eq!(
+            parse_app_client(CLIENT_LISTING, &session).unwrap(),
+            Some(RexClientId(
+                "client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn no_client_is_found_when_no_app_shows_the_session() {
+        let elsewhere =
+            RexSessionId::parse("session:01a22cfb-e0b1-737a-9f9f-f3bdf3b79cce").unwrap();
+        assert_eq!(parse_app_client(CLIENT_LISTING, &elsewhere).unwrap(), None);
+    }
+
+    #[test]
+    fn an_app_that_is_not_connected_is_not_asked() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        let listing = CLIENT_LISTING.replacen(
+            r#""connection_state":"connected""#,
+            r#""connection_state":"disconnected""#,
+            1,
+        );
+        assert_eq!(parse_app_client(&listing, &session).unwrap(), None);
+    }
+
+    /// `rex` would read an id starting with `-` as an option, so the listing is refused rather
+    /// than the id being passed on.
+    #[test]
+    fn a_client_id_starting_with_a_dash_is_refused() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        let listing = CLIENT_LISTING.replacen(
+            "client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10",
+            "--config=evil",
+            1,
+        );
+        let message = format!("{:#}", parse_app_client(&listing, &session).unwrap_err());
+        assert!(message.contains("starting with '-'"), "{message}");
+    }
+
+    #[test]
+    fn a_tab_without_a_focused_pane_is_still_listed() {
+        let listing = r#"{"session_id":"session:a","windows":[{"window_id":"window:1","label":"hub#12: review-code"}]}"#;
+        assert_eq!(
+            parse_tab_blocks(listing).unwrap(),
+            vec![("hub#12: review-code".to_string(), None)]
+        );
+    }
+
+    #[test]
+    fn a_client_listing_that_is_not_json_is_an_error() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        assert!(parse_app_client("Error: no server", &session).is_err());
+    }
+
+    #[test]
+    fn showing_a_tab_asks_the_app_for_its_session_and_window() {
+        let session = RexSessionId::parse(SESSION).unwrap();
+        let client = RexClientId("client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10".to_string());
+        let expected: Vec<OsString> = [
+            "-C",
+            "client:01a24c89-3ec4-7b8d-8cb3-9cfaff706c10",
+            "do",
+            "session.select",
+            &format!("session_id={SESSION}"),
+            "window_id=window:01a27c4f-6087-7353-ad07-94c0010b91fa",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        assert_eq!(
+            show_window_args(
+                &client,
+                &session,
+                "window:01a27c4f-6087-7353-ad07-94c0010b91fa"
+            ),
+            expected
+        );
+    }
+
+    /// `program_status` from a working Claude Code tab, as Rex 1.0.1 answered on 2026-12-15.
+    const WORKING: &str = r#"{"records":[{"state":"working","app":"claude-code","effective_app":"claude-code","msg":"Checking window focus usage and program_status output shape","updated_at":"2026-12-15T16:54:05.466939-05:00","owner":{"pid":5969,"name":"claude"}}]}"#;
+
+    #[test]
+    fn a_tab_s_state_is_read_from_its_program_status() {
+        assert_eq!(
+            parse_program_state(WORKING).unwrap(),
+            Some("working".to_string())
+        );
+    }
+
+    #[test]
+    fn a_tab_that_reports_nothing_has_no_state() {
+        assert_eq!(parse_program_state(r#"{"records":[]}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn a_program_status_that_is_not_json_is_an_error() {
+        assert!(parse_program_state("Error: no block").is_err());
+    }
+
+    #[test]
+    fn each_labelled_tab_is_paired_with_the_pane_it_has_focused() {
+        let listing = r#"{"session_id":"session:01a17aa1-051b-7b98-a328-ba981c77fd28","windows":[{"window_id":"window:1","label":"tui","focused_block_id":"block:a"},{"window_id":"window:2","focused_block_id":"block:b"},{"window_id":"window:3","label":"hub#12 (alice): review-code","focused_block_id":"block:c"}]}"#;
+        assert_eq!(
+            parse_tab_blocks(listing).unwrap(),
+            vec![
+                ("tui".to_string(), Some("block:a".to_string())),
+                (
+                    "hub#12 (alice): review-code".to_string(),
+                    Some("block:c".to_string())
+                ),
+            ]
+        );
+    }
+
+    /// `rex ls --json` as Rex printed it on 2026-12-16, with an escaped `&` in one label.
+    const SESSIONS: &str = r#"{
+  "sessions": [
+    {"session_id": "session:01a22d22-b030-7ad5-8ff5-ff34fb1df464", "label": "PRs"},
+    {"session_id": "session:01a25cba-a6e1-7d6d-a038-e5b2234f5377", "label": "Research \u0026 Design"}
+  ]
+}"#;
+
+    #[test]
+    fn every_session_rex_lists_is_read_with_its_label() {
+        let sessions = parse_sessions(SESSIONS).unwrap();
+        let read: Vec<(&str, &str)> = sessions
+            .iter()
+            .map(|(id, label)| (id.as_str(), label.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("session:01a22d22-b030-7ad5-8ff5-ff34fb1df464", "PRs"),
+                (
+                    "session:01a25cba-a6e1-7d6d-a038-e5b2234f5377",
+                    "Research & Design"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_listing_without_sessions_is_refused() {
+        assert!(parse_sessions("{}").is_err());
     }
 }

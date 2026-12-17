@@ -1,11 +1,14 @@
 //! What hub calls the windows it opens: a tmux window's name, and a Rex tab's label.
 
 use crate::window_segment::{clamp, segment, short_hash};
-use crate::{Authorship, PrWindowActivity, ProjectShortName, RexLabel, WindowProject};
+use crate::{
+    Authorship, PrWindowActivity, ProjectShortName, RexLabel, VulnerablePackageName, WindowProject,
+};
 
 /// Longest tmux window name hub will produce. Beyond this the tmux status bar
-/// crowds out everything else.
-const MAX_LEN: usize = 40;
+/// crowds out everything else. It is the three budgets below and their two
+/// separators.
+const MAX_LEN: usize = 43;
 
 /// Budgets for the three segments. They sum, with the two separators, to
 /// exactly `MAX_LEN`, which is what makes the length postcondition in `build`
@@ -15,11 +18,12 @@ const MAX_LEN: usize = 40;
 /// `michaeluloth-com` and `advent-of-code-2015` both fit, and shortening is
 /// the rare fallback rather than the common case.
 const MAX_PROJECT: usize = crate::ProjectShortName::MAX_LEN;
-const MAX_KIND: usize = 5;
+/// Long enough for every kind hub names, the longest being `security`.
+const MAX_KIND: usize = 8;
 const MAX_DISCRIMINATOR: usize = 13;
 
-/// Length of the hash that *is* an alert's identity. Every distinct alert
-/// depends on this one, so it gets a wider space than a truncation tie-break.
+/// Length of the hash that *is* a signal's identity, an alert's or a vulnerable package's. Every
+/// distinct one depends on it, so it gets a wider space than a truncation tie-break.
 const IDENTITY_HASH_LEN: usize = 6;
 
 /// Which log source an alert came from, for the window's kind segment.
@@ -49,7 +53,7 @@ impl AlertSource {
 }
 
 /// A window hub opens, named so that a later launch finds it again: by its tmux name in tmux,
-/// and by its label in the TUI's session in Rex.
+/// and by its label in Rex.
 ///
 /// Every tmux name is `<project>:<kind>:<discriminator>`, built through one
 /// constructor per signal kind. The project segment is always a
@@ -58,8 +62,8 @@ impl AlertSource {
 /// The kind segment comes from the constructor rather than the caller. It is
 /// what keeps the windows one pull request can have apart in tmux: its
 /// investigation, lazygit, Octo and diff windows share a project and a number
-/// and differ only in kind. Its investigation and reviews share the kind `pr`,
-/// and so one tmux window.
+/// and differ only in kind. Its investigation has the kind `pr` and every
+/// review the kind `review`.
 ///
 /// Construction is deterministic in its inputs. That is the property that lets
 /// a later launch find the window an earlier one opened, by building the same
@@ -67,8 +71,7 @@ impl AlertSource {
 ///
 /// Each window also carries its Rex tab's label, by which hub finds the tab
 /// again (decisions 033 and 035). It starts with the same short name as the
-/// tmux name, so two projects' tabs never share a label in the one session
-/// that holds them. In Rex each review skill has its own label, and so its own
+/// tmux name, so two projects' tabs never share a label. In Rex each review skill has its own label, and so its own
 /// tab. tmux ignores it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvestigationWindow {
@@ -112,6 +115,28 @@ impl InvestigationWindow {
     pub fn ci(project: &WindowProject, workflow: &str) -> Self {
         Self::for_project(project, "ci", &segment(workflow), |short| {
             RexLabel::ci(short, workflow)
+        })
+    }
+
+    /// Window for a discussion of how to fix a vulnerable package.
+    ///
+    /// Named by the package's ecosystem and name, which stay the same while any of its alerts is
+    /// open, so a later launch on the same row finds the window already discussing it, whichever
+    /// alerts have opened or closed since. Uniqueness rests on the hash, which covers the
+    /// ecosystem as well as the name, so the same name in two ecosystems is two windows and the
+    /// shortened readable prefix cannot make two packages collide.
+    #[must_use]
+    pub fn security(project: &WindowProject, package: &VulnerablePackageName) -> Self {
+        let identity = format!("{}\u{1}{}", package.ecosystem(), package.name());
+        let mut readable = segment(package.name());
+        readable.truncate(MAX_DISCRIMINATOR - IDENTITY_HASH_LEN - 1);
+        let discriminator = format!(
+            "{}-{}",
+            readable.trim_end_matches('-'),
+            short_hash(&identity, IDENTITY_HASH_LEN),
+        );
+        Self::for_project(project, "security", &discriminator, |short| {
+            RexLabel::security(short, package)
         })
     }
 
@@ -227,6 +252,7 @@ impl std::fmt::Display for InvestigationWindow {
 #[cfg(test)]
 mod tests {
     use super::{AlertSource, InvestigationWindow, MAX_LEN};
+    use crate::VulnerablePackageName;
     use crate::{
         Authorship, GitHubLogin, PrWindowActivity, ProjectShortName, RepoSlug, ReviewSkill,
         WindowProject,
@@ -273,6 +299,16 @@ mod tests {
 
     fn ci(short: &ProjectShortName, repo: &RepoSlug, workflow: &str) -> InvestigationWindow {
         InvestigationWindow::ci(&project(short, repo), workflow)
+    }
+
+    fn security(
+        short: &ProjectShortName,
+        repo: &RepoSlug,
+        ecosystem: &str,
+        name: &str,
+    ) -> InvestigationWindow {
+        let package = VulnerablePackageName::new(ecosystem, name).unwrap();
+        InvestigationWindow::security(&project(short, repo), &package)
     }
 
     fn alert(
@@ -424,6 +460,7 @@ mod tests {
     #[case(lazygit(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:git:330")]
     #[case(octo(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:octo:330")]
     #[case(diff(&of("ooloth/hub"), &slug("ooloth/hub"), 330), "hub:diff:330")]
+    #[case(security(&of("ooloth/hub"), &slug("ooloth/hub"), "npm", "glob"), "hub:security:glob-a5d5a1")]
     fn the_owner_is_dropped_and_the_kind_names_the_window(
         #[case] window: InvestigationWindow,
         #[case] expected: &str,
@@ -583,6 +620,7 @@ mod tests {
                 issue(&project, &hub_repo(), number),
                 ci(&project, &hub_repo(), &text),
                 alert(&project, &hub_repo(), AlertSource::Gcp, &text, &text),
+                security(&project, &hub_repo(), "npm", &format!("p{text}")),
             ] {
                 let label = window.label().as_str();
                 let rest = label.strip_prefix(project.as_str());
@@ -600,6 +638,42 @@ mod tests {
         }
     }
 
+    /// The window and tab are named by the package, never by which of its alerts are open, so the
+    /// same name in two ecosystems is two of each.
+    #[test]
+    fn one_name_in_two_ecosystems_is_two_windows_and_two_tabs() {
+        let npm = security(&short("hub"), &hub_repo(), "npm", "yaml");
+        let pip = security(&short("hub"), &hub_repo(), "pip", "yaml");
+
+        assert_ne!(npm.to_string(), pip.to_string());
+        assert_ne!(npm.label(), pip.label());
+    }
+
+    /// A long, scoped package name still fits the window budget and ends in its identity hash,
+    /// while the tab shows it whole.
+    #[test]
+    fn a_long_scoped_package_fits_its_window_and_shows_whole_in_its_tab() {
+        let window = security(
+            &short("advent-of-code-2015"),
+            &hub_repo(),
+            "npm",
+            "@typescript-eslint/parser",
+        );
+
+        let name = window.to_string();
+        assert!(name.len() <= 43, "{name}");
+        let hash = name.rsplit('-').next().unwrap();
+        assert_eq!(hash.len(), 6, "{name}");
+        assert!(
+            name.starts_with("advent-of-code-2015:security:typesc-"),
+            "{name}"
+        );
+        assert_eq!(
+            window.label().as_str(),
+            "advent-of-code-2015 security npm/@typescript-eslint/parser: discuss"
+        );
+    }
+
     #[test]
     #[should_panic(expected = "signal number must be positive")]
     fn a_zero_signal_number_is_a_programmer_error() {
@@ -614,6 +688,7 @@ mod tests {
     #[case(diff(&short("hub"), &hub_repo(), 12), "hub#12 (alice): diff")]
     #[case(issue(&short("hub"), &hub_repo(), 412), "hub#412 (alice): investigate")]
     #[case(ci(&short("hub"), &hub_repo(), "test-suite"), "hub CI test-suite: investigate")]
+    #[case(security(&short("hub"), &hub_repo(), "npm", "cross-spawn"), "hub security npm/cross-spawn: discuss")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Loki, "prod", "boom"), "hub Loki prod boom: investigate")]
     #[case(alert(&short("hub"), &hub_repo(), AlertSource::Gcp, "prod", "boom"), "hub GCP prod boom: investigate")]
     #[case(
@@ -649,24 +724,32 @@ mod tests {
         );
     }
 
-    /// In Rex an investigation and each review have their own tab; in tmux they share
-    /// `hub:pr:12`.
+    /// In tmux a pull request's investigation and its reviews open separate windows, as their
+    /// Rex tabs already are, so a review started while the investigation is open starts (#425),
+    /// and an investigation window is never read as a recorded review session. Every review
+    /// skill shares `hub:review:12`, so in tmux a second review on the same pull request finds the
+    /// first one's window; Rex tells them apart by label.
     #[test]
-    fn a_prs_investigation_and_reviews_share_a_tmux_name_but_not_a_label() {
-        let windows = [
+    fn a_prs_investigation_and_its_reviews_have_separate_tmux_windows() {
+        let investigation = on_pr(
+            &short("hub"),
+            &hub_repo(),
+            12,
             PrWindowActivity::Investigate,
-            PrWindowActivity::Review(ReviewSkill::ReviewCode),
-            PrWindowActivity::Review(ReviewSkill::ReviewConverge),
-            PrWindowActivity::Review(ReviewSkill::ReviewPrCommentsConverge),
-        ]
-        .map(|activity| on_pr(&short("hub"), &hub_repo(), 12, activity));
-        let labels: std::collections::HashSet<&str> = windows
-            .iter()
-            .map(|window| window.label().as_str())
-            .collect();
-        assert_eq!(labels.len(), 4);
-        for window in &windows {
-            assert_eq!(window.to_string(), "hub:pr:12");
+        );
+        assert_eq!(investigation.to_string(), "hub:pr:12");
+        for skill in [
+            ReviewSkill::ReviewCode,
+            ReviewSkill::ReviewConverge,
+            ReviewSkill::ReviewPrCommentsConverge,
+        ] {
+            let review = on_pr(
+                &short("hub"),
+                &hub_repo(),
+                12,
+                PrWindowActivity::Review(skill),
+            );
+            assert_eq!(review.to_string(), "hub:review:12");
         }
     }
 }

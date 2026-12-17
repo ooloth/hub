@@ -49,6 +49,7 @@ mod tests {
             kind,
             draft: false,
             author: "someone".to_string(),
+            author_trust: domain::AuthorTrust::default(),
             review_decision: None,
             comment_count: 0,
             head_branch: "h".to_string(),

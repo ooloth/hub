@@ -144,6 +144,8 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 launch.is_some().then(investigate_hint),
                 (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("v", "review")),
+                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                    .then(|| KeyHint::new("s", "session")),
                 group_hint,
             ]
             .into_iter()
@@ -157,6 +159,7 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 KeyHint::new("v", "review"),
                 KeyHint::new("m", "merge"),
                 KeyHint::new("i", "ask"),
+                KeyHint::new("s", "session"),
                 KeyHint::new("Esc", "back"),
             ],
             crate::display::SelectedItemKind::Issue => vec![
@@ -224,7 +227,7 @@ fn refresh_status_text(
                 None => "unknown".to_string(),
             };
             let sources = failed_sources.join(", ");
-            format!("! {sources} unreachable (updated {time_str})")
+            format!("! {sources} failed (updated {time_str})")
         }
         RefreshState::Failed(err) => format!("refresh failed: {err}"),
         RefreshState::Idle => match last_updated {
@@ -250,6 +253,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     [
         Some(status),
         warning,
+        auto_review_warning(&app.data.auto_review.mode),
         unknown_authors_warning(&app.data.unknown_authors),
     ]
     .into_iter()
@@ -257,6 +261,17 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
     .filter(|part| !part.is_empty())
     .collect::<Vec<String>>()
     .join(" · ")
+}
+
+/// What the status bar says while automatic reviews are paused, with why, or nothing otherwise, so
+/// running adds no permanent text.
+fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
+    match mode {
+        domain::AutoReviewMode::Paused(reason) => Some(format!("! auto-review paused: {reason}")),
+        domain::AutoReviewMode::Off
+        | domain::AutoReviewMode::StartingUp
+        | domain::AutoReviewMode::On => None,
+    }
 }
 
 /// What the status bar says about authors `hub.toml` names that GitHub has no account for, or

@@ -23,6 +23,13 @@ already lists auto-triggered investigations as out of scope. Part of why they ar
 that nobody is watching when one runs. Answering this question is what would make that
 reconsiderable.
 
+[Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md) has since started one kind without a keypress: `review-code`
+sessions in repositories that opt in. They run in auto mode with ask rules that hold the commands
+`review-code` and `gh` normally post and push with (`ui/tui/src/investigations/unattended.rs`),
+so a session waiting on an approval is expected. In Rex its row reads `agent needs you` while it
+waits; in tmux it reads `agent session open` and gives no sign that it is waiting. Every other
+investigation still runs as described above.
+
 ## What would settle it
 
 An observation of what actually happens when permissions are not skipped. Claude Code's approval
@@ -36,9 +43,10 @@ requiring step in its path, and watch the window. Until that is observed, every 
 guess about the ergonomics.
 
 Also needed: what the realistic attacker actually reaches. Media blocked-import titles derive from
-release names, which come from the internet, and that is the only field in hub today that a stranger
-writes without going through the user's own systems first. Whether the other fields are reachable
-determines how much this matters.
+release names, and Dependabot advisories are written by vulnerability reporters and package
+maintainers. Both come from the internet, and hub fences both, but a security session can still read
+an advisory with `gh`, unfenced. Whether the other fields are reachable determines how much this
+matters.
 
 ## Resolves into
 

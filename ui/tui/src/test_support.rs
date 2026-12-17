@@ -14,6 +14,7 @@ pub(crate) fn pull_request() -> domain::PullRequest {
         kind: domain::PrKind::Mine,
         draft: false,
         author: "ooloth".to_string(),
+        author_trust: domain::AuthorTrust::default(),
         review_decision: None,
         comment_count: 0,
         head_branch: "feat/thing".to_string(),
@@ -119,4 +120,114 @@ pub(crate) fn media_health() -> workflows::status::StatusItem {
         message: "Source unavailable".to_string(),
         url: "https://wiki.example.com/status".to_string(),
     })
+}
+
+/// One alert about the npm package `package`, numbered `number`, opened 2026-12-01.
+pub(crate) fn dependabot_alert(
+    package: &str,
+    number: u64,
+    severity: domain::AlertSeverity,
+    scope: domain::DependencyScope,
+    fixed_in: Option<&str>,
+) -> domain::DependabotAlert {
+    domain::DependabotAlert {
+        number: domain::AlertNumber::new(number),
+        package: domain::VulnerablePackageName::new("npm", package).unwrap(),
+        severity,
+        scope,
+        fixed_in: fixed_in.map(str::to_string),
+        opened_at: chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .to_utc(),
+        advisory: domain::Advisory {
+            summary: domain::UntrustedText::new(format!("{package} {number} summary")),
+            description: domain::UntrustedText::new(format!("{package} {number} description")),
+        },
+    }
+}
+
+/// The row `alerts` make in `repo`, all about one package, seen at 2026-12-15T00:00Z.
+pub(crate) fn security_package(
+    repo: &domain::RepoSlug,
+    alerts: Vec<domain::DependabotAlert>,
+) -> domain::VulnerablePackage {
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+        .unwrap()
+        .to_utc();
+    let rows = domain::vulnerable_packages(repo, alerts, now);
+    assert_eq!(rows.len(), 1, "the alerts are about one package");
+    rows.into_iter().next().unwrap()
+}
+
+/// A security row for `repo`, holding `alerts`, all about one package.
+pub(crate) fn security(
+    repo: &domain::RepoSlug,
+    alerts: Vec<domain::DependabotAlert>,
+) -> workflows::status::StatusItem {
+    workflows::status::StatusItem::Security(security_package(repo, alerts))
+}
+
+/// `cross-spawn` in `repo`: two alerts on one package at different severities, a high runtime
+/// one fixed in 7.1.1 and a medium one fixed in 7.1.0.
+pub(crate) fn cross_spawn_package(repo: &domain::RepoSlug) -> domain::VulnerablePackage {
+    use domain::{AlertSeverity, DependencyScope};
+    security_package(
+        repo,
+        vec![
+            dependabot_alert(
+                "cross-spawn",
+                200,
+                AlertSeverity::High,
+                DependencyScope::Runtime,
+                Some("7.1.1"),
+            ),
+            dependabot_alert(
+                "cross-spawn",
+                196,
+                AlertSeverity::Medium,
+                DependencyScope::Runtime,
+                Some("7.1.0"),
+            ),
+        ],
+    )
+}
+
+/// [`cross_spawn_package`] in `owner/repo`, as a row in the list.
+pub(crate) fn cross_spawn_security() -> workflows::status::StatusItem {
+    workflows::status::StatusItem::Security(cross_spawn_package(&domain::RepoSlug::new(
+        "owner", "repo",
+    )))
+}
+
+/// The claim a real record makes for a started session `session`, since only a claim can
+/// make one.
+pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSession {
+    let conn = store::Connection::open_in_memory().unwrap();
+    let _ = store::agent_sessions::ensure_table(&conn).unwrap();
+    let record = domain::NewSession {
+        key: domain::SessionKey {
+            signal: domain::pr_id::PrId {
+                repo: domain::RepoSlug::new("ooloth", "hub"),
+                number: 7,
+            },
+            step: domain::AgentStep::Review,
+            trigger: domain::SessionTrigger::ReviewRequest(
+                domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+            ),
+        },
+        by: domain::StartedBy::Manual,
+        session: domain::AgentSessionId::parse(session).unwrap(),
+        window_label: "hub#7: review-code".to_string(),
+    };
+    match store::agent_sessions::claim(
+        &conn,
+        &record,
+        chrono::Utc::now(),
+        store::agent_sessions::Replace::Nothing,
+    )
+    .unwrap()
+    {
+        store::agent_sessions::Claim::Claimed(claimed) => claimed,
+        other => panic!("a fresh table claims a started record, not {other:?}"),
+    }
 }

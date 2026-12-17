@@ -27,6 +27,10 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
               }
             ],
             "my_latest": "2026-11-01T12:07:00Z",
+            "my_request": {
+              "id": "RRE_a-request",
+              "requested_at": "2026-11-01T12:08:00Z"
+            },
             "open_threads": [
               {
                 "at": "2026-11-01T12:03:00Z",
@@ -67,6 +71,11 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           },
           "age": 10800,
           "author": "alice",
+          "author_trust": {
+            "Untrusted": {
+              "Reported": "CONTRIBUTOR"
+            }
+          },
           "base_branch": "main",
           "body": "the body",
           "changed_files": [
@@ -181,8 +190,52 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           "urgency": "Medium",
           "url": "https://console.cloud.google.com/logs"
         }
+      },
+      {
+        "Security": {
+          "age": 1209600,
+          "alerts": [
+            {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 196"
+              },
+              "fixed_in": null,
+              "number": 196,
+              "opened_at": "2026-12-01T00:00:00Z",
+              "package": {
+                "ecosystem": "npm",
+                "name": "cross-spawn"
+              },
+              "scope": "Development",
+              "severity": "Critical"
+            },
+            {
+              "advisory": {
+                "description": "What the advisory says.",
+                "summary": "advisory 200"
+              },
+              "fixed_in": "7.1.1",
+              "number": 200,
+              "opened_at": "2026-12-01T00:00:00Z",
+              "package": {
+                "ecosystem": "npm",
+                "name": "cross-spawn"
+              },
+              "scope": "Runtime",
+              "severity": "High"
+            }
+          ],
+          "package": {
+            "ecosystem": "npm",
+            "name": "cross-spawn"
+          },
+          "repo": "owner/repo",
+          "urgency": "Medium",
+          "url": "https://github.com/owner/repo/security/dependabot/196"
+        }
       }
     ]
   },
-  "schema_version": 25
+  "schema_version": 28
 }

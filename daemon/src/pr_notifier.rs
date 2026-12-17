@@ -273,6 +273,7 @@ pub(crate) mod tests {
             kind: PrKind::ToReview,
             draft: false,
             author: "someone".to_string(),
+            author_trust: domain::AuthorTrust::default(),
             review_decision: None,
             comment_count: 0,
             head_branch: "h".to_string(),

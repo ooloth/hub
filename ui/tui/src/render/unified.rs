@@ -1,5 +1,7 @@
 use super::{dim, list_highlight, FOCUS_COLOR};
-use crate::display::{flat_row_line, flat_row_urgency, Filter, FlatRow, LineParts, RowSeparator};
+use crate::display::{
+    flat_row_line, flat_row_urgency, with_review_state, Filter, FlatRow, LineParts, RowSeparator,
+};
 use crate::render::shared::{
     bullet_span, inline_segment_chars, push_inline_segments, urgency_color, urgency_style,
 };
@@ -223,6 +225,7 @@ pub(crate) fn render_unified(
     selected: usize,
     filter: &Filter,
     query_input: Option<&str>,
+    data: &crate::state::DataState,
     area: Rect,
 ) {
     let chrome = filter_chrome_style(filter, query_input);
@@ -270,7 +273,12 @@ pub(crate) fn render_unified(
             selected_display = Some(display_items.len());
         }
 
-        let parts = flat_row_line(row);
+        let parts = with_review_state(
+            flat_row_line(row),
+            row,
+            &data.agent_statuses,
+            &data.auto_review.dispositions,
+        );
         let text_style = urgency_style(urgency);
         let bullet_color = urgency_color(urgency);
 
@@ -328,7 +336,17 @@ mod tests {
     ) -> Buffer {
         let mut terminal = Terminal::new(TestBackend::new(width, 4)).unwrap();
         let _ = terminal
-            .draw(|frame| render_unified(frame, rows, 0, filter, query_input, frame.area()))
+            .draw(|frame| {
+                render_unified(
+                    frame,
+                    rows,
+                    0,
+                    filter,
+                    query_input,
+                    &crate::state::DataState::default(),
+                    frame.area(),
+                );
+            })
             .unwrap();
         terminal.backend().buffer().clone()
     }

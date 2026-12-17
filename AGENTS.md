@@ -2,7 +2,7 @@
 
 ## Private constraints
 
-If `../hub-private/CLAUDE.md` exists, read it before writing or editing any files — it lists terms that must never appear in committed hub files.
+If hub-private's `CLAUDE.md` exists (`../hub-private/CLAUDE.md` from the main checkout, `../../../../hub-private/CLAUDE.md` from a worktree under `.claude/worktrees/`), read it before writing or editing any files — it lists terms that must never appear in committed hub files.
 
 Every change must build on macOS and Linux, and on devices with and without each hub-private
 module, not only on the device it was written on. hub runs on macOS and is also developed in Linux
@@ -12,7 +12,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 ## What This Is
 
-Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
+Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki alerts, Linear issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
 Its three binaries serve three distinct audiences:
 
@@ -20,7 +20,7 @@ Its three binaries serve three distinct audiences:
 - **`hub`** (CLI) — the **agent's toolkit** (stub). The task subcommand (`hub task *`) was removed with the task model (ADR 019). Future agent-facing subcommands will be added here as the filesystem session model is built out.
 - **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop. The TUI becoming a client of the daemon and the PR attention model are the rest of [#327](https://github.com/ooloth/hub/issues/327).
 
-The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
+The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)). In repositories that opt in, the installed TUI also starts a `review-code` session on its own for each request for your review by name, on a pull request that is not a draft, from an owner, member or collaborator of the repository, or Dependabot, oldest request first and at most `[prs] auto_review_max_sessions` at once ([decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)). The session opens in the background without changing what you see. Each such request's row shows what hub does about it (`domain::Disposition`), the detail pane's `review` field says why, the status bar warns while automatic reviews are paused, and `s` brings a PR's session into view.
 
 See [README.md](README.md) for the full feature list and value proposition.
 
@@ -148,7 +148,7 @@ just daemon-start  # run the installed daemon under launchd at every login (also
 ```
 
 Every `just` recipe that runs hub from source uses the `dev` profile (`~/.hub/dev/hub.db`).
-`HUB_PROFILE=default just …` reaches the installed hub's state. The `daemon-*` recipes manage the
+`HUB_PROFILE=default just …` reaches the installed hub's state. With `default`, `just tui` also starts automatic review sessions in repositories that set `auto_review`; a dev TUI starts them only with `HUB_AUTO_REVIEW=1`. The `daemon-*` recipes manage the
 installed daemon, which always uses `default`.
 
 A Claude Code hook guards `gh` posts against hub-private's banned terms. It runs the built
@@ -227,17 +227,7 @@ encloses the TUI, so the terminal the loop runs the TUI in decides which path
 is exercised, whatever terminal the agent itself is in. A change to code that
 decides where a Rex tab goes, what it is labelled or what a launch does when it
 fails is driven live in both tmux and Rex. What the change does decides it, not
-which file it is in. That code lives under `ui/tui/src/terminal/`, in
-`domain/src/github_login.rs`, `domain/src/rex_label.rs` and
-`domain/src/window_segment.rs`, and in every file this search lists. An edit to
-one of those files that cannot change a tab's session, label or launch outcome,
-such as a derive or a deleted type, is driven in tmux only:
-
-```bash
-rg -l -w 'InvestigationWindow|RexLabel|RexPane|RexSessionId|SessionWindows|ProjectShortName|Authorship|authorship|WindowProject|PrWindowActivity|ReviewSkill|window_project_for|graphql_login|report_launch|launch_for' --type rust .
-```
-
-Every other change is driven in tmux, which exists wherever an agent runs and
+which file it is in. Every other change is driven in tmux, which exists wherever an agent runs and
 takes an exact size.
 
 **The loop.**
@@ -257,13 +247,13 @@ tmux -L qa capture-pane -t qa:tui -p | tail -1          # the status bar: nothin
 ```
 
 Then clean up every time: `tmux -L qa kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue, Loki
-or GCP window always leaves its worktree behind. Remove a worktree or data file only when exactly
-one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
+`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
+security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+only when exactly one appeared since the listings before `i`. Remove a worktree with `git -C ~/.hub/repos/<repo>
 worktree remove --force <path>`, not `rm -rf`, which leaves it registered in the bare repo. When
 none or more than one appeared, remove nothing and report what the listings showed: the others
 belong to investigations still running, which another hub or another agent may have started during
-the run. Only a Loki or GCP launch writes a data file, so most runs leave none.
+the run.
 
 **The loop in Rex.** The TUI gets its own tab in a session of its own, created
 with a fixed size so the status bar is not cut off. hub opens each tab in the
@@ -292,7 +282,7 @@ it, or `Already open: hub#205: investigate` when it was there before. The tab is
 labelled as decision 035 says: `<short name>#<number>: <activity>`, with
 ` (<author>)` after the number when someone other than `github_username` opened
 the PR or issue, such as `hub#205: investigate` or
-`portal#305 (alice): review-code`. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
+`portal#305 (alice): review-code`, or `hub security npm/cross-spawn: discuss` for a security row. The listing shows the tab `rex new` created, the TUI's tab `tui`, and the run's tab beside them, in `$S`.
 
 Clean up in this order, every time:
 
@@ -441,6 +431,7 @@ builds it.
 | `docs/constraints.md`                    | Measured facts about GitHub and other dependencies that limit which designs work                                  |
 | `docs/decisions/`                        | ADRs (rationale). Unbuilt ones say so under the title — see the note above          |
 | `docs/invariants/`                       | What must always hold, and the check that holds it up. No exceptions, unlike a standard |
+| `docs/standards/`                        | How hub's parts are built: graded rules a change can break only for a stated reason, unlike an invariant |
 | `clients/README.md`                      | reqwest pattern for HTTP clients                                                                                  |
 | `store/README.md`                        | rusqlite pattern, db path, Connection threading notes                                                             |
 | `ui/cli/README.md`                       | clap derive API for CLI commands                                                                                  |

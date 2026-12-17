@@ -8,8 +8,9 @@ resolves_into: decision
 
 ## Why it matters
 
-Several Claude Code sessions run at once across tmux sessions, some started by `i` and some started
-by hand. Losing track of which ones are busy, which are waiting for me, and which have finished
+Several Claude Code sessions run at once across tmux sessions and Rex tabs: some started by `i` or
+`v`, some hub starts on its own for a request for my review (decision 036), and some started by
+hand. Losing track of which ones are busy, which are waiting for me, and which have finished
 leaves work stalled without anyone noticing. Hub sits on its own screen and already answers "what
 needs my attention", so it is the place I would look. Showing sessions the wrong way repeats what
 [Decision 019](../decisions/019-drop-task-model-filesystem-sessions.md) removed: rows "that compete
@@ -74,7 +75,13 @@ tmux session, with hub on a third screen.
 - **C. Show no sessions.** Strongest case: nothing depends on an undocumented file. Cost: tracking
   sessions stays in my head.
 
-Both A and B need an attach action to be useful, and hub has none yet.
+- **D. Group signals by what their agent is doing.** Rows whose agent waits on me sit at the top,
+  and rows whose agent is working sit lower or in a group of their own. Strongest case: what waits
+  on me is found at a glance, with no second list. Cost: the TUI would sort on session state, which
+  the cache the daemon writes does not hold.
+
+Both A and B need an attach action to be useful. `s` is that action for a PR's session
+([Decision 038](../decisions/038-hub-brings-a-rex-tab-into-view-through-remote-control.md)).
 
 ## Findings
 
@@ -95,3 +102,14 @@ into a decision record._
 - *Sourced* (`ui/tui/src/terminal/tmux.rs`): hub lists and selects windows in its own tmux session only.
   Attaching to a session elsewhere needs `switch-client` on one of the other tmux clients, and hub
   has to choose which one.
+- *Measured* (2026-12-15, Rex 1.0.1, `rex block call -s <session> -b <pane> program_status`): a Claude Code tab reported `working`, or `done`
+  at the end of a turn; a shell tab reported no record. Each call took about 30 ms.
+- *Sourced* (the dotfiles `use-rex` notes): `program_status` also reports `blocked`, with a `kind`
+  of `question` or `permission`. That separates waiting for permission from idle through a Rex
+  call, not through `~/.claude/sessions/*.json`.
+- *Built* (`domain::Disposition` and `domain::AgentStatus`,
+  `ui/tui/src/display/format.rs::with_review_state`): sessions hub starts show their state on their
+  signal's row (`Disposition::row_text`, `AgentStatus::label`) rather than as rows of their own,
+  and `s` brings a session's window to the front (decision 038), which is the attach action options
+  A and B need. A session whose pull request has left the list is still tracked and counted, but
+  has no row, so `s` cannot reach it.

@@ -72,6 +72,7 @@ fn github_prs_lists(project: &crate::Project) -> Result<Option<RepoAuthorLists>>
                 teammates_only,
                 include_authors,
                 exclude_authors,
+                ..
             } => Some((teammates_only, include_authors, exclude_authors)),
             _ => None,
         })

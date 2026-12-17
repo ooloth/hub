@@ -17,7 +17,8 @@ pub(super) fn node_json(author: &str, repo: &str, assignees: &[&str], draft: boo
         "title": "title",
         "url": "https://github.com/owner/repo/pull/1",
         "body": null,
-        "author": { "login": author },
+        "author": { "__typename": "User", "login": author },
+        "authorAssociation": "MEMBER",
         "createdAt": "2024-01-01T00:00:00Z",
         "isDraft": draft,
         "reviewDecision": null,
@@ -34,7 +35,8 @@ pub(super) fn node_json(author: &str, repo: &str, assignees: &[&str], draft: boo
         "reviewThreads": { "nodes": [] },
         "recentReviews": { "nodes": [] },
         "latestReviews": { "nodes": [] },
-        "recentComments": { "nodes": [] }
+        "recentComments": { "nodes": [] },
+        "reviewRequestEvents": { "nodes": [] }
     })
 }
 

@@ -18,11 +18,12 @@ use crate::display::{build_unified, flatten, Filter};
 use crate::input::key_to_action;
 use crate::render::render;
 use crate::state::{
-    handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReview,
-    PrReviewTarget, RefreshState, Screen, UiState,
+    handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReviewTarget,
+    RefreshState, Screen, UiState,
 };
 use std::collections::HashSet;
 
+mod auto_review;
 mod display;
 mod input;
 mod investigations;
@@ -114,10 +115,12 @@ async fn main() -> Result<()> {
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
     // immediately rather than after that wait.
     let profile = config::profile::from_env()?;
+    let auto_review_switch = config::auto_review_switch::from_env(profile)?;
 
-    let config = config::Config::load().await?;
+    let config = std::sync::Arc::new(config::Config::load().await?);
     let conn = store::status_cache::connect(profile)?;
     store::status_cache::ensure_table(&conn)?;
+    let agent_sessions_table = store::agent_sessions::ensure_table(&conn)?;
 
     let snapshot = store::snapshot::read(&conn).context("failed to read the hub database")?;
     let (initial_items, initial_unknown_authors, initial_updated, start_refresh) =
@@ -139,10 +142,12 @@ async fn main() -> Result<()> {
         };
 
     let initial_filter = Filter::default();
-    let initial_display = build_unified(initial_items.clone(), &initial_filter);
+    // No agent session has been read yet, so no row shows a review state.
+    let initial_display = build_unified(initial_items.clone(), &initial_filter, |_| None);
 
     let mut app = App {
         profile,
+        auto_review_switch,
         data: DataState {
             raw_items: initial_items,
             refresh_state: if start_refresh {
@@ -154,6 +159,8 @@ async fn main() -> Result<()> {
             daemon: snapshot.daemon,
             database_error: None,
             unknown_authors: initial_unknown_authors,
+            agent_sessions_table,
+            ..DataState::default()
         },
         ui: UiState {
             screen: Screen::UnifiedList {
@@ -195,6 +202,7 @@ fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
         pr_authors_to_check: config.pr_authors_to_check(),
         issue_repos: config.github_issue_repos(),
         ci_repos: config.github_ci_repos(),
+        dependabot_alert_repos: config.github_dependabot_alert_repos(),
         linear_token: config.linear_token.clone(),
         private_workflow_names: config.private_monitor_workflow_names(),
         loki_envs: config.loki_envs(),
@@ -236,6 +244,7 @@ fn request_refresh(
             pr_authors_to_check: config.pr_authors_to_check(),
             issue_repos: config.github_issue_repos(),
             ci_repos: config.github_ci_repos(),
+            dependabot_alert_repos: config.github_dependabot_alert_repos(),
             linear_token: config.linear_token.clone(),
             private_workflow_names: config.private_monitor_workflow_names(),
             loki_envs: config.loki_envs(),
@@ -277,7 +286,7 @@ async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     conn: &rusqlite::Connection,
-    config: &config::Config,
+    config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
     rx: &mut mpsc::Receiver<Result<Refresh>>,
 ) -> Result<()> {
@@ -290,6 +299,15 @@ async fn run_loop(
     // advances without requiring a keypress, and reads the database.
     let mut display_interval = tokio::time::interval(tokio::time::Duration::from_mins(1));
     let _ = display_interval.tick().await;
+    // Asks the terminal which tabs are open in every session, often enough that a row follows its
+    // session within seconds and the next automatic review starts as a tab closes. Each ask runs
+    // off the loop, and one at a time.
+    let mut poll_interval = tokio::time::interval(auto_review::POLL_INTERVAL);
+    poll_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let (poll_tx, mut poll_rx) = mpsc::channel(1);
+    let mut poll_running = false;
+    // Automatic launches run off the loop and report back here, so their outcome is written on it.
+    let (launch_tx, mut launch_rx) = mpsc::channel::<auto_review::LaunchReport>(8);
     'run: loop {
         let _ = terminal.draw(|f| render(f, app))?;
 
@@ -309,14 +327,34 @@ async fn run_loop(
             _ = refresh_interval.tick() => on_refresh_tick(app)?,
             // Also reads the database, so the daemon's record and signals are never more than a
             // minute behind it.
-            _ = display_interval.tick() => handle_msg(app, Msg::DatabaseRead(
-                store::snapshot::read(conn).map_err(|error| format!("{error:#}")),
-            ))?,
+            _ = display_interval.tick() => {
+                let mut effects = handle_msg(app, Msg::DatabaseRead(
+                    store::snapshot::read(conn).map_err(|error| format!("{error:#}")),
+                ))?;
+                // After each read, so a request the daemon wrote reaches a session within a minute.
+                effects.push(Effect::AutoReview);
+                effects
+            }
             Some(result) = rx.recv() => handle_msg(app, Msg::FetchResult(result))?,
+            _ = poll_interval.tick(), if !poll_running => {
+                poll_running = true;
+                app.data.polls_started += 1;
+                auto_review::spawn_poll(
+                    app.data.polls_started,
+                    auto_review::wanted_labels(app, config),
+                    poll_tx.clone(),
+                );
+                vec![]
+            }
+            Some((poll, view)) = poll_rx.recv() => {
+                poll_running = false;
+                handle_msg(app, Msg::TerminalPolled { poll, view })?
+            }
+            Some(report) = launch_rx.recv() => handle_msg(app, Msg::LaunchFinished(report))?,
         };
 
         for effect in effects {
-            if handle_effect(effect, app, conn, config, tx).await? {
+            if handle_effect(effect, app, conn, config, tx, &launch_tx).await? {
                 break 'run;
             }
         }
@@ -345,9 +383,11 @@ async fn handle_effect(
     effect: Effect,
     app: &mut App,
     conn: &rusqlite::Connection,
-    config: &config::Config,
+    shared_config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
+    launch_tx: &mpsc::Sender<auto_review::LaunchReport>,
 ) -> Result<bool> {
+    let config: &config::Config = shared_config;
     match effect {
         Effect::Quit => return Ok(true),
         Effect::OpenUrl(url) => {
@@ -408,13 +448,37 @@ async fn handle_effect(
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
                 .context("failed to upsert status cache")?;
         }
-        Effect::Launch(launch) => handle_launch(launch, app, config).await,
+        Effect::Launch(launch) => handle_launch(launch, app, conn, config).await,
+        Effect::ShowSession(target) => handle_show_session(app, config, &target),
+        Effect::AutoReview => auto_review::run(app, conn, shared_config, launch_tx),
+        Effect::RecordOutcome {
+            key,
+            session,
+            outcome,
+        } => match store::agent_sessions::record_outcome(conn, &key, session, &outcome) {
+            Ok(store::agent_sessions::Recorded::Written) => {}
+            Ok(store::agent_sessions::Recorded::Superseded) => {
+                app.ui.flash = Some(auto_review::superseded_notice(conn, &key, session));
+            }
+            Err(err) => {
+                app.ui.flash = Some(format!(
+                    "couldn't record how the session on {} started: {err:#}",
+                    key.signal
+                ));
+            }
+        },
     }
     Ok(false)
 }
 
 /// Opens the window a launch asks for and starts its agent session there.
-async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
+#[allow(clippy::future_not_send)] // conn holds rusqlite internals that are not Sync
+async fn handle_launch(
+    launch: Launch,
+    app: &mut App,
+    conn: &rusqlite::Connection,
+    config: &config::Config,
+) {
     match launch {
         Launch::Ci {
             repo,
@@ -428,6 +492,9 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
         } => {
             handle_launch_issue(app, config, repo, number, &author).await;
         }
+        Launch::Security { package } => {
+            handle_launch_security(app, config, &package).await;
+        }
         Launch::Pr {
             repo,
             number,
@@ -438,7 +505,7 @@ async fn handle_launch(launch: Launch, app: &mut App, config: &config::Config) {
             handle_launch_pr(app, config, repo, number, ownership, &author, head_branch).await;
         }
         Launch::Review { target, review } => {
-            handle_review_pr(app, config, &target, review).await;
+            auto_review::start_by_hand(app, conn, config, &target, review).await;
         }
         Launch::Gcp {
             project,
@@ -519,6 +586,24 @@ fn show_pr_diff(
     vacant.open(None, &[], &cmd)
 }
 
+/// Opens `window` for a session a key started and hub records nothing about. tmux brings it into
+/// view; Rex opens it beside the TUI (decision 035).
+async fn launch_in_view(
+    launch_config: investigations::LaunchConfig,
+    window: &domain::InvestigationWindow,
+    spec: investigations::WorktreeSpec,
+    config: &config::Config,
+) -> Result<terminal::WindowPlace> {
+    investigations::launch(
+        launch_config,
+        investigations::LaunchedBy::Keypress(None),
+        window,
+        spec,
+        config,
+    )
+    .await
+}
+
 /// Puts what became of a launch in the status bar: the error, or which tab
 /// opened or was already open when the user cannot see it (decision 035).
 fn report_launch(app: &mut App, result: Result<terminal::WindowPlace>) {
@@ -589,7 +674,7 @@ async fn handle_launch_ci(
         return;
     };
     let window = domain::InvestigationWindow::ci(&project.window_project(), &workflow);
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::ci::config(&repo, &run_url),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
@@ -613,8 +698,28 @@ async fn handle_launch_issue(
         return;
     };
     let window = domain::InvestigationWindow::issue(&project.window_project(), number, &authorship);
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::issue::config(&repo, number),
+        &window,
+        investigations::WorktreeSpec::EphemeralFresh { project },
+        config,
+    )
+    .await;
+    report_launch(app, result);
+}
+
+async fn handle_launch_security(
+    app: &mut App,
+    config: &config::Config,
+    package: &domain::VulnerablePackage,
+) {
+    let Some(project) = tracked_project(app, config, package.repo()) else {
+        return;
+    };
+    let window =
+        domain::InvestigationWindow::security(&project.window_project(), package.package());
+    let result = launch_in_view(
+        investigations::security::config(package),
         &window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         config,
@@ -644,8 +749,8 @@ async fn handle_launch_pr(
         &authorship,
         domain::PrWindowActivity::Investigate,
     );
-    let result = investigations::launch(
-        investigations::pr::ask_config(number, &repo, ownership),
+    let result = launch_in_view(
+        investigations::pr::ask_config(number, &repo, ownership, author),
         &window,
         investigations::WorktreeSpec::PullRequest {
             project,
@@ -658,12 +763,14 @@ async fn handle_launch_pr(
     report_launch(app, result);
 }
 
-async fn handle_review_pr(
-    app: &mut App,
-    config: &config::Config,
-    target: &PrReviewTarget,
-    review: PrReview,
-) {
+/// Brings a pull request's open agent session into view: its review, whichever skill runs it,
+/// or failing that its investigation (decision 038).
+///
+/// The reviews come first, `review-code` before the others, because `review-code` is the session
+/// hub starts on its own (decision 036). In tmux the reviews share one window and an investigation
+/// has another, so the order picks the review in both terminals; only Rex also tells the review
+/// skills apart.
+fn handle_show_session(app: &mut App, config: &config::Config, target: &PrReviewTarget) {
     let Some(authorship) = authorship(
         app,
         config,
@@ -675,24 +782,18 @@ async fn handle_review_pr(
     let Some(project) = tracked_project(app, config, &signal_repo(&target.repo)) else {
         return;
     };
-    let window = domain::InvestigationWindow::pr(
-        &project.window_project(),
-        target.number,
-        &authorship,
-        domain::PrWindowActivity::Review(review.skill()),
-    );
-    let result = investigations::launch(
-        investigations::pr::review_config(target, review),
-        &window,
-        investigations::WorktreeSpec::PullRequest {
-            project,
-            number: target.number,
-            head_branch: target.head_branch.clone(),
-        },
-        config,
-    )
-    .await;
-    report_launch(app, result);
+    let window_project = project.window_project();
+    let windows: Vec<domain::InvestigationWindow> = domain::PrWindowActivity::SESSIONS_TO_SHOW
+        .into_iter()
+        .map(|activity| {
+            domain::InvestigationWindow::pr(&window_project, target.number, &authorship, activity)
+        })
+        .collect();
+    let subject = format!("{}#{}", window_project.short_name(), target.number);
+    let result = terminal::show(&windows, &format!("show the session for {subject}"));
+    if let Some(notice) = terminal::show_notice(result, &subject) {
+        app.ui.flash = Some(notice);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -712,7 +813,7 @@ async fn handle_launch_gcp(
     let Some(tracked) = tracked_project(app, config, &repo) else {
         return;
     };
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::gcp::config(
             &project,
             &env,
@@ -731,7 +832,7 @@ async fn handle_launch_gcp(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;
@@ -754,7 +855,7 @@ async fn handle_launch_loki(
     let Some(tracked) = tracked_project(app, config, &repo) else {
         return;
     };
-    let result = investigations::launch(
+    let result = launch_in_view(
         investigations::loki::config(&project, &env, &title, &message, &line, &url, &lookback),
         &domain::InvestigationWindow::alert(
             &tracked.window_project(),
@@ -764,7 +865,7 @@ async fn handle_launch_loki(
             // prompt text.
             message.expose(),
         ),
-        investigations::WorktreeSpec::Ephemeral { project: tracked },
+        investigations::WorktreeSpec::EphemeralFresh { project: tracked },
         config,
     )
     .await;
@@ -813,7 +914,7 @@ async fn handle_launch_media(
 ) {
     let result = match investigations::media::config(&title, &error, &config.extra_credentials) {
         Ok(cfg) => {
-            investigations::launch(
+            launch_in_view(
                 cfg,
                 // expose: cleaned, cut and hashed into a Rex tab label and a tmux window name,
                 // never prompt text.

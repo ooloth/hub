@@ -149,6 +149,9 @@ pub(crate) struct PrReviewTarget {
     pub(crate) ownership: PrOwnership,
     /// The login of whoever opened the PR, which its Rex tab's label names.
     pub(crate) author: String,
+    /// The request for my review by name still waiting on the PR, if one is, which a review
+    /// session started on it stands for (decision 037).
+    pub(crate) review_request: Option<domain::ReviewRequestId>,
 }
 
 impl PrReviewTarget {
@@ -159,6 +162,10 @@ impl PrReviewTarget {
             head_branch: pr.head_branch.clone(),
             ownership: PrOwnership::from_kind(pr.kind),
             author: pr.author.clone(),
+            review_request: pr
+                .activity
+                .pending_request_for_me()
+                .map(|request| request.id.clone()),
         }
     }
 }
@@ -340,6 +347,8 @@ pub(crate) enum Action {
     ExpandGroup,
     CollapseGroup,
     Investigate,
+    /// Bring the selected pull request's agent session into view.
+    ShowSession,
     OpenReviewPicker,
     CommitReview(PrReview),
     CancelReview,
@@ -385,6 +394,16 @@ pub(crate) enum Effect {
     },
     /// An agent session to open in a window of its own.
     Launch(Launch),
+    /// Bring this pull request's open agent session into view.
+    ShowSession(PrReviewTarget),
+    /// Decide what automatic reviews do now, and start what they say to (decision 036).
+    AutoReview,
+    /// Record what became of a launch that ran off the loop, against the session it recorded.
+    RecordOutcome {
+        key: domain::SessionKey,
+        session: domain::AgentSessionId,
+        outcome: domain::LaunchOutcome,
+    },
     OpenInOcto {
         repo: String,
         number: u64,
@@ -447,6 +466,9 @@ pub(crate) enum Launch {
         target: PrReviewTarget,
         review: PrReview,
     },
+    Security {
+        package: domain::VulnerablePackage,
+    },
     #[cfg(feature = "private")]
     MediaBlocked {
         title: UntrustedText,
@@ -460,4 +482,44 @@ pub(crate) enum Msg {
     FetchResult(Result<Refresh>),
     /// What a read of the database found, or why it failed.
     DatabaseRead(Result<store::snapshot::Snapshot, String>),
+    /// What the terminal said about the tabs open in every session of it, in the listing numbered
+    /// `poll` in the order they started.
+    TerminalPolled {
+        poll: u64,
+        view: domain::TerminalView,
+    },
+    /// An automatic start that ran off the loop reported back.
+    LaunchFinished(crate::auto_review::LaunchReport),
+}
+
+#[cfg(test)]
+mod review_target_tests {
+    use super::PrReviewTarget;
+    use chrono::{TimeZone, Utc};
+
+    fn asking_me(request: Option<domain::ReviewRequest>) -> domain::PullRequest {
+        let mut pr = crate::test_support::pull_request();
+        pr.kind = domain::PrKind::ToReview;
+        pr.activity.requests = vec![domain::pr_activity::Requested::Me];
+        pr.activity.my_request = request;
+        pr
+    }
+
+    /// A review started on a pull request stands for its pending request for my review, so the
+    /// record keeps hub from starting a second session on it (decision 037).
+    #[test]
+    fn a_review_target_carries_its_pending_request() {
+        let request = domain::ReviewRequest {
+            id: domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+            requested_at: Utc.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap(),
+        };
+        let target = PrReviewTarget::from_pr(&asking_me(Some(request.clone())));
+        assert_eq!(target.review_request, Some(request.id));
+    }
+
+    #[test]
+    fn a_review_target_without_a_pending_request_carries_none() {
+        let target = PrReviewTarget::from_pr(&asking_me(None));
+        assert_eq!(target.review_request, None);
+    }
 }

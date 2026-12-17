@@ -28,6 +28,7 @@ HubToml {
                     exclude_authors: [
                         "dependabot",
                     ],
+                    auto_review: false,
                 },
                 GithubIssues,
             ],
@@ -105,5 +106,6 @@ HubToml {
     prs: PrsToml {
         teammates: [],
         exclude_authors: [],
+        auto_review_max_sessions: None,
     },
 }

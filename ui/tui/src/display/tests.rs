@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use rstest::rstest;
 use workflows::status::StatusItem;
 
@@ -204,6 +206,25 @@ fn snapshot_item_lines() {
         format!("loki:        {}", item_line(&loki()).flat()),
         format!("gcp:         {}", item_line(&gcp()).flat()),
         format!(
+            "security:    {}",
+            item_line(&crate::test_support::cross_spawn_security()).flat()
+        ),
+        format!(
+            "security_dev_unfixed: {}",
+            item_line(&dev_only_unfixed_security()).flat()
+        ),
+        format!(
+            "security_group_2: {}",
+            flat_row_line(&FlatRow::GroupHeader {
+                key: GroupKey::new("dependabot · owner/repo".to_string()),
+                count: 2,
+                urgency: item_urgency(&crate::test_support::cross_spawn_security()),
+                expanded: false,
+                first_item: crate::test_support::cross_spawn_security(),
+            })
+            .flat()
+        ),
+        format!(
             "group_3:     {}",
             flat_row_line(&FlatRow::GroupHeader {
                 key: GroupKey::new("MemoryError · OOM killed — project-x:prod".to_string()),
@@ -237,8 +258,154 @@ fn snapshot_item_lines_private() {
 #[case::issue(issue(), Category::Issues)]
 #[case::linear(crate::test_support::linear_issue(), Category::Issues)]
 #[case::gcp(gcp(), Category::Errors)]
+#[case::security(crate::test_support::cross_spawn_security(), Category::Issues)]
 fn each_signal_is_listed_under_its_category(#[case] item: StatusItem, #[case] category: Category) {
     assert_eq!(item_category(&item), category);
+}
+
+/// `glob` in `owner/repo`: one critical alert in a development-only dependency, with no fix yet.
+fn dev_only_unfixed_security() -> StatusItem {
+    crate::test_support::security(
+        &domain::RepoSlug::new("owner", "repo"),
+        vec![crate::test_support::dependabot_alert(
+            "glob",
+            12,
+            domain::AlertSeverity::Critical,
+            domain::DependencyScope::Development,
+            None,
+        )],
+    )
+}
+
+fn security_in(owner: &str, repo: &str, package: &str) -> StatusItem {
+    crate::test_support::security(
+        &domain::RepoSlug::new(owner, repo),
+        vec![crate::test_support::dependabot_alert(
+            package,
+            1,
+            domain::AlertSeverity::High,
+            domain::DependencyScope::Runtime,
+            None,
+        )],
+    )
+}
+
+/// A row for `package` in `owner/repo` whose one alert opened `days_ago` days before the
+/// helper's 2026-12-15.
+fn security_opened(
+    package: &str,
+    severity: domain::AlertSeverity,
+    scope: domain::DependencyScope,
+    days_ago: i64,
+) -> StatusItem {
+    let alert = domain::DependabotAlert {
+        opened_at: chrono::DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+            .unwrap()
+            .to_utc()
+            - chrono::Duration::days(days_ago),
+        ..crate::test_support::dependabot_alert(package, 1, severity, scope, None)
+    };
+    crate::test_support::security(&domain::RepoSlug::new("owner", "repo"), vec![alert])
+}
+
+/// Medium and low alerts share the `Low` tier, so the list's own order, oldest first, does not
+/// put the most severe first. Inside a repo's group it comes first, then oldest first.
+#[test]
+fn a_repos_group_lists_its_most_severe_package_first_and_its_header_says_so() {
+    use domain::{AlertSeverity, DependencyScope};
+    // Neither by severity nor oldest first, so the group's own ordering decides every place.
+    let grouped = aggregate(vec![
+        security_opened(
+            "glob",
+            AlertSeverity::Medium,
+            DependencyScope::Development,
+            30,
+        ),
+        security_opened(
+            "minimatch",
+            AlertSeverity::Low,
+            DependencyScope::Runtime,
+            20,
+        ),
+        security_opened(
+            "basic-ftp",
+            AlertSeverity::Medium,
+            DependencyScope::Development,
+            25,
+        ),
+        security_opened("next", AlertSeverity::Medium, DependencyScope::Runtime, 10),
+    ]);
+
+    let rows: Vec<String> = flatten(
+        &grouped,
+        &HashSet::from([GroupKey::new("dependabot · owner/repo".to_string())]),
+    )
+    .iter()
+    .map(|row| flat_row_line(row).flat())
+    .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "repo · medium · 4 packages",
+            "next · medium · 1 alert · no fix yet",
+            "glob · medium dev · 1 alert · no fix yet",
+            "basic-ftp · medium dev · 1 alert · no fix yet",
+            "minimatch · low · 1 alert · no fix yet",
+        ]
+    );
+}
+
+/// A critical development-only package ranks with a high runtime one, so GitHub's severity
+/// decides which leads the group and which severity its header names, whichever is older.
+#[test]
+fn a_critical_development_package_leads_a_high_runtime_one_in_its_group() {
+    use domain::{AlertSeverity, DependencyScope};
+    let grouped = aggregate(vec![
+        security_opened("next", AlertSeverity::High, DependencyScope::Runtime, 30),
+        security_opened(
+            "glob",
+            AlertSeverity::Critical,
+            DependencyScope::Development,
+            10,
+        ),
+    ]);
+
+    let rows: Vec<String> = flatten(
+        &grouped,
+        &HashSet::from([GroupKey::new("dependabot · owner/repo".to_string())]),
+    )
+    .iter()
+    .map(|row| flat_row_line(row).flat())
+    .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "repo · critical dev · 2 packages",
+            "glob · critical dev · 1 alert · no fix yet",
+            "next · high · 1 alert · no fix yet",
+        ]
+    );
+}
+
+#[test]
+fn a_repos_vulnerable_packages_share_one_group() {
+    let grouped = aggregate(vec![
+        security_in("owner", "repo", "glob"),
+        security_in("owner", "repo", "minimatch"),
+        security_in("owner", "other", "glob"),
+    ]);
+
+    let shapes: Vec<(Option<String>, usize)> = grouped
+        .iter()
+        .map(|item| match item {
+            DisplayItem::Group { label, items } => (Some(label.to_string()), items.len()),
+            DisplayItem::Single(_) => (None, 1),
+        })
+        .collect();
+    assert_eq!(
+        shapes,
+        vec![(Some("dependabot · owner/repo".to_string()), 2), (None, 1)]
+    );
 }
 
 #[test]
@@ -358,6 +525,7 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
             category: None,
             query: Some("ready to merge".to_string()),
         },
+        |_| None,
     );
 
     assert_eq!(result.len(), 1);
@@ -368,11 +536,39 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
     ));
 }
 
+/// Search matches what a row shows: a pull request whose row reads its automatic review's state
+/// is found by that state's words, and no longer by the turn reason the row stopped showing.
+#[rstest]
+#[case::the_words_on_the_row("agent queue", true)]
+#[case::the_turn_reason_it_no_longer_shows("ready to merge", false)]
+fn search_matches_a_pull_requests_review_state(#[case] query: &str, #[case] found: bool) {
+    let item = StatusItem::Pr(domain::PullRequest {
+        merge_readiness: domain::MergeReadiness::Ready,
+        ..reviewed(domain::PrKind::Mine, 1, 0)
+    });
+    let shown = |_: &domain::PullRequest| Some("agent queue #2".to_string());
+
+    let result = build_unified(
+        vec![item],
+        &Filter {
+            category: None,
+            query: Some(query.to_string()),
+        },
+        shown,
+    );
+
+    assert_eq!(result.len(), usize::from(found));
+}
+
 #[rstest]
 #[case::pr(pr(), "https://github.com/owner/repo/pull/42")]
 #[case::ci(ci(), "https://github.com/owner/repo/actions/runs/1")]
 #[case::issue(issue(), "https://github.com/owner/repo/issues/7")]
 #[case::gcp(gcp(), "https://console.cloud.google.com/logs/query")]
+#[case::security_opens_its_most_urgent_alert(
+    crate::test_support::cross_spawn_security(),
+    "https://github.com/owner/repo/security/dependabot/200"
+)]
 fn each_signal_opens_its_own_url(#[case] item: StatusItem, #[case] url: &str) {
     assert_eq!(item_url(&item), Some(url));
 }
@@ -414,7 +610,7 @@ fn no_signals_make_no_display_items() {
 
 #[test]
 fn no_signals_make_no_rows() {
-    assert!(build_unified(vec![], &Filter::default()).is_empty());
+    assert!(build_unified(vec![], &Filter::default(), |_| None).is_empty());
 }
 
 // issue() fields: primary="Fix bug", inline=" (#7)", source="owner/repo",
@@ -433,6 +629,7 @@ fn a_query_searches_all_of_a_rows_visible_text(#[case] query: &str) {
             category: None,
             query: Some(query.to_string()),
         },
+        |_| None,
     );
     assert!(!result.is_empty(), "query {query:?} should match issue");
 }
@@ -450,7 +647,7 @@ fn rows_kept(category: Option<Category>, query: Option<&str>) -> Vec<Category> {
         category,
         query: query.map(str::to_string),
     };
-    build_unified(vec![ci(), pr(), issue()], &filter)
+    build_unified(vec![ci(), pr(), issue()], &filter, |_| None)
         .iter()
         .map(|row| match row {
             DisplayItem::Single(item) => item_category(item),
@@ -526,7 +723,7 @@ fn text_wider_than_its_width_is_cut_with_an_ellipsis(
 #[test]
 fn the_most_urgent_signal_is_listed_first() {
     // issue=Low, pr=Medium, ci=High — input in reverse order
-    let result = build_unified(vec![issue(), pr(), ci()], &Filter::default());
+    let result = build_unified(vec![issue(), pr(), ci()], &Filter::default(), |_| None);
     let urgencies: Vec<_> = result
         .iter()
         .map(|item| match item {
@@ -605,6 +802,7 @@ fn searching_by_owner_finds_rows_that_no_longer_show_it(
             category: None,
             query: Some(query.to_string()),
         },
+        |_| None,
     );
 
     assert_eq!(result.len(), expected);
@@ -756,4 +954,75 @@ fn a_draft_row_says_draft_whoever_reviewed_it() {
     }));
 
     assert_eq!(line.secondary[2].text(), "draft");
+}
+
+// ── with_review_state ────────────────────────────────────────────────────────
+
+fn agent_on_42(
+    status: domain::AgentStatus,
+) -> std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus> {
+    std::collections::HashMap::from([(domain::pr_id::PrId::of(&review_request()), status)])
+}
+
+#[rstest]
+#[case(domain::AgentStatus::Reviewing, "agent reviewing")]
+#[case(domain::AgentStatus::NeedsYou, "agent needs you")]
+#[case(domain::AgentStatus::ReviewReady, "agent review ready")]
+#[case(domain::AgentStatus::Open, "agent session open")]
+fn a_pull_request_with_an_agent_shows_its_status_in_place_of_its_turn(
+    #[case] status: domain::AgentStatus,
+    #[case] expected: &str,
+) {
+    let row = FlatRow::Single(pr());
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(status),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some(expected));
+}
+
+#[test]
+fn a_pull_request_without_an_agent_keeps_its_turn_reason() {
+    let row = FlatRow::Single(pr());
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &std::collections::HashMap::new(),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
+}
+
+#[test]
+fn another_pull_request_s_agent_leaves_this_row_alone() {
+    let other = domain::PullRequest {
+        number: 43,
+        ..review_request()
+    };
+    let row = FlatRow::Single(StatusItem::Pr(other));
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(domain::AgentStatus::Reviewing),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some("review requested"));
+}
+
+#[test]
+fn a_pull_request_in_a_group_shows_its_agent_status() {
+    let row = FlatRow::GroupChild {
+        parent_key: GroupKey::new("g".to_string()),
+        item: pr(),
+        is_last: true,
+    };
+    let parts = with_review_state(
+        flat_row_line(&row),
+        &row,
+        &agent_on_42(domain::AgentStatus::NeedsYou),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(parts.subcategory.as_deref(), Some("agent needs you"));
 }

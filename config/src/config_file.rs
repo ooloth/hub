@@ -22,6 +22,7 @@ pub struct ConfigFile {
     investigation_mcp_servers: domain::InvestigationMcpServers,
     investigation_launcher: domain::InvestigationLauncher,
     pr_authors: crate::PrAuthors,
+    auto_review: domain::AutoReviewRules,
 }
 
 impl ConfigFile {
@@ -46,6 +47,8 @@ impl ConfigFile {
             .context("hub.toml has a [[project]] hub cannot use")?;
         let pr_authors = crate::PrAuthors::resolve(&hub_toml.prs, &projects)
             .context("hub.toml has pull request author lists hub cannot use")?;
+        let auto_review = crate::auto_review::resolve(&hub_toml.prs, &projects)
+            .context("hub.toml has automatic review settings hub cannot use")?;
         Ok(Self {
             credentials: hub_toml.credentials,
             github_username,
@@ -54,6 +57,7 @@ impl ConfigFile {
             investigation_mcp_servers,
             investigation_launcher,
             pr_authors,
+            auto_review,
         })
     }
 
@@ -99,6 +103,7 @@ impl ConfigFile {
             investigation_mcp_servers: self.investigation_mcp_servers.clone(),
             investigation_launcher: self.investigation_launcher.clone(),
             pr_authors: self.pr_authors.clone(),
+            auto_review: self.auto_review.clone(),
         };
         Ok(Resolved {
             config,
@@ -151,6 +156,7 @@ pub(crate) mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors: crate::PrAuthors::default(),
+            auto_review: domain::AutoReviewRules::default(),
         };
 
         // A plain value never reaches a spawn, so either responsibility will do.
@@ -214,6 +220,50 @@ pub(crate) mod tests {
         let message = format!("{:#}", result.unwrap_err());
         assert!(message.contains("project org/a"), "{message}");
         assert!(message.contains("bob"), "{message}");
+    }
+
+    #[test]
+    fn only_a_repo_whose_github_prs_sets_auto_review_gets_automatic_reviews() {
+        let (dir, path) = hub_toml_with(
+            "auto-review",
+            "[[project]]\nrepo = \"org/a\"\n[[project.workflow]]\nname = \"github-prs\"\n\
+             auto_review = true\n\n[[project]]\nrepo = \"org/b\"\n\
+             [[project.workflow]]\nname = \"github-prs\"\n",
+        );
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let auto_review = result.unwrap().auto_review;
+        assert!(auto_review.covers(&domain::RepoSlug::new("org", "a")));
+        assert!(!auto_review.covers(&domain::RepoSlug::new("org", "b")));
+        assert_eq!(auto_review.max_sessions().get(), 3);
+    }
+
+    #[test]
+    fn the_session_limit_is_read_from_prs() {
+        let (dir, path) =
+            hub_toml_with("auto-review-limit", "[prs]\nauto_review_max_sessions = 1\n");
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result.unwrap().auto_review.max_sessions().get(), 1);
+    }
+
+    #[test]
+    fn a_session_limit_of_zero_is_refused_naming_the_setting() {
+        let (dir, path) =
+            hub_toml_with("auto-review-zero", "[prs]\nauto_review_max_sessions = 0\n");
+
+        let result = ConfigFile::read_from(&path);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(
+            message.contains("[prs] auto_review_max_sessions"),
+            "{message}"
+        );
     }
 
     #[test]

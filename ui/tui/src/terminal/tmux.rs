@@ -1,26 +1,68 @@
 //! Every tmux invocation hub makes.
 
-use super::window::OpenWindow;
+use super::process::output_within;
+use super::window::{Focus, ListedWindow, OpenWindow};
 use anyhow::{bail, Context, Result};
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
+
+/// How long `tmux list-windows` may take. The TUI's poll asks every few seconds, and a tmux server
+/// that stops answering would otherwise hold the poll, and every automatic start, forever. A
+/// listing takes a few milliseconds.
+const LIST_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Windows open in the current tmux session.
 ///
 /// Scoped to the current session, which is `list-windows`' default. A window in
-/// another session could not be brought into view by `select-window` anyway, and
-/// hub's TUI and its investigations share one session.
+/// another session could not be brought into view by `select-window` anyway;
+/// `every_window` lists every session where hub needs that.
 pub(super) fn open_windows() -> Result<Vec<OpenWindow>> {
-    let out = Command::new("tmux")
-        .args(["list-windows", "-F", "#{window_id} #W"])
-        .output()
-        .context("failed to run tmux list-windows")?;
+    let out = output_within(
+        Command::new("tmux").args(["list-windows", "-F", "#{window_id} #W"]),
+        LIST_TIMEOUT,
+    )
+    .context("failed to run tmux list-windows")?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         bail!("tmux list-windows failed: {stderr}");
     }
 
     Ok(parse_open_windows(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// The arguments to `tmux` that list every window on the server, in every session, each with
+/// its session's name: `<session>\t<window name>`.
+const fn every_window_args() -> [&'static str; 4] {
+    ["list-windows", "-a", "-F", "#{session_name}\t#W"]
+}
+
+/// Every window on the tmux server, in whichever session holds it, so a session hub started
+/// stays counted and tracked after the TUI moves to another session.
+pub(super) fn every_window() -> Result<Vec<ListedWindow>> {
+    let out = output_within(Command::new("tmux").args(every_window_args()), LIST_TIMEOUT)
+        .context("failed to run tmux list-windows -a")?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        bail!("tmux list-windows -a failed: {stderr}");
+    }
+    Ok(parse_every_window(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Reads `tmux list-windows -a -F '#{session_name}\t#W'` output. A line without a tab is not a
+/// window and is skipped.
+fn parse_every_window(listing: &str) -> Vec<ListedWindow> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (session, name) = line.split_once('\t')?;
+            Some(ListedWindow {
+                session: session.to_string(),
+                name: name.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// Moves the session to the window with this id.
@@ -41,28 +83,51 @@ pub(super) fn select_window(id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Opens a window named `name` running `command`, and moves the session to it.
+/// Opens a window named `name` running `command`, moving the session to it when `focus` is
+/// `Take`, and leaving the window in view as it was when it is `Keep`.
 pub(super) fn new_window(
     name: &str,
     cwd: Option<&Path>,
     env: &[(String, String)],
     command: &str,
+    focus: Focus,
 ) -> Result<()> {
-    let mut cmd = Command::new("tmux");
-    let _ = cmd.args(["new-window", "-n", name]);
-    if let Some(cwd) = cwd {
-        let _ = cmd.arg("-c").arg(cwd);
-    }
-    for (key, value) in env {
-        let _ = cmd.arg("-e").arg(format!("{key}={value}"));
-    }
-    let _ = cmd.arg(command);
-
-    let status = cmd.status().context("failed to start tmux new-window")?;
+    let status = Command::new("tmux")
+        .args(new_window_args(name, cwd, env, command, focus))
+        .status()
+        .context("failed to start tmux new-window")?;
     if !status.success() {
         bail!("tmux new-window failed for {name} with {status}");
     }
     Ok(())
+}
+
+/// The arguments to `tmux` that open a window named `name` running `command`. `-d` keeps the
+/// window in view as it was, so a window hub opens on its own never takes the keys.
+fn new_window_args(
+    name: &str,
+    cwd: Option<&Path>,
+    env: &[(String, String)],
+    command: &str,
+    focus: Focus,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["new-window".into()];
+    match focus {
+        Focus::Take => {}
+        Focus::Keep => args.push("-d".into()),
+    }
+    args.push("-n".into());
+    args.push(name.into());
+    if let Some(cwd) = cwd {
+        args.push("-c".into());
+        args.push(cwd.into());
+    }
+    for (key, value) in env {
+        args.push("-e".into());
+        args.push(format!("{key}={value}").into());
+    }
+    args.push(command.into());
+    args
 }
 
 /// Reads `tmux list-windows -F '#{window_id} #W'` output.
@@ -84,7 +149,47 @@ fn parse_open_windows(listing: &str) -> Vec<OpenWindow> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_open_windows;
+    use super::{every_window_args, new_window_args, parse_every_window, parse_open_windows};
+    use crate::terminal::window::Focus;
+    use crate::terminal::window::ListedWindow;
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_window_hub_opens_on_its_own_opens_detached() {
+        assert_eq!(
+            new_window_args(
+                "hub:pr:12",
+                Some(Path::new("/tmp/wt")),
+                &[("HUB_TASK_PROMPT".to_string(), "x".to_string())],
+                "claude",
+                Focus::Keep
+            ),
+            os(&[
+                "new-window",
+                "-d",
+                "-n",
+                "hub:pr:12",
+                "-c",
+                "/tmp/wt",
+                "-e",
+                "HUB_TASK_PROMPT=x",
+                "claude"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_window_a_key_opens_comes_into_view() {
+        assert_eq!(
+            new_window_args("hub:pr:12", None, &[], "claude", Focus::Take),
+            os(&["new-window", "-n", "hub:pr:12", "claude"])
+        );
+    }
 
     #[test]
     fn a_listing_pairs_each_id_with_its_name() {
@@ -112,6 +217,30 @@ mod tests {
     #[test]
     fn a_line_without_a_delimiter_is_not_a_window() {
         assert!(parse_open_windows("garbage\n").is_empty());
+    }
+
+    /// The every-session listing names each window's session, so a window open where the TUI is
+    /// not is still counted, and a name with spaces in either part survives.
+    #[test]
+    fn an_every_session_listing_names_each_windows_session() {
+        assert_eq!(
+            parse_every_window("work\thub:review:12\nhub qa\tmy long name\ngarbage\n"),
+            vec![
+                ListedWindow {
+                    session: "work".to_string(),
+                    name: "hub:review:12".to_string()
+                },
+                ListedWindow {
+                    session: "hub qa".to_string(),
+                    name: "my long name".to_string()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn every_session_is_listed() {
+        assert!(every_window_args().contains(&"-a"));
     }
 
     #[test]

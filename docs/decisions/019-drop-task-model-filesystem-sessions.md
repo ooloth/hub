@@ -1,5 +1,7 @@
 # 019 — Drop the task model; filesystem-based session tracking
 
+> **Note (2026-12-15):** [Decision 037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) adds a record of the sessions hub starts. Window names still find the sessions that are open. `s` brings a PR's session into view ([Decision 038](038-hub-brings-a-rex-tab-into-view-through-remote-control.md)).
+
 _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 
 > **Status: accepted 2026-06-20; the removals and the named investigation window
@@ -8,8 +10,8 @@ _Status: accepted; not yet implemented. Nothing writes `~/.hub/sessions/`._
 > task-model code is gone: the `tasks`/`task_comments` tables, the dispatch
 > tick, fold-back and the `hub task *` CLI have all been removed. `i` opens a
 > named tmux window, built by `domain::InvestigationWindow`. 029 supersedes
-> 015's tmux section. In Rex, `i` opens its tab in the background (032, kept by 035). hub has
-> no attach action.
+> 015's tmux section. In Rex, `i` opens its tab in the background (032, kept by 035). `s` brings a
+> pull request's session into view (038).
 >
 > The session records are not yet implemented. Nothing writes `~/.hub/sessions/`,
 > `origin.toml`, `prompt.md`, `session-id.txt` or `report.md`, and those names
@@ -117,8 +119,8 @@ and the user finds it in the tmux status bar.
 **The window is attached.** `i` switches the user into the session it opens,
 because pressing `i` is a request to go and look at something. Concurrency does
 not require detaching: the other sessions keep running in their own windows, and
-the user moves between them with ordinary tmux keybindings. The `a` (attach)
-action in the signal detail pane is how the user returns to a specific session.
+the user moves between them with ordinary tmux keybindings. `s` on a pull
+request is how the user returns to its session (decision 038).
 
 **Concurrency is self-throttled, not queued.** There is no `ready` backlog, no
 dispatch tick claiming work, and no concurrency cap. The user runs as many sessions
@@ -128,6 +130,9 @@ what they can actually review, which is the real constraint. Hub deliberately do
 "runs while I sleep" direction) returns later as *scheduled routines* brought inside
 the hub boundary — a distinct, time-triggered concept — not as a resurrected task
 backlog.
+
+Amended by [036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md):
+sessions hub starts on its own wait in a queue, within `[prs] auto_review_max_sessions`.
 
 **What is lost:** The split-pane experience of watching an investigation happen
 alongside the TUI. Reading the session and reading the signal list are separate

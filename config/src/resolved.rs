@@ -38,6 +38,9 @@ pub struct Config {
     pub investigation_launcher: domain::InvestigationLauncher,
     /// Whose pull requests each `github-prs` repository shows, from `[prs]` and each project.
     pub pr_authors: crate::PrAuthors,
+    /// Where hub starts review sessions on its own, from each `github-prs` workflow's
+    /// `auto_review` and `[prs] auto_review_max_sessions`.
+    pub auto_review: domain::AutoReviewRules,
 }
 
 impl Config {
@@ -90,6 +93,21 @@ impl Config {
                     .find(|w| matches!(w, toml::WorkflowConfig::GithubIssues {}))
                     .map(|_| p.repo.to_string())
             })
+            .collect()
+    }
+
+    /// Returns the repos whose project lists the `github-dependabot-alerts` workflow.
+    #[must_use]
+    pub fn github_dependabot_alert_repos(&self) -> Vec<domain::RepoSlug> {
+        self.projects
+            .as_slice()
+            .iter()
+            .filter(|p| {
+                p.workflow
+                    .iter()
+                    .any(|w| matches!(w, toml::WorkflowConfig::GithubDependabotAlerts {}))
+            })
+            .map(|p| p.repo.clone())
             .collect()
     }
 
@@ -319,6 +337,7 @@ mod tests {
             teammates_only: false,
             include_authors: vec![],
             exclude_authors: vec![],
+            auto_review: false,
         }
     }
 
@@ -336,6 +355,7 @@ mod tests {
             investigation_mcp_servers: domain::InvestigationMcpServers::default(),
             investigation_launcher: domain::InvestigationLauncher::Claude,
             pr_authors,
+            auto_review: domain::AutoReviewRules::default(),
         }
     }
 
@@ -383,6 +403,41 @@ mod tests {
             vec![toml::WorkflowConfig::GithubCi { lookback: None }],
         )]);
         assert_eq!(cfg.github_issue_repos(), Vec::<String>::new());
+    }
+
+    // github_dependabot_alert_repos
+
+    #[test]
+    fn github_dependabot_alert_repos_returns_repos_with_the_workflow() {
+        let cfg = config(vec![
+            project(
+                "hub",
+                "ooloth/hub",
+                vec![toml::WorkflowConfig::GithubDependabotAlerts {}],
+            ),
+            project(
+                "site",
+                "ooloth/michaeluloth.com",
+                vec![toml::WorkflowConfig::GithubIssues {}],
+            ),
+        ]);
+        assert_eq!(
+            cfg.github_dependabot_alert_repos(),
+            vec![domain::RepoSlug::new("ooloth", "hub")]
+        );
+    }
+
+    #[test]
+    fn github_dependabot_alert_repos_is_empty_when_no_project_lists_the_workflow() {
+        let cfg = config(vec![project(
+            "hub",
+            "ooloth/hub",
+            vec![toml::WorkflowConfig::GithubIssues {}],
+        )]);
+        assert_eq!(
+            cfg.github_dependabot_alert_repos(),
+            Vec::<domain::RepoSlug>::new()
+        );
     }
 
     // github_ci_repos

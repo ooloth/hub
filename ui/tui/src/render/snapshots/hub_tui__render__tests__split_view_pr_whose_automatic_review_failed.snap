@@ -1,0 +1,35 @@
+---
+source: ui/tui/src/render/mod.rs
+assertion_line: 1273
+expression: screen_text(&buf)
+---
+╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
+│PR · agent failed to start · Fix #1 · alice · no reviews                                                    repo · now│
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
+│(no description)                                                       │ author      @alice                           │
+│                                                                       │ status      0 reviews                        │
+│                                                                       │ review      automatic, failed:               │
+│                                                                       │             [investigation] launcher         │
+│                                                                       │             "/Users/someone/.cache/scratch/la│
+│                                                                       │             uncher.sh" in hub.toml can't run:│
+│                                                                       │             it has no execute bit            │
+│                                                                       │ checks      (none)                           │
+│                                                                       │ comments    0 comments                       │
+│                                                                       │ diff        +0 −0 in 0 files                 │
+│                                                                       │ updated     now ago                          │
+│                                                                       │ repo        owner/repo                       │
+│                                                                       │ branch      feat/fix                         │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+╰───────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────╯
+ o open · d diff · v review · m merge · i ask · s session · Esc back

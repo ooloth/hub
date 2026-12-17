@@ -17,13 +17,22 @@ together with `store::snapshot::read`. If the cache is fresh (under 30 min old, 
 render immediately from it. Otherwise render an empty list and kick off a live fetch in the
 background.
 
-The event loop runs on tokio and multiplexes four sources with `tokio::select!`:
+The event loop runs on tokio and multiplexes these sources with `tokio::select!`:
 
 - `crossterm::event::EventStream` — keyboard events
 - `tokio::time::interval` (30 min) — a fetch of its own, when the signals on screen are older than that
 - `tokio::time::interval` (1 min) — a redraw, and a read of the database: newer cached signals
   replace the list, and the daemon's record decides the status bar's warning
 - `mpsc::Receiver<Result<Refresh>>` — results from background fetches
+- `tokio::time::interval` (3 s) — an ask, on a blocking thread and one at a time, of every tab
+  open in every session of the terminal, with each review tab's status, so a session hub
+  started still counts after the TUI moves to another session
+- `mpsc::Receiver` — the answer to that ask
+- `mpsc::Receiver` — what each automatic launch, run off the loop, reports back
+
+After each answer from the terminal, database read and launch report, the TUI runs
+`domain::decide` over the listed pull requests, the `agent_sessions` record, the terminal's tabs
+and its launches in flight, and starts what it says to (decision 036).
 
 The status bar says nothing about the daemon while it refreshes on schedule. Otherwise it ends
 with a warning naming what stopped, such as `! no refresh in 47m, notifications paused`, decided
@@ -154,7 +163,8 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_empty` | bare border with no position, no items, hints only in the status bar |
 | `full_screen_unified_list_mixed_urgency` | urgency divider between tiers |
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
-| `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border |
+| `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
+| `full_screen_unified_list_pr_selected` | PR item selected with the investigate, review and session hints, "2/2" on the list border |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
 | `full_screen_unified_list_committed_query` | focus-colour border + query text in title |
@@ -166,6 +176,10 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_refreshes_overdue` | the daemon warning crowding the key hints at 80 columns |
 | `full_screen_unified_list_unknown_author` | a misspelled author named as a problem in `hub.toml` at the right of the status bar |
 | `full_screen_unified_list_turn_reasons_{80,200}` | a turn's reason after `PR`, in one column, never truncated |
+| `full_screen_unified_list_agent_statuses` | three PRs' agent statuses in place of their turn reasons |
+| `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
+| `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
+| `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -202,8 +216,8 @@ Investigation types live in `investigations/`, one file per type. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
-`include_str!` from `prompts/`, except a pull request's, which `pr.rs` writes
-itself. `launch.rs` holds the shared launch function, and
+`include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
+which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function, and
 `command.rs` builds the command it runs. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
@@ -212,15 +226,13 @@ Use the existing types in `investigations/` as templates when adding a new one.
 ### Worktree routing
 
 Each investigation's handler in `main.rs` passes `launch()` a `WorktreeSpec` variant that
-controls which git worktree the agent session opens in. The right choice depends on whether the agent
-needs a fresh fetch, whether it may run longer than 30 minutes, and whether the work
-is PR-specific.
+controls which git worktree the agent session opens in. The right choice depends on whether the
+work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Needs latest trunk state; session may exceed 30-min refresh    | CI, Issue      |
+| `EphemeralFresh`| Any investigation in a repository, since any of them can end in a fix | CI, Issue, Security, Loki, GCP |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
-| `Ephemeral`     | Read-only, stateless; recent background fetch is fresh enough  | GCP, Loki      |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
 **Do not route investigations to the default-branch worktree directly.**
@@ -232,10 +244,12 @@ when the daemon has stopped writing the cache.
 
 An agent working directly in that directory is reset mid-session whenever the refresh
 runs, silently discarding scratch changes, checked-out branches, or local commits that
-haven't been pushed yet. `EphemeralFresh` and `Ephemeral` are immune because each
+haven't been pushed yet. `EphemeralFresh` is immune because each
 investigation gets its own detached-HEAD worktree that the refresh loop never touches.
-Its window's command removes it once the agent exits, and the launch removes it when the
-window fails to open. Closing the tab or window before the agent exits skips that
+Its window's command removes it once the agent exits, unless it holds uncommitted or unpushed
+work, which it keeps and names
+([the invariant](../../docs/invariants/an-investigation-worktree-is-kept-while-it-holds-unpushed-work.md)).
+The launch removes it when the window fails to open. Closing the tab or window before the agent exits skips that
 command and leaves the worktree behind.
 
 ### PR sessions
@@ -248,7 +262,7 @@ the PR is yours, with no task prompt, ready for a question. Routing `i` by PR ki
 was tried and removed in `9f402d6` for being too prescriptive, so treat a request
 to make `i` "smarter" as a change of direction rather than a fix.
 
-`v` opens the review picker, which is the only place a skill gets selected. Which
+`v` opens the review picker, which is the only place a person selects a skill. Which
 reviews it offers depends on who wrote the PR, because a session launched on
 someone else's branch must not edit it:
 
@@ -264,6 +278,30 @@ means adding a `PrReview` variant and a row to that table; the bar and the handl
 cannot drift apart because there is only one table. A review that runs a skill hub does
 not start yet also needs a `domain::ReviewSkill` variant, which names its slash command
 and the activity its Rex tab's label ends in.
+
+**Sessions hub starts, and what a row shows.** In a repository whose `github-prs`
+workflow sets `auto_review = true`, the installed TUI starts a `review-code` session on
+its own for each request for your review by name from an owner, member or collaborator of
+the repository, or Dependabot, oldest request first, at most
+`[prs] auto_review_max_sessions` at once (decision 036). Requests through a team and drafts
+start none. The session opens in the background, a detached tmux window or a background Rex
+tab, so what you see and where your keys go stay as they were. A development TUI starts none
+unless `HUB_AUTO_REVIEW=1` is set; any other value stops it at startup. A `review-code`
+session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
+starts under the recorded session id (decision 037). One started with `v` on a pending
+request is recorded the same way when it can be; it opens unrecorded when there is no pending
+request, its row is already taken by a session that opened, the table has another shape, or
+writing the row fails. A `v` press on a request whose session is starting, in this TUI or
+another, opens nothing and says so.
+
+Each such request's row says what hub does about it in place of its turn reason, such as
+`agent queue #N`, `agent reviewing` or `review requested · manual`
+(`domain::Disposition::row_text`). The detail pane's `review` field says why, such as
+`automatic, 2nd in queue` (`Disposition::detail_text`). While automatic reviews are paused,
+such as outside tmux and Rex, the status bar shows `! auto-review paused: <reason>`. Any other PR with a `review-code` tab open shows its
+agent's status the same way, from Rex's `program_status`; tmux reports no state, so a PR
+window there reads `agent session open`. `s` brings the PR's session into view
+(decision 038).
 
 ## Cache and schema version
 
@@ -317,8 +355,9 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | v          | open review picker (PR only; see PR sessions)   |
+| s          | bring the PR's agent session into view: its review, else its investigation (Rex needs Remote Control; flashes "No agent session open" when none is) |
 | p          | filter to PRs                                   |
-| O          | filter to issues                                |
+| O          | filter to issues and security alerts            |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |

@@ -37,6 +37,12 @@ pub mod pr_authors;
 /// Reads `HUB_PROFILE` from the environment.
 pub mod profile;
 
+/// Where hub starts review sessions on its own, from `hub.toml`.
+mod auto_review;
+
+/// Reads `HUB_AUTO_REVIEW` from the environment.
+pub mod auto_review_switch;
+
 pub use config_file::ConfigFile;
 pub use op_responsibility::OpResponsibility;
 pub use pr_authors::PrAuthors;

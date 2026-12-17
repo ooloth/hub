@@ -10,7 +10,13 @@ use crate::state::{
 
 impl App {
     pub(super) fn rebuild_unified(&mut self, new_filter: Filter) {
-        let items = build_unified(self.data.raw_items.clone(), &new_filter);
+        let items = build_unified(self.data.raw_items.clone(), &new_filter, |pr| {
+            crate::display::review_text(
+                pr,
+                &self.data.agent_statuses,
+                &self.data.auto_review.dispositions,
+            )
+        });
         if let Screen::UnifiedList {
             items: ref mut i,
             flat_rows: ref mut fr,
@@ -67,7 +73,8 @@ impl App {
             | Action::CancelReview
             | Action::MergePr
             | Action::ApproveForAgent
-            | Action::Investigate => self.handle_list_action(action),
+            | Action::Investigate
+            | Action::ShowSession => self.handle_list_action(action),
             _ => unreachable!(),
         }
     }
@@ -214,6 +221,10 @@ impl App {
                 Some(url) => vec![Effect::OpenUrl(url.to_string())],
                 None => vec![],
             },
+            Action::ShowSession => match self.ui.screen.selected_status_item() {
+                Some(StatusItem::Pr(pr)) => vec![Effect::ShowSession(PrReviewTarget::from_pr(&pr))],
+                _ => vec![],
+            },
             Action::OpenReviewPicker => {
                 let Some(StatusItem::Pr(pr)) = self.ui.screen.selected_status_item() else {
                     return vec![];
@@ -359,6 +370,9 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
         StatusItem::MediaBlocked(b) => Some(Launch::MediaBlocked {
             title: b.title.clone(),
             error: b.error.clone(),
+        }),
+        StatusItem::Security(package) => Some(Launch::Security {
+            package: package.clone(),
         }),
         StatusItem::Linear(_) => None,
         #[cfg(feature = "private")]

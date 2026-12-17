@@ -6,7 +6,11 @@ use workflows::status::{Refresh, SCHEMA_VERSION};
 use crate::display::{build_unified, flatten};
 use crate::state::{App, Effect, RefreshState, Screen};
 
-pub(super) fn refresh_screen_in_place(screen: &mut Screen, raw: &[workflows::status::StatusItem]) {
+pub(super) fn refresh_screen_in_place(
+    screen: &mut Screen,
+    raw: &[workflows::status::StatusItem],
+    review_text: impl Fn(&domain::PullRequest) -> Option<String>,
+) {
     match screen {
         Screen::UnifiedList {
             items,
@@ -17,13 +21,13 @@ pub(super) fn refresh_screen_in_place(screen: &mut Screen, raw: &[workflows::sta
             ..
         } => {
             // `selected` indexes the flattened rows, so it is capped by them, not by the items.
-            let new_items = build_unified(raw.to_vec(), filter);
+            let new_items = build_unified(raw.to_vec(), filter, review_text);
             *flat_rows = flatten(&new_items, expanded_groups);
             *selected = (*selected).min(flat_rows.len().saturating_sub(1));
             *items = new_items;
         }
         Screen::MergingPr { parent, .. } => {
-            let new_items = build_unified(raw.to_vec(), &parent.filter);
+            let new_items = build_unified(raw.to_vec(), &parent.filter, review_text);
             let row_count = flatten(&new_items, &parent.expanded_groups).len();
             parent.selected = parent.selected.min(row_count.saturating_sub(1));
             parent.items = new_items;
@@ -44,7 +48,13 @@ pub(super) fn apply_report(
         RefreshState::Partial(report.errors)
     };
     app.data.raw_items = report.items;
-    refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items);
+    refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items, |pr| {
+        crate::display::review_text(
+            pr,
+            &app.data.agent_statuses,
+            &app.data.auto_review.dispositions,
+        )
+    });
 }
 
 /// Shows a refresh and caches it, unless it came back with nothing worth caching. Then the
@@ -109,7 +119,13 @@ pub(super) fn apply_database_read(
         app.data.last_updated = Some(cached.refreshed_at);
         app.data.unknown_authors = report.unknown_authors;
         app.data.raw_items = report.items;
-        refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items);
+        refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items, |pr| {
+            crate::display::review_text(
+                pr,
+                &app.data.agent_statuses,
+                &app.data.auto_review.dispositions,
+            )
+        });
     } else {
         apply_report(app, report, cached.refreshed_at);
     }

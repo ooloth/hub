@@ -24,6 +24,7 @@ github_username = "your-github-username"                      # the login that o
 # [prs]
 # teammates = ["alice", "bob"]           # who a teammates_only project shows
 # exclude_authors = ["renovate[bot]"]    # hidden in every project that does not include them
+# auto_review_max_sessions = 3           # automatic review sessions open at once (default 3)
 
 # ── Projects without deployments ──────────────────────────────────────────────
 # Use [[project.workflow]] for codebase-level observations (PRs, issues, CI).
@@ -44,6 +45,14 @@ name = "github-issues"
 name = "github-ci"
 # lookback = "48h"  # default: 24h
 
+# Open Dependabot security alerts on the repo's security tab, not Dependabot's pull requests.
+# The github_token needs the classic repo or security_events scope, or the fine-grained
+# "Dependabot alerts: read" permission (docs/constraints.md says where each is documented).
+# Install the hub that knows this workflow before listing it: an older hub refuses a `hub.toml`
+# that lists it, so remove the entry before rolling back.
+[[project.workflow]]
+name = "github-dependabot-alerts"
+
 # ── Projects with deployments ─────────────────────────────────────────────────
 # Use [[project.environment]] when the project runs somewhere.
 # Each environment carries the platform context its workflows need.
@@ -57,6 +66,8 @@ name = "github-ci"
 # teammates_only = true                  # show only [prs] teammates (default false: everyone)
 # include_authors = ["dana"]             # also shown here, even when [prs] excludes them
 # exclude_authors = ["dependabot[bot]"]  # hidden here, teammates included
+# auto_review = true                     # while a TUI on the default profile is open, each request for my review by name, on a pull request that is not a draft, from an owner, member, collaborator or Dependabot starts a review session (default false)
+#                                        # exclude_authors does not stop a request for my review by name
 #
 # [[project.workflow]]
 # name = "github-issues"

@@ -1,0 +1,35 @@
+---
+source: ui/tui/src/render/mod.rs
+assertion_line: 1260
+expression: screen_text(&buf)
+---
+╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
+│PR · agent queue #2 · Fix #1 · alice · no reviews                                                           repo · now│
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
+│(no description)                                                       │ author      @alice                           │
+│                                                                       │ status      0 reviews                        │
+│                                                                       │ review      automatic, 2nd in queue          │
+│                                                                       │ checks      (none)                           │
+│                                                                       │ comments    0 comments                       │
+│                                                                       │ diff        +0 −0 in 0 files                 │
+│                                                                       │ updated     now ago                          │
+│                                                                       │ repo        owner/repo                       │
+│                                                                       │ branch      feat/fix                         │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+│                                                                       │                                              │
+╰───────────────────────────────────────────────────────────────────────┴──────────────────────────────────────────────╯
+ o open · d diff · v review · m merge · i ask · s session · Esc back

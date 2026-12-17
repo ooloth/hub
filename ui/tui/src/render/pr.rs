@@ -157,6 +157,7 @@ pub(crate) fn render_pr_detail(
     scroll: &mut u16,
     area: Rect,
     border_style: Style,
+    review: Option<&domain::Disposition>,
 ) {
     let block = Block::default()
         .borders(Borders::ALL)
@@ -236,6 +237,7 @@ pub(crate) fn render_pr_detail(
     frame.render_widget(
         Paragraph::new(super::pr_detail_columns::pr_right_column_lines(
             pr,
+            review,
             meta_area.width as usize,
             meta_area.height as usize,
             border_style,

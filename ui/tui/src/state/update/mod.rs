@@ -68,6 +68,7 @@ impl App {
             | Action::CommitMerge
             | Action::CancelMerge
             | Action::Investigate
+            | Action::ShowSession
             | Action::OpenReviewPicker
             | Action::CommitReview(_)
             | Action::CancelReview => match &self.ui.screen {
@@ -271,6 +272,50 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
         Msg::DatabaseRead(read) => {
             refresh::apply_database_read(app, read)?;
             Ok(vec![])
+        }
+        Msg::TerminalPolled { poll, view } => {
+            app.data.terminal = view;
+            app.data.awaiting_listing.retain(|_, first| *first > poll);
+            Ok(vec![Effect::AutoReview])
+        }
+        Msg::LaunchFinished(report) => {
+            let crate::auto_review::LaunchReport {
+                key,
+                session,
+                result,
+            } = report;
+            assert!(
+                app.data.in_flight.remove(&key),
+                "a start reports back only for a key it marked in flight"
+            );
+            match result {
+                crate::auto_review::StartResult::Launched(outcome) => {
+                    if outcome == domain::LaunchOutcome::Opened {
+                        let _ = app
+                            .data
+                            .awaiting_listing
+                            .insert(key.clone(), app.data.polls_started + 1);
+                    }
+                    Ok(vec![
+                        Effect::RecordOutcome {
+                            key,
+                            session,
+                            outcome,
+                        },
+                        Effect::AutoReview,
+                    ])
+                }
+                crate::auto_review::StartResult::Refused(
+                    crate::auto_review::StartRefused::Error(trouble),
+                ) => {
+                    app.data.start_trouble = Some(trouble);
+                    Ok(vec![Effect::AutoReview])
+                }
+                crate::auto_review::StartResult::Refused(
+                    crate::auto_review::StartRefused::WindowOpen
+                    | crate::auto_review::StartRefused::RowHeld,
+                ) => Ok(vec![Effect::AutoReview]),
+            }
         }
     }
 }
@@ -571,8 +616,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn investigating_a_security_row_launches_with_the_whole_row() {
+        let app = app_with_items(vec![DisplayItem::Single(
+            crate::test_support::cross_spawn_security(),
+        )]);
+        assert_eq!(
+            selected_launch(&app),
+            Some(Launch::Security {
+                package: crate::test_support::cross_spawn_package(&domain::RepoSlug::new(
+                    "owner", "repo"
+                )),
+            })
+        );
+    }
+
     /// `i` on a PR opens a session on that PR whatever its kind or the state of its review; the
-    /// review picker is the only place a skill is chosen.
+    /// review picker is the only place a person chooses a skill.
     #[rstest]
     #[case::someone_elses_asking_for_my_review(
         domain::PrKind::ToReview,
@@ -1852,6 +1912,160 @@ mod tests {
         let _ = armed_picker(&mut app);
         let _ = app.update(Action::MoveDown);
         assert_eq!(app.ui.submenu, SubmenuState::None);
+    }
+
+    // --- TerminalPolled and LaunchFinished ---
+
+    #[test]
+    fn a_terminal_poll_is_kept_and_automatic_reviews_decide_again() {
+        let mut app = App::default();
+        let view = domain::TerminalView::Unavailable(domain::TerminalProblem::no_terminal());
+        let effects = handle_msg(
+            &mut app,
+            Msg::TerminalPolled {
+                poll: 1,
+                view: view.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(app.data.terminal, view);
+        assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
+    }
+
+    fn launched() -> domain::SessionKey {
+        domain::SessionKey {
+            signal: domain::pr_id::PrId {
+                repo: domain::RepoSlug::new("ooloth", "hub"),
+                number: 7,
+            },
+            step: domain::AgentStep::Review,
+            trigger: domain::SessionTrigger::ReviewRequest(
+                domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+            ),
+        }
+    }
+
+    fn session() -> domain::AgentSessionId {
+        domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap()
+    }
+
+    fn polled(app: &mut App, poll: u64) {
+        let view = domain::TerminalView::Known(domain::OpenTabs::default());
+        let _ = handle_msg(app, Msg::TerminalPolled { poll, view }).unwrap();
+    }
+
+    #[test]
+    fn a_launch_that_reports_back_has_its_outcome_recorded() {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        let effects = handle_msg(
+            &mut app,
+            Msg::LaunchFinished(crate::auto_review::LaunchReport {
+                key: launched(),
+                session: session(),
+                result: crate::auto_review::StartResult::Launched(domain::LaunchOutcome::Opened),
+            }),
+        )
+        .unwrap();
+        assert!(matches!(
+            effects.as_slice(),
+            [
+                Effect::RecordOutcome { key: recorded, session: id, outcome: domain::LaunchOutcome::Opened },
+                Effect::AutoReview
+            ] if *recorded == launched() && *id == session()
+        ));
+    }
+
+    /// A window that opened is in flight until a listing started after its launch reported back,
+    /// so the row does not read closed in between. A listing
+    /// already running when the report arrived may predate the window.
+    #[test]
+    fn an_opened_launch_stays_in_flight_until_a_listing_started_after_its_report() {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        app.data.polls_started = 4;
+        let _ = handle_msg(
+            &mut app,
+            Msg::LaunchFinished(crate::auto_review::LaunchReport {
+                key: launched(),
+                session: session(),
+                result: crate::auto_review::StartResult::Launched(domain::LaunchOutcome::Opened),
+            }),
+        )
+        .unwrap();
+        assert!(app.data.launches_in_flight().contains(&launched()));
+        polled(&mut app, 4);
+        assert!(app.data.launches_in_flight().contains(&launched()));
+        polled(&mut app, 5);
+        assert!(!app.data.launches_in_flight().contains(&launched()));
+    }
+
+    #[test]
+    fn a_failed_launch_leaves_flight_at_once() {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        let _ = handle_msg(
+            &mut app,
+            Msg::LaunchFinished(crate::auto_review::LaunchReport {
+                key: launched(),
+                session: session(),
+                result: crate::auto_review::StartResult::Launched(domain::LaunchOutcome::Failed(
+                    "no clone".to_string(),
+                )),
+            }),
+        )
+        .unwrap();
+        assert!(app.data.launches_in_flight().is_empty());
+    }
+
+    /// A start that could not check its window or write its row pauses automatic reviews, with
+    /// when and why, and a window already open or a row already taken does not.
+    #[rstest::rstest]
+    #[case::an_error_pauses(true)]
+    #[case::a_window_already_open_does_not(false)]
+    fn only_a_start_refused_by_an_error_pauses_automatic_reviews(#[case] error: bool) {
+        let mut app = App::default();
+        let _ = app.data.in_flight.insert(launched());
+        let trouble = domain::StartTrouble {
+            at: chrono::Utc::now(),
+            reason: "attempt to write a readonly database".to_string(),
+        };
+        let refused = if error {
+            crate::auto_review::StartRefused::Error(trouble.clone())
+        } else {
+            crate::auto_review::StartRefused::WindowOpen
+        };
+        let effects = handle_msg(
+            &mut app,
+            Msg::LaunchFinished(crate::auto_review::LaunchReport {
+                key: launched(),
+                session: session(),
+                result: crate::auto_review::StartResult::Refused(refused),
+            }),
+        )
+        .unwrap();
+        assert!(matches!(effects.as_slice(), [Effect::AutoReview]));
+        assert!(app.data.launches_in_flight().is_empty());
+        assert_eq!(app.data.start_trouble, error.then_some(trouble));
+    }
+
+    // --- ShowSession ---
+
+    #[test]
+    fn show_session_on_a_pull_request_asks_to_show_its_session() {
+        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        let effects = app.update(Action::ShowSession);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ShowSession(target)] if target.repo == "ooloth/hub" && target.number == 7
+        ));
+    }
+
+    #[test]
+    fn show_session_with_no_selection_is_noop() {
+        let mut app = app_with_items(vec![]);
+        let effects = app.update(Action::ShowSession);
+        assert!(effects.is_empty());
     }
 
     // --- OpenUrl ---

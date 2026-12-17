@@ -23,6 +23,7 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
         StatusItem::Linear(l) => Some(&l.url),
         StatusItem::Loki(l) => Some(l.url.as_str()).filter(|u| !u.is_empty()),
         StatusItem::Gcp(g) => Some(g.url.as_str()).filter(|u| !u.is_empty()),
+        StatusItem::Security(v) => Some(v.url()),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => Some(&b.url),
         #[cfg(feature = "private")]
@@ -321,6 +322,7 @@ pub(crate) fn item_line(item: &StatusItem) -> LineParts {
             subcategory: None,
             age: format_age_short(g.age),
         },
+        StatusItem::Security(v) => super::security::security_line(v),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => LineParts {
             separator: RowSeparator::Bullet,
@@ -383,6 +385,7 @@ pub(crate) const fn item_urgency(item: &StatusItem) -> domain::Urgency {
         StatusItem::Linear(l) => l.urgency,
         StatusItem::Loki(l) => l.urgency,
         StatusItem::Gcp(g) => g.urgency,
+        StatusItem::Security(v) => v.urgency(),
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(b) => b.urgency,
         #[cfg(feature = "private")]
@@ -401,9 +404,83 @@ pub(crate) const fn flat_row_urgency(row: &FlatRow) -> domain::Urgency {
     }
 }
 
+/// `parts` for `row`, with what hub does about a pull request's review request, or its agent's
+/// status, in place of its turn reason.
+///
+/// A request in a repository with automatic reviews shows its disposition: its place in the
+/// queue, its session starting or open, a failed start, or that hub leaves it for me, while a
+/// closed session's row keeps its turn reason (`Disposition::row_text`). Any other
+/// pull request with a `review-code` session open shows what its agent is doing.
+///
+/// Drawn over the row rather than computed into it, because neither is part of the pull request's
+/// state (decision 030): they come from the terminal and the session record, not the cache. A
+/// group header keeps its own text, since it stands for several rows.
+pub(crate) fn with_review_state(
+    parts: LineParts,
+    row: &FlatRow,
+    statuses: &std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
+) -> LineParts {
+    let pr = match row {
+        FlatRow::Single(StatusItem::Pr(pr))
+        | FlatRow::GroupChild {
+            item: StatusItem::Pr(pr),
+            ..
+        } => pr,
+        FlatRow::Single(_) | FlatRow::GroupChild { .. } | FlatRow::GroupHeader { .. } => {
+            return parts;
+        }
+    };
+    shown_with(parts, review_text(pr, statuses, dispositions))
+}
+
+/// What a pull request's row shows in place of its turn reason: its automatic review's
+/// disposition in a repository with them on, else its open agent session's status, else nothing.
+pub(crate) fn review_text(
+    pr: &domain::PullRequest,
+    statuses: &std::collections::HashMap<domain::pr_id::PrId, domain::AgentStatus>,
+    dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
+) -> Option<String> {
+    let id = domain::pr_id::PrId::of(pr);
+    match dispositions.get(&id) {
+        Some(disposition) => disposition.row_text(),
+        None => statuses.get(&id).map(|status| status.label().to_string()),
+    }
+}
+
+/// `parts` with `text`, when there is one, in place of the turn reason.
+fn shown_with(parts: LineParts, text: Option<String>) -> LineParts {
+    match text {
+        Some(text) => LineParts {
+            subcategory: Some(text),
+            ..parts
+        },
+        None => parts,
+    }
+}
+
+/// The words `item`'s row shows, for search: its line, with a pull request's review state from
+/// `review_text` in place of the turn reason it hides.
+pub(crate) fn shown_line(
+    item: &StatusItem,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> LineParts {
+    let parts = item_line(item);
+    match item {
+        StatusItem::Pr(pr) => shown_with(parts, review_text(pr)),
+        _ => parts,
+    }
+}
+
 pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
     match row {
         FlatRow::Single(item) => item_line(item),
+        FlatRow::GroupHeader {
+            count,
+            expanded,
+            first_item: StatusItem::Security(most_urgent),
+            ..
+        } => super::security::repo_security_line(most_urgent, *count, *expanded),
         FlatRow::GroupHeader {
             count,
             expanded,
@@ -429,7 +506,7 @@ pub(crate) const fn item_category(item: &StatusItem) -> Category {
     match item {
         StatusItem::Ci(_) | StatusItem::Loki(_) | StatusItem::Gcp(_) => Category::Errors,
         StatusItem::Pr(_) => Category::Prs,
-        StatusItem::Issue(_) | StatusItem::Linear(_) => Category::Issues,
+        StatusItem::Issue(_) | StatusItem::Linear(_) | StatusItem::Security(_) => Category::Issues,
         #[cfg(feature = "private")]
         StatusItem::MediaBlocked(_)
         | StatusItem::MediaMissing(_)
@@ -456,6 +533,9 @@ pub(crate) fn group_key(item: &StatusItem) -> Option<GroupKey> {
             l.project,
             l.env
         )));
+    }
+    if let StatusItem::Security(v) = item {
+        return Some(GroupKey::new(format!("dependabot · {}", v.repo())));
     }
     #[cfg(feature = "private")]
     if let StatusItem::MediaBlocked(b) = item {
