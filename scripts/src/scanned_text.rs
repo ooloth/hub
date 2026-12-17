@@ -8,6 +8,8 @@ pub(crate) enum TextOrigin {
     Command,
     /// A file the command would post from.
     File(PathBuf),
+    /// The message of the commit being made.
+    CommitMessage,
 }
 
 impl fmt::Display for TextOrigin {
@@ -15,6 +17,7 @@ impl fmt::Display for TextOrigin {
         match self {
             Self::Command => write!(f, "the command text"),
             Self::File(path) => write!(f, "{}", path.display()),
+            Self::CommitMessage => write!(f, "the commit message"),
         }
     }
 }

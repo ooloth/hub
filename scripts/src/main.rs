@@ -51,6 +51,14 @@ enum Command {
     /// Reads the staged content of the repository in the current directory, including from a
     /// worktree, and finds the list beside the main checkout. Passes when there is no list.
     CheckStagedTerms,
+    /// Commit-msg check: refuse a commit whose message holds a banned term.
+    ///
+    /// Reads the message file git names, and finds the list as `check-staged-terms` does. Passes
+    /// when there is no list.
+    CheckCommitMessage {
+        /// The file git wrote the commit message to.
+        message: PathBuf,
+    },
     /// What `just check` runs first: fail when a git hook `prek.toml` declares is not installed
     /// in this clone.
     ///
@@ -86,6 +94,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::GuardGhPosts { banned_terms } => gh_post_guard::run(&banned_terms),
         Command::CheckStagedTerms => staged_terms::run(),
+        Command::CheckCommitMessage { message } => staged_terms::run_message(&message),
         Command::CheckPrekHooks => prek_hooks::run(),
         Command::Daemon { command } => daemon_agent::run(&command),
         Command::LintConfigurations => lint_configurations::run(),
