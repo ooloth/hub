@@ -76,7 +76,8 @@ pub(crate) enum WindowPlace {
     /// tmux already had the window, and brought it into view.
     Selected,
     /// The window opened in the background, beside the TUI: a Rex tab, or a tmux window hub
-    /// opened on its own. The status bar names it by its label.
+    /// opened on its own. A keypress that opens it sets a notice naming it; an automatic start
+    /// sets none.
     Opened(InvestigationWindow),
     /// The window was already open, and is left where it is.
     AlreadyOpen(InvestigationWindow),

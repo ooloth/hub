@@ -11,8 +11,8 @@ pub enum ManualReason {
     Team,
     /// The pull request is a draft.
     Draft,
-    /// Its author is not an owner, member or collaborator of the repository, nor Dependabot (decision 036),
-    /// with their login and what GitHub reported they are.
+    /// Its author is not one hub trusts ([`crate::AuthorTrust`]), with their login and what GitHub
+    /// reported they are.
     Author(String, GitHubAssociation),
     /// Automatic reviews are paused.
     Paused,

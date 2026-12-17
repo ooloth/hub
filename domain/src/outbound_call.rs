@@ -32,7 +32,8 @@ impl fmt::Display for OutboundCall {
 }
 
 impl OutboundCall {
-    /// Every call in `words` that sends something. Reads are never returned.
+    /// Every call in `words` that sends something, or that cannot be shown to send nothing, such as
+    /// a GraphQL query read from a file.
     #[must_use]
     pub fn find_all(words: &ShellWords) -> Vec<Self> {
         words

@@ -37,7 +37,8 @@ limits:
 - Only a pull request opened by an owner, member or collaborator of the repository (GitHub's
   `authorAssociation`), or by Dependabot, starts one. GitHub reports Dependabot as a `CONTRIBUTOR`
   (read on hub#452, 2026-12-16), so it is recognised by its account, a `Bot` with the login
-  `dependabot`. An association hub does not know reads as untrusted.
+  `dependabot`. An association hub does not know reads as untrusted. A collaborator is trusted
+  because the repository's owner gave them access to it.
 - Each trigger starts at most one session, recorded as
   [037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md) says.
   Turning this on works through the requests already waiting, oldest request first, within the

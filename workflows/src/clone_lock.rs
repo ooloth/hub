@@ -60,6 +60,8 @@ impl LockedClone {
             .open(&path)
             .with_context(|| format!("failed to open {}", path.display()))?;
         // An advisory lock the operating system drops when the holder exits, however it exits.
+        // When the process is killed, such as by SIGKILL, no drop runs, so the git it started
+        // keeps running in its own process group after the lock is free.
         let started = Instant::now();
         loop {
             match file.try_lock() {

@@ -20,10 +20,10 @@ prioritized view with agentic capabilities built in:
   on a pull request picks a review skill to run; investigation starts immediately, not after
   setup
 - **Automatic reviews** — in a repository whose `github-prs` workflow sets `auto_review = true`,
-  the installed TUI starts a `review-code` session in the background for each request for your
-  review by name, on a pull request that is not a draft, from an owner, member or collaborator of
-  the repository, or Dependabot, oldest first and at most `[prs] auto_review_max_sessions` at once.
-  Each call it makes that posts, pushes or sends something waits for your approval. Each such row shows
+  the installed TUI starts a `review-code` session in the background for requests for your review
+  by name, at most `[prs] auto_review_max_sessions` at once.
+  [Decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
+  says which requests start one. Each call it makes that posts, pushes or sends something waits for your approval. Each such row shows
   what hub does about the request, and `s` brings a PR's session into view
 - **Agent hand-off** — `a` on an agent-filed issue open in the detail pane approves it,
   relabelling it `status:ready-for-agent` for the agent workflows that pick it up (in the list

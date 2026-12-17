@@ -51,6 +51,14 @@ A launcher that drops or overrides hub's arguments can undo auto mode, the untru
 guidance or `--strict-mcp-config`
 ([the MCP invariant](../invariants/an-investigation-never-loads-mcp-servers-from-the-repository-it-investigates.md)),
 and so can one that adds its own `--permission-mode`, `--append-system-prompt` or `--mcp-config`.
+Two more arguments go only to some launches. `--settings` carries the hook that holds an automatic
+session's posts and pushes for a keypress
+([036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)), and hub passes
+it only to a session it starts on its own. A launcher that adds its own `--settings` merges hub's
+into it, as `cc.bash` does, or the hook is lost. `--session-id` carries the id hub recorded for the
+session ([037](037-each-agent-session-hub-starts-is-recorded-once-per-signal-step-and-trigger.md)),
+and hub passes it only when the launch wrote the session's row. A launcher that drops it starts a
+session whose transcript cannot be matched to its row.
 `cc.bash` keeps a caller's `--permission-mode` and adds no system prompt and no MCP config for that
 reason. hub checks none of this: it
 trusts the launcher its own `hub.toml` names. `cc.bash` also runs the work logins before `claude`

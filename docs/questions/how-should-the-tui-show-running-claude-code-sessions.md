@@ -108,8 +108,10 @@ into a decision record._
   of `question` or `permission`. That separates waiting for permission from idle through a Rex
   call, not through `~/.claude/sessions/*.json`.
 - *Built* (`domain::Disposition` and `domain::AgentStatus`,
-  `ui/tui/src/display/format.rs::with_review_state`): sessions hub starts show their state on their
-  signal's row (`Disposition::row_text`, `AgentStatus::label`) rather than as rows of their own,
-  and `s` brings a session's window to the front (decision 038), which is the attach action options
-  A and B need. A session whose pull request has left the list is still tracked and counted, but
+  `ui/tui/src/display/format.rs::with_review_state`): a pull request's row shows the state of its
+  `review-code` session (`Disposition::row_text`, `AgentStatus::label`) rather than a row of its
+  own. No other session shows a state: not an `i` investigation, not another review skill, and not
+  a session started outside hub. From a pull request's row, `s` brings that pull request's review
+  or investigation window to the front (decision 038), which is the attach action options A and B
+  need. A session whose pull request has left the list is still tracked and counted, but
   has no row, so `s` cannot reach it.
