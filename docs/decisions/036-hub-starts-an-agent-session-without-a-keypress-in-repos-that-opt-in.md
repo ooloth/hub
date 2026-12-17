@@ -52,12 +52,12 @@ limits:
 - The session opens in the background beside the TUI, a detached tmux window or a background Rex
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
   open a browser login.
-- An automatic session's posts and pushes wait for my keypress. It starts with Claude Code ask rules
-  for the `gh` commands its skill posts with, `gh api` calls that name a write method, the review
-  scripts that post and `git push`, so the commands its skill uses to post wait for me while
-  everything it reads runs without asking. A session steered by text it read could still send
-  through a command those rules do not name, such as a `gh api` call that posts by passing fields
-  without naming a method, and auto mode's classifier is the only check left there.
+- An automatic session's posts and pushes wait for my keypress. It starts with a Claude Code hook,
+  run by `hub-tui` itself, that asks before each call that sends through `gh`, `git push`, `curl`,
+  `wget`, `acli`, review-code's own posting scripts or an MCP tool whose name does not read as a
+  read, however the command is spelled, and holds the call if the hook itself fails. A program that
+  opens its own connection cannot be told apart, so auto mode's classifier is the only check on it:
+  Claude Code's network sandbox allows by domain and cannot tell a read of GitHub from a write.
 - Every request in an opted-in repository shows on its row and in the detail pane whether hub will
   start it, and if not, why (`domain::ManualReason`), such as a team request, a draft or its
   author's association. A request hub will never start says why even when a `review-code` tab is
