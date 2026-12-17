@@ -397,6 +397,7 @@ mod tests {
             ci_repos: vec![],
             dependabot_alert_repos: vec![],
             linear_token: None,
+            jira: None,
             private_workflow_names: vec![],
             loki_envs: vec![],
             gcp_envs: vec![],

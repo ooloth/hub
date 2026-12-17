@@ -14,6 +14,7 @@ pub(crate) fn params(config: &config::Config) -> StatusParams {
         ci_repos: config.github_ci_repos(),
         dependabot_alert_repos: config.github_dependabot_alert_repos(),
         linear_token: config.linear_token.clone(),
+        jira: config.jira.clone(),
         private_workflow_names: config.private_monitor_workflow_names(),
         loki_envs: config.loki_envs(),
         gcp_envs: config.gcp_envs(),

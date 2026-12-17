@@ -257,6 +257,10 @@ fn snapshot_item_lines_private() {
 #[case::pr(pr(), Category::Prs)]
 #[case::issue(issue(), Category::Issues)]
 #[case::linear(crate::test_support::linear_issue(), Category::Issues)]
+#[case::jira(
+    StatusItem::Jira(crate::test_support::jira_issue("PROJ-1")),
+    Category::Issues
+)]
 #[case::gcp(gcp(), Category::Errors)]
 #[case::security(crate::test_support::cross_spawn_security(), Category::Issues)]
 fn each_signal_is_listed_under_its_category(#[case] item: StatusItem, #[case] category: Category) {
@@ -565,6 +569,10 @@ fn search_matches_a_pull_requests_review_state(#[case] query: &str, #[case] foun
 #[case::ci(ci(), "https://github.com/owner/repo/actions/runs/1")]
 #[case::issue(issue(), "https://github.com/owner/repo/issues/7")]
 #[case::gcp(gcp(), "https://console.cloud.google.com/logs/query")]
+#[case::jira(
+    StatusItem::Jira(crate::test_support::jira_issue("PROJ-1")),
+    "https://example.atlassian.net/browse/PROJ-1"
+)]
 #[case::security_opens_its_most_urgent_alert(
     crate::test_support::cross_spawn_security(),
     "https://github.com/owner/repo/security/dependabot/200"
