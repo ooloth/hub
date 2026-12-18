@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use clients::gcp::{GcpRead, LogEntry};
-use domain::monitoring::logs::entries::{LogLine, StreamKey};
-use domain::monitoring::logs::exception_lines::{rejoin, ExceptionLines};
+use domain::monitoring::logs::entries::{Coverage, LogLine, StreamKey};
+use domain::monitoring::logs::exception_lines::{rejoin, ExceptionLines, MissingReason};
 use domain::monitoring::logs::occurrences::Occurrence;
 
 /// The most occurrences one query fetches detached lines for in a pass.
@@ -32,7 +32,7 @@ pub(crate) enum Lookup {
     /// Its detached lines are in this window.
     In(Window),
     /// It lacks its exception line and hub cannot fetch it, for this reason.
-    Unavailable(String),
+    Unavailable(MissingReason),
 }
 
 /// The pod and container that wrote to each stream, from the entries a query read.
@@ -69,9 +69,7 @@ pub(crate) fn lookups(
                 Lookup::NotNeeded
             } else if let Some((pod, container)) = containers.get(&occurrence.stream) {
                 if windows == MAX_WINDOWS {
-                    Lookup::Unavailable(format!(
-                        "hub fetches them for at most {MAX_WINDOWS} occurrences a query each pass"
-                    ))
+                    Lookup::Unavailable(MissingReason::OverWindowLimit { max: MAX_WINDOWS })
                 } else {
                     windows += 1;
                     Lookup::In(Window {
@@ -82,10 +80,7 @@ pub(crate) fn lookups(
                     })
                 }
             } else {
-                Lookup::Unavailable(
-                    "hub fetches the lines naming an exception only for GKE container logs"
-                        .to_string(),
-                )
+                Lookup::Unavailable(MissingReason::NotGkeContainer)
             };
             (i, lookup)
         })
@@ -143,7 +138,8 @@ fn quoted(value: &str) -> String {
 }
 
 /// `occurrences` with each one that lacked its exception line rebuilt from `fetched`, or marked
-/// unavailable with the reason. `lookups` holds one lookup for each occurrence, in order.
+/// unavailable with the reason. `lookups` holds one lookup for each occurrence, in order, and
+/// `fetched` is None when the read for detached lines failed.
 ///
 /// # Panics
 /// Panics if `lookups` does not hold one lookup for each occurrence, which only a bug in the
@@ -151,7 +147,7 @@ fn quoted(value: &str) -> String {
 pub(crate) fn with_detached_lines(
     occurrences: Vec<Occurrence>,
     lookups: Vec<Lookup>,
-    fetched: &Result<GcpRead, String>,
+    fetched: Option<&GcpRead>,
     to_line: impl Fn(&LogEntry) -> LogLine,
 ) -> Vec<Occurrence> {
     assert_eq!(
@@ -166,49 +162,58 @@ pub(crate) fn with_detached_lines(
         .collect()
 }
 
+/// What one occurrence becomes once its lookup and the read for detached lines are known.
+/// `fetched` is None when that read failed.
 fn rebuilt(
-    example: Occurrence,
+    occurrence: Occurrence,
     lookup: Lookup,
-    fetched: &Result<GcpRead, String>,
+    fetched: Option<&GcpRead>,
     to_line: &impl Fn(&LogEntry) -> LogLine,
 ) -> Occurrence {
-    let unavailable = |reason: String| Occurrence {
+    let unavailable = |reason: MissingReason| Occurrence {
         exception_lines: ExceptionLines::Unavailable { reason },
-        ..example.clone()
+        ..occurrence.clone()
     };
-    match (lookup, fetched) {
-        (Lookup::NotNeeded, _) => example,
-        (Lookup::Unavailable(reason), _) => unavailable(reason),
-        (Lookup::In(_), Err(error)) => unavailable(format!("the read for them failed: {error}")),
-        (Lookup::In(window), Ok(read)) => {
-            let in_container = |entry: &&LogEntry| {
-                entry.resource_labels.get("pod_name") == Some(&window.pod)
-                    && entry.resource_labels.get("container_name") == Some(&window.container)
-            };
-            let own: Vec<LogLine> = read
-                .entries
-                .iter()
-                .filter(in_container)
-                .filter(|entry| StreamKey::new(entry.stream.clone()) == example.stream)
-                .map(to_line)
-                .collect();
-            let detached: Vec<LogLine> = read
-                .entries
-                .iter()
-                .filter(in_container)
-                .filter(|entry| entry.severity.is_none())
-                .filter(|entry| StreamKey::new(entry.stream.clone()) != example.stream)
-                .map(to_line)
-                .collect();
-            match (own.is_empty(), detached.is_empty()) {
-                (true, _) => {
-                    unavailable("the read for them found none of its own lines".to_string())
-                }
-                (false, true) => unavailable("the read for them found none".to_string()),
-                (false, false) => rejoin(&example, own, detached),
-            }
+    let window = match (lookup, fetched) {
+        (Lookup::NotNeeded, _) => return occurrence,
+        (Lookup::Unavailable(reason), _) => return unavailable(reason),
+        (Lookup::In(_), None) => return unavailable(MissingReason::ReadFailed),
+        (Lookup::In(window), Some(read)) => (window, read),
+    };
+    let (window, read) = window;
+    if let Coverage::Capped { oldest_read } = read.coverage {
+        if oldest_read >= window.from {
+            return unavailable(MissingReason::ReadCapped);
         }
     }
+    let in_window = |entry: &&LogEntry| {
+        entry.resource_labels.get("pod_name") == Some(&window.pod)
+            && entry.resource_labels.get("container_name") == Some(&window.container)
+            && entry.timestamp >= window.from
+            && entry.timestamp <= window.to
+    };
+    let (own, detached): (Vec<&LogEntry>, Vec<&LogEntry>) = read
+        .entries
+        .iter()
+        .filter(in_window)
+        .partition(|entry| StreamKey::new(entry.stream.clone()) == occurrence.stream);
+    if own.is_empty() {
+        return unavailable(MissingReason::OwnLinesNotInRead);
+    }
+    let detached: Vec<LogLine> = detached
+        .into_iter()
+        .filter(|entry| entry.severity.is_none())
+        .map(to_line)
+        .collect();
+    let rejoined = rejoin(
+        &occurrence,
+        own.into_iter().map(to_line).collect(),
+        detached,
+    );
+    if rejoined.lacks_exception_line() {
+        return unavailable(MissingReason::ExceptionNotInRead);
+    }
+    rejoined
 }
 
 #[cfg(test)]
@@ -264,7 +269,8 @@ mod tests {
         assert!(!text_of(&occurrences[0]).contains("MaxRetryError"));
         let lookups = lookups(&occurrences, &containers_by_stream(&filtered.entries));
 
-        let occurrences = with_detached_lines(occurrences, lookups, &Ok(read(ALL_LOGS)), to_line);
+        let all = read(ALL_LOGS);
+        let occurrences = with_detached_lines(occurrences, lookups, Some(&all), to_line);
 
         assert_eq!(occurrences[0].exception_lines, ExceptionLines::Fetched);
         assert!(text_of(&occurrences[0]).contains("urllib3.exceptions.MaxRetryError"));
@@ -282,17 +288,12 @@ mod tests {
         let occurrences = occurrences_in(&filtered);
         let lookups = lookups(&occurrences, &containers_by_stream(&filtered.entries));
 
-        let occurrences = with_detached_lines(
-            occurrences,
-            lookups,
-            &Err("gcloud exited with status 1".to_string()),
-            to_line,
-        );
+        let occurrences = with_detached_lines(occurrences, lookups, None, to_line);
 
         assert_eq!(
             occurrences[0].exception_lines,
             ExceptionLines::Unavailable {
-                reason: "the read for them failed: gcloud exited with status 1".to_string()
+                reason: MissingReason::ReadFailed
             }
         );
     }
@@ -365,7 +366,7 @@ mod tests {
         let (filtered, all) = two_crashes();
         let occurrences = occurrences_in(&filtered);
         let lookups = lookups(&occurrences, &containers_by_stream(&filtered.entries));
-        let occurrences = with_detached_lines(occurrences, lookups, &Ok(all), to_line);
+        let occurrences = with_detached_lines(occurrences, lookups, Some(&all), to_line);
 
         let kinds = domain::monitoring::logs::tally::tally(occurrences, filtered.coverage);
 
@@ -386,7 +387,7 @@ mod tests {
         occurrences.extend(occurrences_in(&filtered));
         let lookups = lookups(&occurrences, &containers_by_stream(&filtered.entries));
 
-        let rebuilt = with_detached_lines(occurrences, lookups, &Ok(all), to_line);
+        let rebuilt = with_detached_lines(occurrences, lookups, Some(&all), to_line);
 
         assert_eq!(rebuilt[0], whole);
         assert!(rebuilt[1..]
@@ -420,9 +421,7 @@ mod tests {
 
         assert_eq!(
             lookups[0],
-            Lookup::Unavailable(format!(
-                "hub fetches them for at most {MAX_WINDOWS} occurrences a query each pass"
-            ))
+            Lookup::Unavailable(MissingReason::OverWindowLimit { max: MAX_WINDOWS })
         );
         assert!(lookups[1..].iter().all(|l| matches!(l, Lookup::In(_))));
         assert_eq!(
@@ -446,6 +445,106 @@ mod tests {
         assert!(filter(&lookups).unwrap().len() < 20_000);
     }
 
+    /// The filtered read's one occurrence, its lookup, and the full read of its container.
+    fn one_lookup() -> (Vec<Occurrence>, Vec<Lookup>, GcpRead) {
+        let filtered = filtered_read();
+        let occurrences = occurrences_in(&filtered);
+        let lookups = lookups(&occurrences, &containers_by_stream(&filtered.entries));
+        (occurrences, lookups, read(ALL_LOGS))
+    }
+
+    #[rstest::rstest]
+    #[case::capped_after_it_started(0, true)]
+    #[case::capped_exactly_at_its_start(1, true)]
+    #[case::capped_before_it_started(2, false)]
+    fn a_read_capped_at_or_after_an_occurrences_start_cannot_rebuild_it(
+        #[case] case: usize,
+        #[case] capped: bool,
+    ) {
+        let (occurrences, lookups, all) = one_lookup();
+        let start = occurrences[0].first_at;
+        let oldest_read = [
+            start + chrono::Duration::microseconds(1),
+            start,
+            start - chrono::Duration::seconds(1),
+        ][case];
+        let read = GcpRead {
+            coverage: Coverage::Capped { oldest_read },
+            ..all
+        };
+
+        let rebuilt = with_detached_lines(occurrences, lookups, Some(&read), to_line);
+
+        assert_eq!(
+            rebuilt[0].exception_lines
+                == ExceptionLines::Unavailable {
+                    reason: MissingReason::ReadCapped
+                },
+            capped
+        );
+    }
+
+    #[test]
+    fn a_read_holding_only_other_times_of_its_container_does_not_rebuild_it() {
+        let (occurrences, lookups, all) = one_lookup();
+        let original_lines = occurrences[0].lines.clone();
+        let start = occurrences[0].first_at;
+        let elsewhere = GcpRead {
+            entries: all
+                .entries
+                .into_iter()
+                .map(|entry| LogEntry {
+                    timestamp: start - chrono::Duration::minutes(10),
+                    ..entry
+                })
+                .collect(),
+            ..all
+        };
+
+        let rebuilt = with_detached_lines(occurrences, lookups, Some(&elsewhere), to_line);
+
+        assert_eq!(
+            rebuilt[0].exception_lines,
+            ExceptionLines::Unavailable {
+                reason: MissingReason::OwnLinesNotInRead
+            }
+        );
+        assert_eq!(rebuilt[0].lines, original_lines);
+    }
+
+    #[test]
+    fn detached_frames_without_the_exception_line_keep_the_original_and_say_so() {
+        let (occurrences, lookups, all) = one_lookup();
+        let original = occurrences[0].clone();
+        let without_exception = GcpRead {
+            entries: all
+                .entries
+                .into_iter()
+                .filter(|entry| {
+                    entry.severity.is_some()
+                        || entry.text_payload.as_deref().is_some_and(|text| {
+                            text.lines().all(|line| {
+                                line.is_empty() || line.starts_with(char::is_whitespace)
+                            })
+                        })
+                })
+                .collect(),
+            ..all
+        };
+
+        let rebuilt = with_detached_lines(occurrences, lookups, Some(&without_exception), to_line);
+
+        assert_eq!(
+            rebuilt[0],
+            Occurrence {
+                exception_lines: ExceptionLines::Unavailable {
+                    reason: MissingReason::ExceptionNotInRead
+                },
+                ..original
+            }
+        );
+    }
+
     #[test]
     fn a_quote_in_a_label_stays_inside_its_string() {
         let window = Window {
@@ -467,9 +566,7 @@ mod tests {
 
         assert_eq!(
             lookups(&occurrences_in(&filtered), &HashMap::new()),
-            vec![Lookup::Unavailable(
-                "hub fetches the lines naming an exception only for GKE container logs".to_string()
-            )]
+            vec![Lookup::Unavailable(MissingReason::NotGkeContainer)]
         );
     }
 

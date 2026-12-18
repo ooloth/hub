@@ -19,13 +19,63 @@ pub enum ExceptionLines {
     /// its exception line, or it came from a service that does not log such lines apart, such as
     /// Loki.
     InRead,
-    /// They were logged apart from the traceback, and hub fetched them and put them back.
+    /// Hub fetched the line naming its exception from apart from the traceback and put it back.
     Fetched,
-    /// They were logged apart from the traceback, and hub could not fetch them.
+    /// It lacks the line naming its exception, and hub could not put it back.
     Unavailable {
-        /// Why not, as the detail pane says it.
-        reason: String,
+        /// Why not.
+        reason: MissingReason,
     },
+}
+
+/// Why hub could not put back the line naming an occurrence's exception.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MissingReason {
+    /// It was written by something other than a GKE container, where hub does not look.
+    NotGkeContainer,
+    /// More occurrences in the read needed one than hub reads them for in a pass.
+    OverWindowLimit {
+        /// The most occurrences a query reads them for.
+        max: usize,
+    },
+    /// The read for them failed.
+    ReadFailed,
+    /// The read for them stopped at its cap before reaching this occurrence.
+    ReadCapped,
+    /// The read for them returned none of this occurrence's own lines.
+    OwnLinesNotInRead,
+    /// The read for them returned no line naming the exception.
+    ExceptionNotInRead,
+}
+
+impl std::fmt::Display for MissingReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotGkeContainer => {
+                write!(f, "hub looks for these lines only in GKE container logs.")
+            }
+            Self::OverWindowLimit { max } => write!(
+                f,
+                "hub looks for these lines for at most {max} occurrences a query each pass."
+            ),
+            Self::ReadFailed => write!(
+                f,
+                "the read for these lines failed; the daemon log's notes say why."
+            ),
+            Self::ReadCapped => write!(
+                f,
+                "the read for these lines reached its cap before this occurrence."
+            ),
+            Self::OwnLinesNotInRead => write!(
+                f,
+                "the read for these lines did not return this occurrence."
+            ),
+            Self::ExceptionNotInRead => write!(
+                f,
+                "the read for these lines found no line naming the exception."
+            ),
+        }
+    }
 }
 
 impl Occurrence {
@@ -120,6 +170,35 @@ fn text_of(body: LineBody) -> UntrustedText {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[rstest::rstest]
+    #[case::not_gke(
+        MissingReason::NotGkeContainer,
+        "hub looks for these lines only in GKE container logs."
+    )]
+    #[case::over_limit(
+        MissingReason::OverWindowLimit { max: 40 },
+        "hub looks for these lines for at most 40 occurrences a query each pass."
+    )]
+    #[case::read_failed(
+        MissingReason::ReadFailed,
+        "the read for these lines failed; the daemon log's notes say why."
+    )]
+    #[case::read_capped(
+        MissingReason::ReadCapped,
+        "the read for these lines reached its cap before this occurrence."
+    )]
+    #[case::own_lines(
+        MissingReason::OwnLinesNotInRead,
+        "the read for these lines did not return this occurrence."
+    )]
+    #[case::exception(
+        MissingReason::ExceptionNotInRead,
+        "the read for these lines found no line naming the exception."
+    )]
+    fn each_reason_reads_as_one_sentence(#[case] reason: MissingReason, #[case] expected: &str) {
+        assert_eq!(reason.to_string(), expected);
+    }
     use crate::monitoring::logs::entries::StreamKey;
 
     fn at(micros: i64) -> DateTime<Utc> {

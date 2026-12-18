@@ -23,12 +23,23 @@ pub const READ_CAP: usize = 10_000;
 /// the most windows a read asks for, `gcp_detached_lines::MAX_WINDOWS`, hold about 3,200.
 const DETACHED_READ_CAP: usize = 5_000;
 
+/// What an environment's GCP queries found.
+#[derive(Debug, Default)]
+pub struct GcpFindings {
+    /// Each kind of error the queries found.
+    pub kinds: Vec<LogErrorKind>,
+    /// Faults the queries recovered from, such as a failed read for exception lines, each in a
+    /// few words. They quote outside text, so they are redacted before anything writes them.
+    pub notes: Vec<String>,
+}
+
 /// Queries GCP Logging for each configured query and returns each kind of error it found.
 ///
 /// # Errors
-/// Returns an error if `gcloud` exits non-zero or its output cannot be parsed.
-pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
-    let mut results = Vec::new();
+/// Returns an error if a query's own `gcloud` read fails or its output cannot be parsed; a failed
+/// read for exception lines is a note instead, and the examples it affects say so.
+pub async fn run(env: &GcpEnv) -> Result<GcpFindings> {
+    let mut findings = GcpFindings::default();
 
     for query in &env.queries {
         let read =
@@ -57,18 +68,26 @@ pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
                     &query.lookback,
                     DETACHED_READ_CAP,
                 )
-                .await
-                .map_err(|error| format!("{error:#}"));
-                gcp_detached_lines::with_detached_lines(occurrences, lookups, &fetched, |entry| {
-                    line_for_entry(entry, &query.message_field)
-                })
+                .await;
+                if let Err(error) = &fetched {
+                    findings.notes.push(format!(
+                        "the read for exception lines of \"{}\" failed: {error:#}",
+                        query.title
+                    ));
+                }
+                gcp_detached_lines::with_detached_lines(
+                    occurrences,
+                    lookups,
+                    fetched.as_ref().ok(),
+                    |entry| line_for_entry(entry, &query.message_field),
+                )
             }
         };
         let kinds = kinds_from(env, query, occurrences, read.coverage, &url, Utc::now());
-        results.extend(kinds);
+        findings.kinds.extend(kinds);
     }
 
-    Ok(results)
+    Ok(findings)
 }
 
 /// The occurrences one query's read holds, without those its cap cut through.
