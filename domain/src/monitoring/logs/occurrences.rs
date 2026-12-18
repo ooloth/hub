@@ -34,6 +34,10 @@ pub struct Occurrence {
     pub record_message: Option<UntrustedText>,
     /// Whether it holds the lines naming its exception.
     pub exception_lines: ExceptionLines,
+    /// The line naming the exception its last traceback section ends in, whether or not that line
+    /// is among the lines kept. None when the last section has no such line, or it holds no
+    /// traceback.
+    pub final_exception_line: Option<UntrustedText>,
 }
 
 impl Occurrence {
@@ -90,6 +94,25 @@ fn is_frame(text: &str) -> bool {
         .is_some_and(|first| first.starts_with("  File \""))
 }
 
+/// The line naming the exception the last traceback section in `lines` ends in, as
+/// [`Occurrence::final_exception_line`] holds it.
+#[must_use]
+pub fn final_exception_line(lines: &[UntrustedText]) -> Option<UntrustedText> {
+    lines.iter().fold(None, ending_after)
+}
+
+/// The final exception line once `text` follows lines whose final exception line is `found`. A
+/// traceback's first line opens a new section with none yet; a plain line names one.
+fn ending_after(found: Option<UntrustedText>, text: &UntrustedText) -> Option<UntrustedText> {
+    text.expose()
+        .lines()
+        .fold(found, |found, line| match LineShape::of(line) {
+            LineShape::TracebackStart => None,
+            LineShape::Plain => Some(UntrustedText::new(line)),
+            LineShape::ChainMarker | LineShape::Continuation => found,
+        })
+}
+
 /// An occurrence still being read, and whether a traceback in it is still open.
 #[derive(Debug)]
 enum Open {
@@ -109,6 +132,7 @@ impl Open {
             line_count: 1,
             record_message: None,
             exception_lines: ExceptionLines::InRead,
+            final_exception_line: ending_after(None, text),
         };
         match (LineShape::of(text.expose()), is_frame(text.expose())) {
             (LineShape::TracebackStart, _) | (LineShape::Continuation, true) => {
@@ -155,6 +179,7 @@ impl Open {
         let mut occurrence = self.into_occurrence();
         occurrence.last_at = at;
         occurrence.line_count += 1;
+        occurrence.final_exception_line = ending_after(occurrence.final_exception_line, text);
         if occurrence.lines.len() < MAX_OCCURRENCE_LINES {
             occurrence.lines.push(text.clone());
         }
@@ -201,6 +226,7 @@ pub fn assemble(lines: Vec<LogLine>) -> Vec<Occurrence> {
                 occurrences.push(Occurrence {
                     record_message: Some(message),
                     exception_lines: ExceptionLines::InRead,
+                    final_exception_line: None,
                     ..Open::start(&line.stream, line.at, &entry).into_occurrence()
                 });
                 None

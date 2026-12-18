@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::entries::{LineBody, LogLine};
-use super::occurrences::{LineShape, Occurrence, MAX_OCCURRENCE_LINES};
+use super::occurrences::{final_exception_line, LineShape, Occurrence, MAX_OCCURRENCE_LINES};
 use crate::untrusted::UntrustedText;
 
 /// Whether an occurrence holds the lines naming its exception.
@@ -33,24 +33,13 @@ impl Occurrence {
     /// section: the shape a severity filter leaves when the rest was logged apart.
     #[must_use]
     pub fn lacks_exception_line(&self) -> bool {
-        if self.record_message.is_some() {
+        if self.record_message.is_some() || self.final_exception_line.is_some() {
             return false;
         }
-        let shapes: Vec<LineShape> = self
-            .lines
+        self.lines
             .iter()
-            .flat_map(|text| text.expose().lines().map(LineShape::of).collect::<Vec<_>>())
-            .collect();
-        match shapes
-            .iter()
-            .rposition(|shape| *shape == LineShape::TracebackStart)
-        {
-            Some(last_start) => !shapes
-                .iter()
-                .skip(last_start + 1)
-                .any(|shape| *shape == LineShape::Plain),
-            None => false,
-        }
+            .flat_map(|text| text.expose().lines())
+            .any(|line| LineShape::of(line) == LineShape::TracebackStart)
     }
 }
 
@@ -111,11 +100,13 @@ pub fn rejoin(occurrence: &Occurrence, own: Vec<LogLine>, detached: Vec<LogLine>
     );
 
     let line_count = lines.len();
+    let final_exception_line = final_exception_line(&lines);
     lines.truncate(MAX_OCCURRENCE_LINES);
     Occurrence {
         lines,
         line_count,
         exception_lines: ExceptionLines::Fetched,
+        final_exception_line,
         ..occurrence.clone()
     }
 }
@@ -152,6 +143,12 @@ mod tests {
             line_count: lines.len(),
             record_message: None,
             exception_lines: ExceptionLines::InRead,
+            final_exception_line: crate::monitoring::logs::occurrences::final_exception_line(
+                &lines
+                    .iter()
+                    .map(|l| UntrustedText::new(*l))
+                    .collect::<Vec<_>>(),
+            ),
         }
     }
 

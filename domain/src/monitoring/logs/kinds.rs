@@ -13,10 +13,12 @@ pub struct KindName(UntrustedText);
 impl KindName {
     /// The name of `occurrence`.
     ///
-    /// A structured record is named by its message. A message logged before a traceback names it. A traceback written with no message is
-    /// named by its last exception line, the outermost exception in its chain, or by its first
-    /// line when no exception line reached the log. A Python warning drops the file and line it
-    /// was raised at, so it reads `DeprecationWarning: …`.
+    /// A structured record is named by its message, and a message logged before a traceback names
+    /// it. A traceback written with no message, or the rest of one whose first line is missing, is
+    /// named by the line naming the exception it ends in, the outermost in its chain. When that
+    /// line never reached the log, it is named by the last exception line it does hold, or by its
+    /// first line. A Python warning drops the file and line it was raised at, so it reads
+    /// `DeprecationWarning: …`.
     #[must_use]
     pub fn of(occurrence: &Occurrence) -> Self {
         if let Some(message) = &occurrence.record_message {
@@ -27,8 +29,13 @@ impl KindName {
             .first()
             .and_then(|text| text.expose().lines().next())
             .unwrap_or("");
-        let name = if head.starts_with("Traceback (most recent call last):") {
-            last_exception_line(occurrence).unwrap_or(head)
+        let is_traceback =
+            head.starts_with("Traceback (most recent call last):") || head.starts_with("  File \"");
+        let name = if is_traceback {
+            match &occurrence.final_exception_line {
+                Some(line) => return Self(line.clone()),
+                None => last_exception_line(occurrence).unwrap_or(head),
+            }
         } else {
             without_warning_location(head)
         };
@@ -166,6 +173,12 @@ mod tests {
             line_count: lines.len(),
             record_message: None,
             exception_lines: crate::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            final_exception_line: crate::monitoring::logs::occurrences::final_exception_line(
+                &lines
+                    .iter()
+                    .map(|l| UntrustedText::new(*l))
+                    .collect::<Vec<_>>(),
+            ),
         }
     }
 
@@ -198,6 +211,50 @@ mod tests {
             name,
             "requests.exceptions.ConnectionError: Max retries exceeded"
         );
+    }
+
+    fn assembled(lines: &[&str]) -> Occurrence {
+        let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let mut occurrences = crate::monitoring::logs::occurrences::assemble(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, line)| crate::monitoring::logs::entries::LogLine {
+                    at: at + chrono::Duration::microseconds(i64::try_from(i).unwrap()),
+                    stream: StreamKey::new("pod-a"),
+                    body: crate::monitoring::logs::entries::LineBody::Text(UntrustedText::new(
+                        *line,
+                    )),
+                })
+                .collect(),
+        );
+        assert_eq!(occurrences.len(), 1);
+        occurrences.remove(0)
+    }
+
+    #[test]
+    fn a_traceback_longer_than_the_lines_kept_is_named_by_its_exception() {
+        let mut lines = vec!["Traceback (most recent call last):"];
+        lines.extend(std::iter::repeat_n("  File \"a.py\", line 1, in f", 250));
+        lines.push("ValueError: outermost");
+        let occurrence = assembled(&lines);
+
+        assert_eq!(
+            KindName::of(&occurrence).text().expose(),
+            "ValueError: outermost"
+        );
+        assert!(!occurrence.lacks_exception_line());
+    }
+
+    #[test]
+    fn frames_without_their_traceback_line_are_named_by_their_exception() {
+        let occurrence = assembled(&[
+            "  File \"b.py\", line 2, in g",
+            "    raise ValueError(\"bad\")",
+            "ValueError: bad",
+        ]);
+
+        assert_eq!(KindName::of(&occurrence).text().expose(), "ValueError: bad");
     }
 
     #[test]

@@ -1719,6 +1719,9 @@ mod tests {
             line_count: 5,
             record_message: None,
             exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            final_exception_line: Some(domain::UntrustedText::new(
+                "requests.exceptions.ConnectionError: Max retries exceeded",
+            )),
         }
         };
         let coverage = domain::monitoring::logs::entries::Coverage::Capped {
