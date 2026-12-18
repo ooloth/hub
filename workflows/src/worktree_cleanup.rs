@@ -22,7 +22,8 @@ const PROCESS_LISTING_TIMEOUT: Duration = Duration::from_secs(10);
 /// calls this through `hub-tui`, and so does a launch whose window failed to open.
 ///
 /// # Errors
-/// Returns an error when the clone's lock cannot be taken by `deadline`.
+/// Returns an error when the clone's lock cannot be taken by `deadline`, or git cannot be run to
+/// remove the worktree.
 pub async fn remove_worktree_if_unused(
     bare: &Path,
     worktree: &Path,

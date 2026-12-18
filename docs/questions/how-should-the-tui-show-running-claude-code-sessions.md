@@ -110,8 +110,8 @@ into a decision record._
 - *Built* (`domain::Disposition` and `domain::AgentStatus`,
   `ui/tui/src/display/format.rs::with_review_state`): a pull request's row shows the state of its
   `review-code` session (`Disposition::row_text`, `AgentStatus::label`) rather than a row of its
-  own. In tmux every review skill on a pull request shares that window, so any review session shows
-  its state there; an `i` investigation shows none. From a pull request's row, `s` brings that pull request's review
+  own. In tmux every review skill on a pull request shares that window, so any open review session
+  reads `agent session open` there; an `i` investigation shows none. From a pull request's row, `s` brings that pull request's review
   or investigation window to the front (decision 038), which is the attach action options A and B
   need. A session whose pull request has left the list is still tracked and counted, but
   has no row, so `s` cannot reach it.

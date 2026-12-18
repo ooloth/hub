@@ -234,10 +234,9 @@ pub(crate) enum CloneUpdates {
     NotRunYet,
     /// Every project's clone and worktrees were updated.
     Fine,
-    /// These projects' clones or worktrees were not updated, each with why: the first, and any
-    /// others.
+    /// These projects' clones or worktrees were not updated.
     Failed {
-        /// The first project that failed.
+        /// The first project that failed, in `hub.toml`'s order.
         first: workflows::fetch::CloneUpdateFailure,
         /// The projects after it that failed too.
         rest: Vec<workflows::fetch::CloneUpdateFailure>,

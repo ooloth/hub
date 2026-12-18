@@ -7,8 +7,7 @@ use anyhow::{anyhow, Result};
 use domain::profile::Profile;
 use domain::AutoReviewSwitch;
 
-/// The environment variable that lets a development TUI start review sessions on its own, or
-/// stops any TUI from starting them.
+/// The environment variable [`AutoReviewSwitch`] is read from.
 pub const HUB_AUTO_REVIEW: &str = "HUB_AUTO_REVIEW";
 
 /// Whether this process starts review sessions on its own, from `profile` and `HUB_AUTO_REVIEW`.

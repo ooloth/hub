@@ -3,11 +3,11 @@ use std::fmt;
 use crate::publishing_call::{classify, gh_invocations, is_operator, PublishKind, PublishingCall};
 use crate::shell_words::{ShellWords, Word};
 
-/// A command a session runs that sends something to another system, so an automatic session waits
-/// for my keypress before it runs (decision 036).
+/// A command a session runs that sends something to another system, or that hub cannot show sends
+/// nothing, so an automatic session waits for my keypress before it runs (decision 036).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OutboundCall {
-    /// A `gh` call, named by its group and action as written, such as `pr ready`.
+    /// A `gh` call, named by its first two words as written, such as `pr ready`.
     Gh {
         /// The group and action as the command wrote them.
         action: String,
@@ -29,7 +29,7 @@ impl fmt::Display for OutboundCall {
             Self::GitPush => write!(f, "`git push`"),
             Self::Http(program) => write!(f, "`{program}` with a body or a write method"),
             Self::Acli => write!(f, "an `acli` call that changes something"),
-            Self::PostingScript(script) => write!(f, "`{script}`, which posts to GitHub"),
+            Self::PostingScript(script) => write!(f, "`{script}`, which writes to GitHub"),
         }
     }
 }

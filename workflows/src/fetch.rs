@@ -5,8 +5,7 @@
 //!
 //! A PR worktree is removed when its remote head branch is deleted, and an
 //! investigation worktree by its window's command when the agent exits, each
-//! only when nothing in it would be lost (`crate::worktree_cleanup`), as is the
-//! worktree of a launch whose window failed to open.
+//! only when nothing in it would be lost (`crate::worktree_cleanup`).
 //! See `docs/architecture/worktrees.md`.
 
 use crate::clone_lock::{LockedClone, GIT_LOCAL_TIMEOUT, LOCK_WAIT};
@@ -93,8 +92,8 @@ async fn run_in(
 }
 
 /// How many projects one update fetches at once. Each clone has its own lock, so they never wait
-/// on each other, and a stalled network then delays the report by about one fetch's limit rather
-/// than one per project.
+/// on each other, and a stalled network delays the report by one fetch's limit per four projects
+/// rather than one per project.
 const PROJECTS_AT_ONCE: usize = 4;
 
 fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
@@ -404,7 +403,6 @@ async fn remote_heads(clone: &LockedClone, deadline: Deadline) -> Result<Vec<Str
         .collect())
 }
 
-/// Removes each worktree whose branch is gone from origin, when nothing in it would be lost.
 /// The pull request number a `pr-<N>` branch, as hub names one, was made for.
 fn pull_request_number(branch: &str) -> Option<u32> {
     branch.strip_prefix("pr-")?.parse().ok()
@@ -432,6 +430,7 @@ async fn fetch_pull_request_head(
     }
 }
 
+/// Removes each worktree whose branch is gone from origin, when nothing in it would be lost.
 /// `known_heads` are commits origin held before the fetch pruned its deleted branches, which
 /// count as pushed.
 async fn clean_merged_worktrees(
@@ -500,16 +499,17 @@ async fn clean_merged_worktrees(
                 .cloned()
                 .chain(pull_head.clone())
                 .collect();
-            let _ = crate::worktree_cleanup::remove_if_unused(
+            let decided = crate::worktree_cleanup::remove_if_unused(
                 clone,
                 Path::new(&wt_path),
                 &also_pushed,
                 deadline,
             )
-            .await?;
+            .await;
             if let Some(pull_head) = pull_head {
                 let _ = clone.git(&["update-ref", "-d", &pull_head], local()).await;
             }
+            let _ = decided?;
         }
     }
 
@@ -713,9 +713,8 @@ mod tests {
         }
     }
 
-    /// Projects are fetched together, so a network that stalls every fetch delays the report by
-    /// about one fetch's limit, not one per project. Each fetch records that it started, then waits
-    /// for the others to start, and says when it found itself alone.
+    /// Projects are fetched together, so a network that stalls every fetch does not delay the
+    /// report by one fetch's limit per project.
     #[tokio::test]
     async fn the_update_fetches_projects_together() {
         let tmp = tempfile::tempdir().unwrap();

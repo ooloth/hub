@@ -159,8 +159,7 @@ fn off_reason(switch: AutoReviewSwitch, rules: &AutoReviewRules) -> Option<OffRe
 ///
 /// While starts are paused or ready, each request's disposition comes from [`verdict`], and the
 /// gate decides only whether an eligible request starts, queues or is left for me. Off or
-/// starting up, no request has one. A pause only keeps the requests that could start from
-/// starting.
+/// starting up, no request has one.
 ///
 /// # Panics
 /// Panics if an assertion in `check` fails, which only a bug here can cause.

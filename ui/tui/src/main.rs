@@ -117,8 +117,9 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Claude Code runs the hook before each Bash or MCP call an automatic session makes (decision
-    // 036), so both commands answer before anything else loads.
+    // Neither subcommand needs the configuration or credentials, and Claude Code runs the hook
+    // before each Bash or MCP call an automatic session makes (decision 036), so both run before
+    // either loads.
     match <arguments::Arguments as clap::Parser>::parse().command {
         Some(arguments::Command::AskBeforeSending) => {
             return investigations::unattended::run_hook();

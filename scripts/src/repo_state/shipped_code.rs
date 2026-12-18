@@ -53,7 +53,8 @@ pub(super) fn code_lines_matching(
 }
 
 /// The index of the last line of the item the `#[cfg(test)]` at `attribute` gates, read from the
-/// layout `cargo fmt` gives it: an item whose line ends in `;` or `}` is that line, and any other
+/// layout `cargo fmt` gives it: an item whose line ends in `;`, `,` or `}`, such as a field, is
+/// that line, and any other
 /// item ends at the next line holding only a closing brace at the attribute's indent.
 fn end_of_test_only_item(lines: &[&str], attribute: usize) -> usize {
     let indent_of = |line: &str| line.len() - line.trim_start().len();
@@ -73,7 +74,7 @@ fn end_of_test_only_item(lines: &[&str], attribute: usize) -> usize {
         return no_end();
     };
     let item_line = item_line.trim_end();
-    if item_line.ends_with(';') || item_line.ends_with('}') {
+    if item_line.ends_with(';') || item_line.ends_with(',') || item_line.ends_with('}') {
         return item;
     }
     match rest
@@ -134,12 +135,18 @@ mod tests {
     }
 
     #[test]
+    fn a_test_only_field_is_skipped_and_the_code_after_it_read() {
+        let source = "struct S {\n    #[cfg(test)]\n    probe: u8,\n    real: u8,\n}\n\nfn real() {\n    HIT\n}\n";
+        assert_eq!(lines_naming(source, "HIT"), vec![8]);
+    }
+
+    #[test]
     #[should_panic(expected = "line 1")]
     fn a_test_only_block_with_no_closing_line_panics() {
         let _ = lines_naming("#[cfg(test)]\nmod tests {\n    HIT\n", "HIT");
     }
 
-    /// The real files whose early test-only items once stopped the scan are read to the end.
+    /// Real files with an early test-only item are read past it.
     #[test]
     fn the_scan_reads_past_early_test_only_items_in_real_files() {
         let read = |path: &str, word: &str| {

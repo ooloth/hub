@@ -258,7 +258,7 @@ fn write_supporting_data(data: &SupportingData) -> Result<PathBuf> {
 /// The worktree's only other cleanup is the command its window runs once the agent exits, and
 /// a window that failed to open never runs it. A window that timed out can still open and write
 /// to the worktree, so it goes the same way as every other worktree: removed only when nothing in
-/// it would be lost, within the time the launch kept back for this. What is kept or could not be
+/// it would be lost, within a budget of its own as long as the time a launch keeps back. What is kept or could not be
 /// removed is added to the error, so the status bar names what was left behind.
 async fn discard(
     err: anyhow::Error,
@@ -359,8 +359,7 @@ pub(crate) async fn open_in_octo(
 }
 
 /// Opens `shell` in a window for `activity` on PR `number`, in the PR's worktree, or brings the
-/// window into view when it is already open. The terminal calls block, so they run on a blocking
-/// thread.
+/// window into view when it is already open.
 async fn open_pr_tool(
     project: &config::Project,
     number: u64,
@@ -508,7 +507,7 @@ mod tests {
         );
     }
 
-    /// A launch whose window never opened removes the supporting-data file it wrote, and the
+    /// A launch whose window failed to open removes the supporting-data file it wrote, and the
     /// status bar still says why the window didn't open.
     #[tokio::test]
     async fn a_launch_that_could_not_open_removes_its_supporting_data() {
