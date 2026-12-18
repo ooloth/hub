@@ -285,8 +285,13 @@ pub(crate) fn handle_msg(app: &mut App, msg: Msg) -> Result<Vec<Effect>> {
         }
         Msg::ClonesUpdated(result) => {
             app.data.clone_updates = match result {
-                Ok(failures) if failures.is_empty() => crate::state::app::CloneUpdates::Fine,
-                Ok(failures) => crate::state::app::CloneUpdates::Failed(failures),
+                Ok(failures) => match failures.split_first() {
+                    None => crate::state::app::CloneUpdates::Fine,
+                    Some((first, rest)) => crate::state::app::CloneUpdates::Failed {
+                        first: first.clone(),
+                        rest: rest.to_vec(),
+                    },
+                },
                 Err(reason) => crate::state::app::CloneUpdates::Unavailable(reason),
             };
             Ok(vec![])
@@ -2236,7 +2241,10 @@ mod tests {
         let _ = handle_msg(&mut app, Msg::ClonesUpdated(Ok(vec![clone_failure("hub")]))).unwrap();
         assert_eq!(
             app.data.clone_updates,
-            crate::state::app::CloneUpdates::Failed(vec![clone_failure("hub")])
+            crate::state::app::CloneUpdates::Failed {
+                first: clone_failure("hub"),
+                rest: vec![],
+            }
         );
         let _ = handle_msg(&mut app, Msg::ClonesUpdated(Ok(vec![]))).unwrap();
         assert_eq!(

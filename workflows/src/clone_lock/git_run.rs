@@ -40,7 +40,7 @@ pub(super) async fn git(args: &[&str], limit: Duration) -> Result<Output> {
 }
 
 /// The git subcommand `args` run, past the `-C` and `-c` options before it.
-fn subcommand<'a>(args: &[&'a str]) -> &'a str {
+fn subcommand(args: &[&str]) -> String {
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match *word {
@@ -48,10 +48,10 @@ fn subcommand<'a>(args: &[&'a str]) -> &'a str {
                 let _value = words.next();
             }
             option if option.starts_with('-') => {}
-            name => return name,
+            name => return name.to_string(),
         }
     }
-    "(no subcommand)"
+    "(no subcommand)".to_string()
 }
 
 /// Kills git's whole process group when dropped, unless git has already exited. Dropped when the

@@ -205,29 +205,23 @@ pub(crate) async fn launch(
 pub(crate) const REMOVE_WORKTREE_ARG: &str = "remove-worktree-if-unused";
 
 /// Removes the worktree `path` from the clone `bare` when nothing in it would be lost and returns
-/// `true`, or prints why it was kept and returns `false`, as the window's cleanup command runs it once its agent exits.
-///
-/// # Errors
-/// Returns an error when the arguments are missing; a worktree that could not be checked or
-/// removed is kept and reported, not an error.
+/// `true`, or prints why it was kept and returns `false`, as the window's cleanup command runs it
+/// once its agent exits. A worktree that could not be checked or removed is kept and reported.
 #[allow(clippy::print_stdout)] // the window shows this line before it closes, and no TUI runs here
-pub(crate) async fn remove_worktree_if_unused(args: &[String]) -> Result<bool> {
-    let [bare, path] = args else {
-        anyhow::bail!("{REMOVE_WORKTREE_ARG} takes the bare clone and the worktree");
-    };
+pub(crate) async fn remove_worktree_if_unused(bare: &Path, path: &Path) -> bool {
     let why = match workflows::worktree_cleanup::remove_worktree_if_unused(
-        Path::new(bare),
-        Path::new(path),
+        bare,
+        path,
         workflows::deadline::Deadline::unbounded(),
     )
     .await
     {
-        Ok(domain::KeepOrRemove::Remove) => return Ok(true),
+        Ok(domain::KeepOrRemove::Remove) => return true,
         Ok(domain::KeepOrRemove::Keep(why)) => why.to_string(),
         Err(err) => format!("hub could not remove it: {err:#}"),
     };
-    println!("hub kept {path}: {why}.");
-    Ok(false)
+    println!("hub kept {}: {why}.", path.display());
+    false
 }
 
 /// What checking a launch's window found: one already open, or a vacant one to open.
@@ -330,25 +324,17 @@ pub(crate) async fn open_in_lazygit(
     authorship: &domain::Authorship,
     head_branch: &str,
 ) -> Result<WindowPlace> {
-    let vacant = match claim(
-        &domain::InvestigationWindow::pr(
-            &project.window_project(),
-            number,
-            authorship,
-            domain::PrWindowActivity::Lazygit,
-        ),
+    let activity = domain::PrWindowActivity::Lazygit;
+    open_pr_tool(
+        project,
+        number,
+        authorship,
+        head_branch,
+        activity,
         "opening lazygit",
-    )? {
-        WindowClaim::Reused(place) => return Ok(place),
-        WindowClaim::Vacant(vacant) => vacant,
-    };
-
-    let bare = synced_clone(project)?;
-    let cwd = workflows::fetch::ensure_pr_worktree(&bare, number, head_branch, launch_deadline())
-        .await
-        .context("Failed to create PR worktree")?;
-
-    vacant.open(Some(&cwd), &[], "lazygit")
+        "lazygit".to_string(),
+    )
+    .await
 }
 
 pub(crate) async fn open_in_octo(
@@ -357,15 +343,38 @@ pub(crate) async fn open_in_octo(
     authorship: &domain::Authorship,
     head_branch: &str,
 ) -> Result<WindowPlace> {
-    let vacant = match claim(
-        &domain::InvestigationWindow::pr(
-            &project.window_project(),
-            number,
-            authorship,
-            domain::PrWindowActivity::Octo,
-        ),
+    let shell = format!("NVIM_APPNAME=nvim-ide nvim +'Octo pr edit {number}'");
+    let activity = domain::PrWindowActivity::Octo;
+    open_pr_tool(
+        project,
+        number,
+        authorship,
+        head_branch,
+        activity,
         "opening in neovim",
-    )? {
+        shell,
+    )
+    .await
+}
+
+/// Opens `shell` in a window for `activity` on PR `number`, in the PR's worktree, or brings the
+/// window into view when it is already open. The terminal calls block, so they run on a blocking
+/// thread.
+async fn open_pr_tool(
+    project: &config::Project,
+    number: u64,
+    authorship: &domain::Authorship,
+    head_branch: &str,
+    activity: domain::PrWindowActivity,
+    what: &'static str,
+    shell: String,
+) -> Result<WindowPlace> {
+    let window =
+        domain::InvestigationWindow::pr(&project.window_project(), number, authorship, activity);
+    let vacant = match tokio::task::spawn_blocking(move || claim(&window, what))
+        .await
+        .context("checking the window stopped")??
+    {
         WindowClaim::Reused(place) => return Ok(place),
         WindowClaim::Vacant(vacant) => vacant,
     };
@@ -375,11 +384,9 @@ pub(crate) async fn open_in_octo(
         .await
         .context("Failed to create PR worktree")?;
 
-    vacant.open(
-        Some(&cwd),
-        &[],
-        &format!("NVIM_APPNAME=nvim-ide nvim +'Octo pr edit {number}'"),
-    )
+    tokio::task::spawn_blocking(move || vacant.open(Some(&cwd), &[], &shell))
+        .await
+        .context("opening the window stopped")?
 }
 
 async fn resolve_worktree(
@@ -514,6 +521,22 @@ mod tests {
         assert!(!path.exists(), "{} is still there", path.display());
         assert_eq!(format!("{err:#}"), "rex window new failed");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every wait inside a launch stops in time to leave the launch time to tidy up and report
+    /// before it is given up.
+    #[test]
+    fn a_launch_keeps_back_time_to_report_before_it_is_given_up() {
+        let left = launch_deadline().limit(std::time::Duration::MAX);
+        let expected = domain::LAUNCH_GIVE_UP.checked_sub(TIME_TO_REPORT).unwrap();
+        assert!(
+            left <= expected
+                && left
+                    > expected
+                        .checked_sub(std::time::Duration::from_secs(1))
+                        .unwrap(),
+            "{left:?}"
+        );
     }
 
     /// A bare clone with a fresh detached worktree, as a launch makes one.

@@ -20,6 +20,7 @@
   ansi-to-tui = "8"
   anyhow = "1"
   chrono = "0.4"
+  clap = { version = "4", features = ["derive"] }
   clients = { path = "../../clients" }
   config = { path = "../../config" }
   # The crossterm version ratatui depends on (0.29 for ratatui 0.30). deny.toml rejects a second

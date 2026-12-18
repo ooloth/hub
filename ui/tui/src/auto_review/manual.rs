@@ -91,7 +91,7 @@ pub(crate) fn start_by_hand(
     review: PrReview,
     key: crate::input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(authorship) = crate::authorship(
         app,
         config,
@@ -120,8 +120,8 @@ pub(crate) fn start_by_hand(
         session,
         &label,
     );
-    let recording = match &record {
-        None => None,
+    let recording = match record {
+        None => PressRecording::NotRecorded,
         Some(record) => match hand_start(
             app.data.auto_review.dispositions.get(&record.key.signal),
             app.data.in_flight.contains_key(&record.key),
@@ -131,21 +131,35 @@ pub(crate) fn start_by_hand(
                 app.ui.flash = Some(already_starting(&record.key.signal));
                 return;
             }
-            start => Some((record.clone(), start)),
+            HandStart::Unrecorded => PressRecording::Unrecordable,
+            HandStart::Record(replace) => PressRecording::Claim { record, replace },
         },
     };
     let profile = app.profile;
-    let config = std::sync::Arc::clone(keys.config);
+    let config = std::sync::Arc::clone(&keys.config);
     let target = target.clone();
     let shown_label = window.label().as_str().to_string();
     crate::key_launch::spawn(
         app,
-        keys.launched,
+        &keys.launched,
         shown_label,
         press(
             recording, profile, config, target, review, project, window, key,
         ),
     );
+}
+
+/// Whether a `v` press records its session, once the loop has ruled out a start already running.
+enum PressRecording {
+    /// The press is not for a pending request, or not for `review-code`, so nothing is recorded.
+    NotRecorded,
+    /// The record has another shape, so the session opens unrecorded.
+    Unrecordable,
+    /// The press claims this row, replacing it as `replace` allows.
+    Claim {
+        record: domain::NewSession,
+        replace: store::agent_sessions::Replace,
+    },
 }
 
 /// The part of a `v` press that waits on other programs: the claim on the row, the launch and
@@ -155,7 +169,7 @@ pub(crate) fn start_by_hand(
     reason = "each argument is one part of the launch it opens, and the key press that asked for it"
 )]
 async fn press(
-    recording: Option<(domain::NewSession, HandStart)>,
+    recording: PressRecording,
     profile: domain::profile::Profile,
     config: std::sync::Arc<config::Config>,
     target: PrReviewTarget,
@@ -165,8 +179,8 @@ async fn press(
     key: crate::input::KeyPress,
 ) -> Option<String> {
     let (conn, claimed, mut unrecorded) = match recording {
-        None => (None, None, None),
-        Some((_, HandStart::Unrecorded)) => (
+        PressRecording::NotRecorded => (None, None, None),
+        PressRecording::Unrecordable => (
             None,
             None,
             Some(format!(
@@ -174,7 +188,7 @@ async fn press(
                 store::agent_sessions::OTHER_SHAPE
             )),
         ),
-        Some((record, HandStart::Record(replace))) => {
+        PressRecording::Claim { record, replace } => {
             let claimed = tokio::task::spawn_blocking(move || {
                 let conn = store::status_cache::connect(profile)?;
                 let claim = store::agent_sessions::claim(&conn, &record, Utc::now(), replace);
@@ -202,9 +216,6 @@ async fn press(
                     Some(format!("this session is not recorded: {err}")),
                 ),
             }
-        }
-        Some((_, HandStart::AlreadyStarting)) => {
-            unreachable!("a press whose request is starting opens nothing")
         }
     };
     let recorded_as = claimed

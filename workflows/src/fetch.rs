@@ -64,17 +64,38 @@ async fn run_in(
     tokio::fs::create_dir_all(repos_dir)
         .await
         .with_context(|| format!("failed to create {}", repos_dir.display()))?;
+    let turns = std::sync::Arc::new(tokio::sync::Semaphore::new(PROJECTS_AT_ONCE));
+    let mut updates = tokio::task::JoinSet::new();
+    let mut started = std::collections::HashMap::new();
+    for (at, (name, repo)) in projects.iter().cloned().enumerate() {
+        let turns = std::sync::Arc::clone(&turns);
+        let repos_dir = repos_dir.to_path_buf();
+        let task_name = name.clone();
+        let task = updates.spawn(async move {
+            let _turn = turns.acquire_owned().await;
+            fetch_project(&task_name, &repo, &repos_dir, Deadline::unbounded()).await
+        });
+        let _earlier = started.insert(task.id(), (at, name));
+    }
     let mut failures = Vec::new();
-    for (name, repo) in projects {
-        if let Err(err) = fetch_project(name, repo, repos_dir, Deadline::unbounded()).await {
-            failures.push(CloneUpdateFailure {
-                project: name.clone(),
-                reason: format!("{err:#}"),
-            });
+    while let Some(done) = updates.join_next_with_id().await {
+        let (id, reason) = match done {
+            Ok((_, Ok(()))) => continue,
+            Ok((id, Err(err))) => (id, format!("{err:#}")),
+            Err(stopped) => (stopped.id(), format!("the update stopped: {stopped}")),
+        };
+        if let Some((at, project)) = started.remove(&id) {
+            failures.push((at, CloneUpdateFailure { project, reason }));
         }
     }
-    Ok(failures)
+    failures.sort_by_key(|(at, _)| *at);
+    Ok(failures.into_iter().map(|(_, failure)| failure).collect())
 }
+
+/// How many projects one update fetches at once. Each clone has its own lock, so they never wait
+/// on each other, and a stalled network then delays the report by about one fetch's limit rather
+/// than one per project.
+const PROJECTS_AT_ONCE: usize = 4;
 
 fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
     let path = repos_dir.join(repo.repo_name());
@@ -690,6 +711,63 @@ mod tests {
                 "{way} did not wait for the lock: {message:?}"
             );
         }
+    }
+
+    /// Projects are fetched together, so a network that stalls every fetch delays the report by
+    /// about one fetch's limit, not one per project. Each fetch records that it started, then waits
+    /// for the others to start, and says when it found itself alone.
+    #[tokio::test]
+    async fn the_update_fetches_projects_together() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repos = tmp.path().join("repos");
+        let marks = tmp.path().join("marks");
+        std::fs::create_dir_all(&repos).unwrap();
+        std::fs::create_dir_all(&marks).unwrap();
+        let script = tmp.path().join("transport.sh");
+        std::fs::write(
+            &script,
+            format!(
+                "touch {marks}/started.$$\n\
+                 for _ in $(seq 50); do [ $(ls {marks} | grep -c started) -ge 4 ] && exit 1; sleep 0.1; done\n\
+                 touch {marks}/alone.$$\nexit 1\n",
+                marks = marks.display()
+            ),
+        )
+        .unwrap();
+        let projects: Vec<(String, RepoSlug)> = (1..=4)
+            .map(|n| (format!("p{n}"), format!("o/p{n}").parse().unwrap()))
+            .collect();
+        for (_, repo) in &projects {
+            let bare = repos.join(repo.repo_name());
+            run_git(&["init", "--bare", "-q", bare.to_str().unwrap()]).await;
+            run_git_in(&bare, &["config", "protocol.ext.allow", "always"]).await;
+            run_git_in(
+                &bare,
+                &[
+                    "remote",
+                    "add",
+                    "origin",
+                    &format!("ext::sh {}", script.display()),
+                ],
+            )
+            .await;
+        }
+
+        let failures = run_in(&repos, &projects).await.unwrap();
+
+        assert_eq!(
+            failures
+                .iter()
+                .map(|failure| failure.project.as_str())
+                .collect::<Vec<_>>(),
+            vec!["p1", "p2", "p3", "p4"]
+        );
+        let alone: Vec<String> = std::fs::read_dir(&marks)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("alone"))
+            .collect();
+        assert_eq!(alone, Vec::<String>::new(), "fetches ran one at a time");
     }
 
     /// Giving up on a fetch stops what git started too: its transport helper, such as `ssh`, would

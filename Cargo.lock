@@ -1267,6 +1267,7 @@ dependencies = [
  "ansi-to-tui",
  "anyhow",
  "chrono",
+ "clap",
  "clients",
  "config",
  "crossterm",

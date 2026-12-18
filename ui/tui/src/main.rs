@@ -27,6 +27,7 @@ use crate::state::{
 };
 use std::collections::HashSet;
 
+mod arguments;
 mod auto_review;
 mod display;
 mod input;
@@ -116,19 +117,18 @@ fn install_panic_hook() {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Claude Code runs this before each Bash or MCP call an automatic session makes (decision
-    // 036), so it answers before anything else loads.
-    if std::env::args().nth(1).as_deref() == Some(investigations::unattended::HOOK_ARG) {
-        return investigations::unattended::run_hook();
-    }
-    // The command an investigation's window runs once its agent exits, to remove its worktree
-    // when nothing in it would be lost. It exits 1 when it kept the worktree, so the window waits.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some((first, rest)) = args.split_first() {
-        if first == investigations::launch::REMOVE_WORKTREE_ARG {
-            let removed = investigations::launch::remove_worktree_if_unused(rest).await?;
+    // Claude Code runs the hook before each Bash or MCP call an automatic session makes (decision
+    // 036), so both commands answer before anything else loads.
+    match <arguments::Arguments as clap::Parser>::parse().command {
+        Some(arguments::Command::AskBeforeSending) => {
+            return investigations::unattended::run_hook();
+        }
+        // The window waits when the worktree was kept, so its message is read.
+        Some(arguments::Command::RemoveWorktreeIfUnused { bare, worktree }) => {
+            let removed = investigations::launch::remove_worktree_if_unused(&bare, &worktree).await;
             std::process::exit(i32::from(!removed));
         }
+        None => {}
     }
     // Before Config::load, which resolves credentials through `op read` and
     // blocks while 1Password is locked. A mistyped HUB_PROFILE should refuse
@@ -344,10 +344,10 @@ async fn run_loop(
     let (key_tx, mut key_rx) = mpsc::channel::<state::key_launch::KeyLaunchReport>(8);
     let (shown_tx, mut shown_rx) = mpsc::channel::<Option<String>>(8);
     let keys = key_launch::Keys {
-        launched: &key_tx,
-        shown: &shown_tx,
-        clones: &clones_tx,
-        config,
+        launched: key_tx.clone(),
+        shown: shown_tx.clone(),
+        clones: clones_tx.clone(),
+        config: std::sync::Arc::clone(config),
     };
     'run: loop {
         let _ = terminal.draw(|f| render(f, app))?;
@@ -430,10 +430,10 @@ async fn handle_effect(
     shared_config: &std::sync::Arc<config::Config>,
     tx: &mpsc::Sender<Result<Refresh>>,
     launch_tx: &mpsc::Sender<auto_review::LaunchReport>,
-    keys: &key_launch::Keys<'_>,
+    keys: &key_launch::Keys,
 ) -> Result<bool> {
     let config: &config::Config = shared_config;
-    let clones_tx = keys.clones;
+    let clones_tx = &keys.clones;
     match effect {
         Effect::Quit => return Ok(true),
         Effect::OpenUrl(url) => {
@@ -577,7 +577,7 @@ fn open_pr_diff(
     .label()
     .as_str()
     .to_string();
-    key_launch::spawn(app, keys.launched, label, async move {
+    key_launch::spawn(app, &keys.launched, label, async move {
         let shown =
             tokio::task::spawn_blocking(move || show_pr_diff(&project, number, &authorship))
                 .await
@@ -620,8 +620,8 @@ fn launch_in_view(
     key: input::KeyPress,
 ) {
     let label = window.label().as_str().to_string();
-    let config = std::sync::Arc::clone(keys.config);
-    key_launch::spawn(app, keys.launched, label, async move {
+    let config = std::sync::Arc::clone(&keys.config);
+    key_launch::spawn(app, &keys.launched, label, async move {
         terminal::launch_notice(
             investigations::launch(
                 launch_config,
@@ -694,7 +694,7 @@ fn handle_launch_ci(
     run_url: &str,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
@@ -717,7 +717,7 @@ fn handle_launch_issue(
     author: &str,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
         return;
     };
@@ -741,7 +741,7 @@ fn handle_launch_security(
     package: &domain::VulnerablePackage,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(project) = tracked_project(app, config, package.repo()) else {
         return;
     };
@@ -771,7 +771,7 @@ fn handle_launch_pr(
     head_branch: String,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
@@ -806,7 +806,7 @@ fn handle_launch_pr(
 /// has another, so the order picks the review in both terminals; only Rex also tells the review
 /// skills apart.
 fn handle_show_session(app: &mut App, keys: &key_launch::Keys, target: &PrReviewTarget) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(authorship) = authorship(
         app,
         config,
@@ -840,7 +840,7 @@ fn handle_launch_log_error(
     kind: &domain::monitoring::error_kind::LogErrorKind,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(tracked) = tracked_project(app, config, &kind.repo) else {
         return;
     };
@@ -882,7 +882,7 @@ fn handle_open_pr_tool(
     author: &str,
     head_branch: String,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     let Some(authorship) = authorship(app, config, author, &format!("PR #{number}")) else {
         return;
     };
@@ -898,7 +898,7 @@ fn handle_open_pr_tool(
             .label()
             .as_str()
             .to_string();
-    key_launch::spawn(app, keys.launched, label, async move {
+    key_launch::spawn(app, &keys.launched, label, async move {
         let result = match tool {
             PrTool::Octo => {
                 investigations::open_in_octo(&project, number, &authorship, &head_branch).await
@@ -919,7 +919,7 @@ fn handle_launch_media(
     error: &domain::UntrustedText,
     key: input::KeyPress,
 ) {
-    let config: &config::Config = keys.config;
+    let config: &config::Config = &keys.config;
     match investigations::media::config(title, error, &config.extra_credentials) {
         Ok(cfg) => launch_in_view(
             app,

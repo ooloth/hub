@@ -1393,11 +1393,13 @@ mod tests {
     #[test]
     fn status_bar_clone_updates_failed_beside_the_daemon_warning() {
         let mut app = App::default();
-        app.data.clone_updates =
-            crate::state::app::CloneUpdates::Failed(vec![workflows::fetch::CloneUpdateFailure {
+        app.data.clone_updates = crate::state::app::CloneUpdates::Failed {
+            first: workflows::fetch::CloneUpdateFailure {
                 project: "hub".to_string(),
                 reason: "git fetch timed out after 60s".to_string(),
-            }]);
+            },
+            rest: vec![],
+        };
         let buf = draw(&mut app, 200, 5);
         insta::assert_snapshot!(status_row(&buf));
     }

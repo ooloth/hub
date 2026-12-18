@@ -270,17 +270,14 @@ fn clone_updates_warning(updates: &crate::state::app::CloneUpdates) -> Option<St
     use crate::state::app::CloneUpdates;
     match updates {
         CloneUpdates::NotRunYet | CloneUpdates::Fine => None,
-        CloneUpdates::Failed(failures) => match failures.as_slice() {
-            [] => unreachable!("a failed clone update names at least one project"),
-            [one] => Some(format!(
+        CloneUpdates::Failed { first, rest } => match rest.len() {
+            0 => Some(format!(
                 "! {} repo clones and worktrees not updated: {}",
-                one.project, one.reason
+                first.project, first.reason
             )),
-            [first, rest @ ..] => Some(format!(
-                "! {} +{} more repo clones and worktrees not updated: {}",
-                first.project,
-                rest.len(),
-                first.reason
+            more => Some(format!(
+                "! {} +{more} more repo clones and worktrees not updated: {}",
+                first.project, first.reason
             )),
         },
         CloneUpdates::Unavailable(reason) => {
@@ -381,15 +378,14 @@ mod clone_updates_tests {
     #[case::not_run_yet(CloneUpdates::NotRunYet, None)]
     #[case::fine(CloneUpdates::Fine, None)]
     #[case::one_project(
-        CloneUpdates::Failed(vec![failure("hub", "git fetch timed out after 60s")]),
+        CloneUpdates::Failed { first: failure("hub", "git fetch timed out after 60s"), rest: vec![] },
         Some("! hub repo clones and worktrees not updated: git fetch timed out after 60s")
     )]
     #[case::several_projects(
-        CloneUpdates::Failed(vec![
-            failure("hub", "git fetch timed out after 60s"),
-            failure("web", "git fetch failed"),
-            failure("api", "git fetch failed"),
-        ]),
+        CloneUpdates::Failed {
+            first: failure("hub", "git fetch timed out after 60s"),
+            rest: vec![failure("web", "git fetch failed"), failure("api", "git fetch failed")],
+        },
         Some("! hub +2 more repo clones and worktrees not updated: git fetch timed out after 60s")
     )]
     #[case::none_could_be_tried(
