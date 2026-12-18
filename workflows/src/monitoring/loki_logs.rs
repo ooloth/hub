@@ -1,8 +1,9 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
-use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
-use domain::monitoring::logs::occurrences::{assemble, Occurrence};
+use domain::monitoring::logs::cut_off::cut_off_by_the_read;
+use domain::monitoring::logs::entries::{LineBody, LogLine, StreamKey};
+use domain::monitoring::logs::occurrences::assemble;
 use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::loki::{LokiEnv, LokiQuery};
 use domain::{UntrustedText, Urgency};
@@ -56,7 +57,7 @@ fn kinds_found(
         .collect();
     let occurrences = assemble(lines)
         .into_iter()
-        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
+        .filter(|o| !cut_off_by_the_read(o, read.coverage))
         .collect();
     tally(occurrences, read.coverage)
         .into_iter()
@@ -74,17 +75,6 @@ fn kinds_found(
             coverage: read.coverage,
         })
         .collect()
-}
-
-/// Whether `occurrence` is the end of an error whose start was older than the oldest line a
-/// capped read reached. Named from a stray source line, it would be a kind of its own.
-fn cut_off_by_the_cap(occurrence: &Occurrence, coverage: Coverage) -> bool {
-    match coverage {
-        Coverage::Complete => false,
-        Coverage::Capped { oldest_read } => {
-            occurrence.first_at == oldest_read && occurrence.starts_partway()
-        }
-    }
 }
 
 /// What a line says. A message found in the configured stream label, the configured field of a
@@ -176,6 +166,7 @@ fn percent_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::monitoring::logs::entries::Coverage;
     use proptest::strategy::Strategy as _;
     use rstest::rstest;
     use std::collections::HashMap;
@@ -232,6 +223,36 @@ mod tests {
 
     fn at_ns(seconds_before_now: i64, micros: i64) -> i64 {
         (now().timestamp() - seconds_before_now) * 1_000_000_000 + micros * 1_000
+    }
+
+    /// One pod holds the oldest line a capped read reached, and another pod's traceback
+    /// started before it, so the read holds only that traceback's last lines.
+    #[test]
+    fn a_traceback_the_cap_cut_through_in_another_stream_is_not_a_kind() {
+        let line = |pod: &str, ns: i64, text: &str| clients::loki::LogEntry {
+            timestamp_ns: ns,
+            line: text.to_string(),
+            labels: HashMap::from([("pod".to_string(), pod.to_string())]),
+        };
+        let oldest = at_ns(60, 0);
+        let entries = vec![
+            line("pod-a", at_ns(10, 0), "worker started"),
+            line("pod-b", oldest + 300_000, "ValueError: bad"),
+            line("pod-b", oldest + 200_000, "    raise ValueError(\"bad\")"),
+            line("pod-b", oldest + 100_000, "  File \"b.py\", line 2, in g"),
+            line("pod-a", oldest, "cache warmed"),
+        ];
+        let read = clients::loki::LokiRead {
+            entries,
+            coverage: Coverage::Capped {
+                oldest_read: DateTime::from_timestamp_nanos(oldest),
+            },
+        };
+
+        let kinds = kinds_found(&env(), &query("message"), &read, "", now());
+
+        let names: Vec<&str> = kinds.iter().map(|k| k.tally.name.text().expose()).collect();
+        assert_eq!(names, vec!["worker started", "cache warmed"]);
     }
 
     /// A Python traceback a container wrote to Loki one line at a time, newest first as Loki

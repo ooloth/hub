@@ -1,7 +1,8 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
-use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
+use domain::monitoring::logs::cut_off::cut_off_by_the_read;
+use domain::monitoring::logs::entries::{LineBody, LogLine, StreamKey};
 use domain::monitoring::logs::occurrences::assemble;
 use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::gcp::{GcpEnv, GcpQuery};
@@ -83,7 +84,7 @@ fn kinds_found(
         .collect();
     let occurrences = assemble(lines)
         .into_iter()
-        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
+        .filter(|o| !cut_off_by_the_read(o, read.coverage))
         .collect();
     tally(occurrences, read.coverage)
         .into_iter()
@@ -103,20 +104,6 @@ fn kinds_found(
             coverage: read.coverage,
         })
         .collect()
-}
-
-/// Whether `occurrence` is the end of an error whose start was older than the oldest entry a
-/// capped read reached. Named from a stray source line, it would be a kind of its own.
-fn cut_off_by_the_cap(
-    occurrence: &domain::monitoring::logs::occurrences::Occurrence,
-    coverage: Coverage,
-) -> bool {
-    match coverage {
-        Coverage::Complete => false,
-        Coverage::Capped { oldest_read } => {
-            occurrence.first_at == oldest_read && occurrence.starts_partway()
-        }
-    }
 }
 
 /// An entry as a line occurrences are assembled from.
@@ -217,6 +204,7 @@ fn percent_encode(s: &str) -> String {
 mod tests {
     use super::*;
     use clients::gcp::{GcpRead, LogEntry};
+    use domain::monitoring::logs::entries::Coverage;
     use domain::monitoring::logs::tally::OccurrenceCount;
     use rstest::rstest;
     use std::collections::HashMap;
