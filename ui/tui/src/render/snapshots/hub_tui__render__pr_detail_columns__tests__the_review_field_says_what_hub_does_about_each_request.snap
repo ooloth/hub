@@ -1,12 +1,11 @@
 ---
 source: ui/tui/src/render/pr_detail_columns.rs
-assertion_line: 535
 expression: "shown.join(\"\\n\")"
 ---
 review      automatic, 2nd in queue
 review      automatic, starting
 review      automatic, reviewing
-review      automatic, waits for the open session to close
+review      automatic, waits for the open session to close, which needs you
 review      automatic, failed: no clone of ooloth/hub. v starts it again
 review      started with v, failed: no clone of ooloth/hub. v starts it again
 review      automatic, closed
