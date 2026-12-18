@@ -43,6 +43,9 @@ pub enum WhyKept {
     InUse,
     /// A check could not run, with why.
     CannotTell(String),
+    /// Every check came back clear, but git would not remove it, such as a locked worktree or one
+    /// with submodules, with git's reason.
+    GitRefused(String),
 }
 
 impl fmt::Display for WhyKept {
@@ -52,6 +55,7 @@ impl fmt::Display for WhyKept {
             Self::Unpushed => write!(f, "it holds commits that are not pushed"),
             Self::InUse => write!(f, "a process is still working in it"),
             Self::CannotTell(reason) => write!(f, "hub could not tell what it holds: {reason}"),
+            Self::GitRefused(reason) => write!(f, "git would not remove it: {reason}"),
         }
     }
 }

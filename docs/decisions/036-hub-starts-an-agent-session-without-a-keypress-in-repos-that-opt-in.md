@@ -56,7 +56,7 @@ limits:
   tab, so hub never changes what I see or where my keys go; a launcher `hub.toml` names may still
   open a browser login.
 - An automatic session's posts and pushes wait for my keypress. It starts with a Claude Code hook,
-  run by `hub-tui` itself, that asks before each send `domain::outbound_call` recognises and holds
+  run by `hub-tui` itself, that asks before each send `domain::outbound_call` recognises and refuses
   the call if the hook itself fails. Auto mode's classifier is the only check on the rest, such as
   a send run through `bash -c` or a program that opens its own connection: Claude Code's network
   sandbox allows by domain and cannot tell a read of GitHub from a write.

@@ -77,10 +77,9 @@ pub(crate) async fn remove_if_unused(
             .await
             .with_context(|| format!("git worktree remove failed for {path}"))?;
         if !out.status.success() {
-            return Ok(KeepOrRemove::Keep(WhyKept::CannotTell(format!(
-                "git would not remove it: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))));
+            return Ok(KeepOrRemove::Keep(WhyKept::GitRefused(
+                String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            )));
         }
     }
     Ok(verdict)

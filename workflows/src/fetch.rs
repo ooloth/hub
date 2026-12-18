@@ -1172,6 +1172,30 @@ mod tests {
         );
     }
 
+    /// A worktree git refuses to remove says that git refused, not that hub could not tell what it
+    /// holds.
+    #[tokio::test]
+    async fn a_worktree_git_refuses_to_remove_says_git_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let locked = pr_worktree_tracking(&origin, &bare, 41, "feat/locked").await;
+        run_git_in(&bare, &["worktree", "lock", &locked.to_string_lossy()]).await;
+
+        let decided = crate::worktree_cleanup::remove_worktree_if_unused(
+            &bare,
+            &locked,
+            Deadline::unbounded(),
+        )
+        .await
+        .unwrap();
+
+        let domain::KeepOrRemove::Keep(why) = decided else {
+            panic!("the locked worktree was removed");
+        };
+        let shown = why.to_string();
+        assert!(shown.starts_with("git would not remove it: "), "{shown}");
+    }
+
     /// A worktree of the clone that lives outside it, whose branch is gone, is kept rather than
     /// stopping the update.
     #[tokio::test]
