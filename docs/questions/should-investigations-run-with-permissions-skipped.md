@@ -25,7 +25,7 @@ reconsiderable.
 
 [Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md) has since started one kind without a keypress: `review-code`
 sessions in repositories that opt in. They run in auto mode with a hook that asks before each
-call that sends something to another system (`ui/tui/src/investigations/unattended.rs`), so a
+send it recognises (`ui/tui/src/investigations/unattended.rs`), so a
 session waiting on an approval is expected. In Rex its row reads `agent needs you` while it
 waits; in tmux it reads `agent session open` and gives no sign that it is waiting. Every other
 investigation still runs as described above.

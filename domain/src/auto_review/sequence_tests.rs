@@ -138,7 +138,7 @@ impl World {
         }
     }
 
-    /// Whether pull request `pr`'s window is one a start handed out here is about to open.
+    /// Whether the window called `label` is one a start handed out here is about to open.
     fn unclaimed_label(&self, label: &str) -> bool {
         self.unclaimed
             .iter()
@@ -295,7 +295,7 @@ impl World {
             // The other TUI decides from the same record, so it claims what `decide` would start
             // there; a claim only adds a row no other has. It cannot see a start this TUI has
             // handed out but not written yet, so claiming then can take the two TUIs past the
-            // limit together (#489). That race is left out here: the limit is checked as each TUI
+            // limit together (#490). That race is left out here: the limit is checked as each TUI
             // can enforce it.
             Event::OtherTuiClaims if !self.unclaimed.is_empty() => {}
             Event::OtherTuiClaims => {

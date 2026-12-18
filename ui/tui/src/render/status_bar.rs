@@ -265,7 +265,7 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
 }
 
 /// What the status bar says when the last update of the repository clones and their worktrees
-/// failed, naming the first project that failed and counting the rest, or nothing otherwise.
+/// failed: the first project that failed and how many more, or that none could be tried.
 fn clone_updates_warning(updates: &crate::state::app::CloneUpdates) -> Option<String> {
     use crate::state::app::CloneUpdates;
     match updates {

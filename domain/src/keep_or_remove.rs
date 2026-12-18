@@ -25,7 +25,8 @@ pub struct WorktreeEvidence {
 /// Whether hub removes a worktree, and if not, why.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum KeepOrRemove {
-    /// Nothing is in it that removing it would lose, and nothing runs in it.
+    /// Nothing git counts as uncommitted or unpushed is in it, and nothing runs in it. Files git
+    /// ignores are not checked.
     Remove,
     /// It stays, for this reason.
     Keep(WhyKept),

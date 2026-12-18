@@ -456,8 +456,8 @@ mod tests {
         );
     }
 
-    /// Every tool the `atlassian-rovo` server lists (read 2026-12-17), and whether it may change
-    /// something. A tool the server adds or renames shows up here as a case to decide.
+    /// Every tool the `atlassian-rovo` server listed when read on 2026-12-17, and whether it may
+    /// change something. A tool added since is not checked here.
     #[rstest]
     #[case("getJiraIssue", false)]
     #[case("getJiraIssueRemoteIssueLinks", false)]

@@ -1,5 +1,4 @@
 pub(crate) mod app;
-/// Windows a key is opening, off the loop.
 pub(crate) mod key_launch;
 pub(crate) mod types;
 pub(crate) mod update;

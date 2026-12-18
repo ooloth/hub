@@ -227,7 +227,7 @@ prompt string, and tool/model settings. The system prompt is loaded via
 `include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
 which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function,
 `command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
-automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
+automatic session ask before a send it recognises. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
 
 Use the existing types in `investigations/` as templates when adding a new one.
@@ -293,11 +293,10 @@ workflow sets `auto_review = true`, a TUI on the `default` profile starts a `rev
 session on its own for some requests for your review. `domain::decide`
 (`domain/src/auto_review.rs`) decides which ones and in what order, and decision 036 says why.
 The session opens in the background, a detached tmux window or a background Rex
-tab, so what you see and where your keys go stay as they were. A development TUI starts none
-unless `HUB_AUTO_REVIEW=1` is set, `HUB_AUTO_REVIEW=0` stops any TUI from starting them, and any
-other value stops it at startup. While a repository has opted in, the status bar says when they
-are off. A `review-code`
-session hub starts is always recorded in `agent_sessions` before it opens, and Claude Code
+tab, so what you see and where your keys go stay as they were. Whether a TUI starts them is
+decided from the profile and `HUB_AUTO_REVIEW` by `domain::AutoReviewSwitch::parse`. While a
+repository has opted in, the status bar says when they are off. A `review-code`
+session hub starts on its own is always recorded in `agent_sessions` before it opens, and Claude Code
 starts under the recorded session id (decision 037). What a `v` press does about a request
 whose session failed, is starting or opened is decided in `src/auto_review/manual.rs`
 (`hand_start` and `after_claim`).

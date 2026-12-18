@@ -1,7 +1,7 @@
 //! Hub TUI — the human-facing terminal dashboard for signal triage and launching investigations.
 
-// The TUI owns the terminal's alternate screen, so anything printed behind it is never seen: a
-// failure reaches the status bar instead.
+// The TUI owns the terminal's alternate screen, so anything printed while it runs is garbled into
+// the screen and wiped at the next redraw: a failure reaches the status bar instead.
 #![deny(clippy::print_stderr, clippy::print_stdout)]
 use anyhow::{Context, Result};
 use chrono::Utc;

@@ -50,8 +50,8 @@ profile cannot both start one trigger on their own, and a refresh never starts a
 press recorded. A session started with `v` for a pending request is recorded the same way when it
 can be: its write replaces a row whose launch failed, or whose `launching` row is older than the
 longest a launch may take, which is how `v` retries. `ui/tui/src/auto_review/manual.rs` decides
-what a press does in every other case, and a press on a row whose session opened starts a second,
-unrecorded session. A launch that outlives that limit fails, so every hub process reading the
+what a press does in every other case, and a press on a row whose session opened goes to its tab
+while the tab is open, and starts a second, unrecorded session once it has closed. A launch that outlives that limit fails, so every hub process reading the
 record agrees on whether a launch is still starting. The launch outcome is the one fact about a
 session nothing else knows; whether its tab is open is read from the terminal each time, by its
 `window_label`, so a session stays tracked after its pull request leaves the list. In the TUI that

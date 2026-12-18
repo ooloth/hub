@@ -16,7 +16,7 @@ use domain::shell_words::ShellWords;
 pub(crate) const HOOK_ARG: &str = "ask-before-sending";
 
 /// The `--settings` value an unattended session starts with: a `PreToolUse` hook on every Bash and
-/// MCP call that runs `hub_tui` with [`HOOK_ARG`], and holds the call if the hook itself fails.
+/// MCP call that runs `hub_tui` with [`HOOK_ARG`], and refuses the call if the hook itself fails.
 pub(crate) fn settings(hub_tui: &Path) -> String {
     let command = format!("{} {HOOK_ARG}", shell_quoted(&hub_tui.to_string_lossy()));
     serde_json::json!({
@@ -100,8 +100,8 @@ fn why_ask(stdin: &str) -> Ask {
 /// Answers the hook Claude Code runs: reads the request on stdin and prints the answer, if any.
 ///
 /// # Errors
-/// Returns an error when stdin cannot be read, which Claude Code treats as a failure and holds the
-/// call.
+/// Returns an error when stdin cannot be read, which Claude Code treats as a failure and refuses
+/// the call.
 #[allow(clippy::print_stdout)] // Claude Code reads the hook's answer from stdout, and no TUI runs here
 pub(crate) fn run_hook() -> anyhow::Result<()> {
     let mut stdin = String::new();
