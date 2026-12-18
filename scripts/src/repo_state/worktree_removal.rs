@@ -6,7 +6,7 @@ use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 /// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`).
 const CLEANUP: &str = "workflows/src/worktree_cleanup.rs";
 
-/// Each line of `source`, before its tests and outside comments, that removes a worktree.
+/// Each line of `source`, outside its test-only items and comments, that removes a worktree.
 fn worktree_removals(source: &str) -> Vec<(usize, String)> {
     code_lines_matching(source, |text| {
         text.contains(r#""worktree", "remove""#) || text.contains("worktree remove")

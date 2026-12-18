@@ -6,7 +6,7 @@ use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 /// startup, so the rest of hub takes the value, not the variable.
 const CONFIG: &str = "config/src";
 
-/// Each line of `source`, before its tests and outside comments, that reads a `HUB_` environment
+/// Each line of `source`, outside its test-only items and comments, that reads a `HUB_` environment
 /// variable.
 fn hub_env_reads(source: &str) -> Vec<(usize, String)> {
     code_lines_matching(source, |text| {

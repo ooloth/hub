@@ -5,7 +5,7 @@ use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 /// The one file allowed to start git in code that ships (`docs/standards/processes.md`).
 const RUNNER: &str = "workflows/src/clone_lock/git_run.rs";
 
-/// Each line of `source`, before its tests, that starts git itself.
+/// Each line of `source`, outside its test-only items, that starts git itself.
 fn git_spawns(source: &str) -> Vec<(usize, String)> {
     code_lines_matching(source, |text| text.contains(r#"Command::new("git")"#))
 }
