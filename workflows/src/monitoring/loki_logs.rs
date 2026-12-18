@@ -400,8 +400,8 @@ mod tests {
         assert_eq!(kinds[0].tally.name.text().expose(), expected);
     }
 
-    /// The check before it was bounded, kept as a reference: it searched the rest of the line
-    /// for the closing bracket after every `[`.
+    /// The unbounded form of the check, which the property test compares the bounded one with: it
+    /// searches the rest of the line for the closing bracket after every `[`.
     fn after_structlog_level_unbounded(line: &str) -> Option<&str> {
         line.match_indices('[').find_map(|(open, _)| {
             let rest = line.get(open + 1..)?;

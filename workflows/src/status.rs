@@ -1052,7 +1052,7 @@ mod tests {
                             max: 40,
                         },
                 },
-            final_exception_line: None,
+            final_exception_line: Some(domain::UntrustedText::new("ConnectionError: refused")),
         };
         let tally = domain::monitoring::logs::tally::tally(
             vec![example],

@@ -34,9 +34,10 @@ pub struct Occurrence {
     pub record_message: Option<UntrustedText>,
     /// Whether it holds the lines naming its exception.
     pub exception_lines: ExceptionLines,
-    /// The line naming the exception its last traceback section ends in, whether or not that line
-    /// is among the lines kept. None when the last section has no such line, or it holds no
-    /// traceback.
+    /// The last plain line written after its last `Traceback` line, which names the exception that
+    /// section ends in, whether or not that line is among the lines kept. None when that section
+    /// has no such line. An occurrence with no traceback holds its last plain line, which naming
+    /// does not use.
     pub final_exception_line: Option<UntrustedText>,
 }
 

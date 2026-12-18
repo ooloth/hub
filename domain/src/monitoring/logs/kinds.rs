@@ -96,7 +96,8 @@ fn without_warning_location(line: &str) -> &str {
 ///
 /// A value is a run of letters and digits with at least one digit in it, such as a number, a
 /// duration, an id, a hash or part of a timestamp. Values joined by `.`, `:` or `-` are one value,
-/// and so is a run of the letters a to f joined to a value that way, as a UUID's segment can be.
+/// and so is a run of the letters a to f, in either case, joined to a value that way, as a UUID's
+/// segment can be.
 /// A run of letters standing alone is a word and is kept, so names that differ in a word are
 /// different kinds.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

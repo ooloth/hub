@@ -11,7 +11,7 @@ expression: screen_text(&buf)
 │Seen 47m ago · 1h ago · 2h ago                                                                                        │
 │                                                                                                                      │
 │Newest occurrence, written as 4 log lines:                                                                            │
-│The lines naming its exception are missing: the read for these lines failed; the daemon log's notes say why.          │
+│The lines naming its exception are missing: the read for these lines failed.                                          │
 │Exception while exporting Span.                                                                                       │
 │Traceback (most recent call last):                                                                                    │
 │  File "/app/export.py", line 155, in _export                                                                         │

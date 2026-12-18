@@ -221,14 +221,14 @@ impl Paging {
     }
 
     /// # Panics
-    /// Panics if a read that stopped short holds no lines, which only a bug here can cause:
-    /// every way of stopping short follows a full page.
+    /// Panics if a read that stopped short holds no lines, which only a bug here can cause: it
+    /// stops short only after reading past its cap or a full page.
     fn into_read(self, stopped: Stopped) -> LokiRead {
         let coverage = match stopped {
             Stopped::ReadEverything => Coverage::Complete,
             Stopped::ShortOfEverything => {
                 let Some(oldest) = self.entries.last() else {
-                    unreachable!("a read that stopped short has read a full page");
+                    unreachable!("a read that stopped short has read lines");
                 };
                 Coverage::Capped {
                     oldest_read: DateTime::from_timestamp_nanos(oldest.timestamp_ns),

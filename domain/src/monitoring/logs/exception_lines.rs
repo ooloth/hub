@@ -40,7 +40,7 @@ pub enum MissingReason {
     },
     /// The read for them failed.
     ReadFailed,
-    /// The read for them stopped at its cap before reaching this occurrence.
+    /// The read for them stopped at its cap without reaching this occurrence.
     ReadCapped,
     /// The read for them returned none of this occurrence's own lines.
     OwnLinesNotInRead,
@@ -58,13 +58,10 @@ impl std::fmt::Display for MissingReason {
                 f,
                 "hub looks for these lines for at most {max} occurrences a query each pass."
             ),
-            Self::ReadFailed => write!(
-                f,
-                "the read for these lines failed; the daemon log's notes say why."
-            ),
+            Self::ReadFailed => write!(f, "the read for these lines failed."),
             Self::ReadCapped => write!(
                 f,
-                "the read for these lines reached its cap before this occurrence."
+                "the read for these lines reached its cap without reaching this occurrence."
             ),
             Self::OwnLinesNotInRead => write!(
                 f,
@@ -180,13 +177,10 @@ mod tests {
         MissingReason::OverWindowLimit { max: 40 },
         "hub looks for these lines for at most 40 occurrences a query each pass."
     )]
-    #[case::read_failed(
-        MissingReason::ReadFailed,
-        "the read for these lines failed; the daemon log's notes say why."
-    )]
+    #[case::read_failed(MissingReason::ReadFailed, "the read for these lines failed.")]
     #[case::read_capped(
         MissingReason::ReadCapped,
-        "the read for these lines reached its cap before this occurrence."
+        "the read for these lines reached its cap without reaching this occurrence."
     )]
     #[case::own_lines(
         MissingReason::OwnLinesNotInRead,
