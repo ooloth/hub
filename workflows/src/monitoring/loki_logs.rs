@@ -121,12 +121,23 @@ const STRUCTLOG_LEVELS: [&str; 7] = [
     "exception",
 ];
 
+/// The most bytes between a `[` and its `]` that can hold a structlog level: the longest level,
+/// `exception`, is 9 and structlog pads to it, so 16 leaves room for a little more padding.
+const MAX_LEVEL_BRACKET_WIDTH: usize = 16;
+
 /// The message after a structlog console line's `[level  ]`, when the line has one. A bracket that
 /// holds anything else, such as `[Errno 111]` or `d["k"]`, is part of the text.
+///
+/// Each `[` is followed for at most `MAX_LEVEL_BRACKET_WIDTH` bytes, so a line costs time linear
+/// in its length however many brackets it holds.
 fn after_structlog_level(line: &str) -> Option<&str> {
     line.match_indices('[').find_map(|(open, _)| {
         let rest = line.get(open + 1..)?;
-        let (inside, after) = rest.split_once("] ")?;
+        let window = rest
+            .as_bytes()
+            .get(..rest.len().min(MAX_LEVEL_BRACKET_WIDTH + 2))?;
+        let close = window.windows(2).position(|pair| pair == b"] ")?;
+        let (inside, after) = (rest.get(..close)?, rest.get(close + 2..)?);
         let level = inside.trim_end();
         let is_level = STRUCTLOG_LEVELS.contains(&level);
         let message = after.trim_start();
@@ -165,6 +176,7 @@ fn percent_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::strategy::Strategy as _;
     use rstest::rstest;
     use std::collections::HashMap;
 
@@ -365,6 +377,69 @@ mod tests {
     ) {
         let kinds = kinds_in(vec![make_entry(labels, line)], message_field);
         assert_eq!(kinds[0].tally.name.text().expose(), expected);
+    }
+
+    /// The check before it was bounded, kept as a reference: it searched the rest of the line
+    /// for the closing bracket after every `[`.
+    fn after_structlog_level_unbounded(line: &str) -> Option<&str> {
+        line.match_indices('[').find_map(|(open, _)| {
+            let rest = line.get(open + 1..)?;
+            let (inside, after) = rest.split_once("] ")?;
+            let level = inside.trim_end();
+            let is_level = STRUCTLOG_LEVELS.contains(&level);
+            let message = after.trim_start();
+            (is_level && !message.is_empty()).then_some(message)
+        })
+    }
+
+    #[test]
+    fn a_level_bracket_after_another_bracket_is_found() {
+        assert_eq!(
+            after_structlog_level("[2026-12-18 09:00:00] [error    ] refused"),
+            Some("refused")
+        );
+    }
+
+    #[test]
+    fn a_line_made_of_brackets_is_checked_in_time_linear_in_its_length() {
+        let line = "[".repeat(64 * 1024);
+        let started = std::time::Instant::now();
+
+        assert_eq!(after_structlog_level(&line), None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    proptest::proptest! {
+        /// Lines built from words, brackets, levels and padding, so level brackets, near misses
+        /// and stray brackets fall in every order.
+        #[test]
+        fn the_bounded_check_finds_what_the_unbounded_one_did(
+            parts in proptest::collection::vec(
+                proptest::prop_oneof![
+                    proptest::sample::select(STRUCTLOG_LEVELS.to_vec()).prop_map(str::to_string),
+                    proptest::sample::select(vec!["[", "]", "] ", " ", "Errno 111", "d[\"k\"]", "msg"])
+                        .prop_map(str::to_string),
+                    (0_usize..12).prop_map(|n| " ".repeat(n)),
+                ],
+                0..20,
+            ),
+        ) {
+            let line = parts.concat();
+            let fits = line.match_indices('[').all(|(open, _)| {
+                line[open + 1..]
+                    .find("] ")
+                    .is_none_or(|close| close <= MAX_LEVEL_BRACKET_WIDTH)
+            });
+            proptest::prop_assume!(fits);
+            proptest::prop_assert_eq!(
+                after_structlog_level(&line),
+                after_structlog_level_unbounded(&line)
+            );
+        }
     }
 
     #[test]
