@@ -41,6 +41,11 @@ cli:
 tui:
     cargo run -p hub-tui {{_features}}
 
+# tmux on the TUI loop's own server, named after this checkout (see AGENTS.md, "The loop")
+[positional-arguments]
+@qa-tmux *ARGS:
+    tmux -L "qa-$(printf %s '{{justfile_directory()}}' | shasum | cut -c1-8)" "$@"
+
 # refresh the cache with nobody present, every 15 minutes. `just daemon --once` runs one
 # pass and exits; `just daemon --interval 20s` changes the period
 daemon *ARGS:
