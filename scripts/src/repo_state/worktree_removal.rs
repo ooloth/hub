@@ -55,3 +55,21 @@ fn a_removal_in_a_comment_or_test_module_is_not_counted() {
         vec![3, 4]
     );
 }
+
+/// Not even the cleanup forces a removal: `--force` removes a worktree whatever it holds, which
+/// the invariant forbids.
+#[test]
+fn no_shipped_code_forces_a_worktree_removal() {
+    let source = std::fs::read_to_string(crate::repo_root::repo_root().join(CLEANUP))
+        .unwrap_or_else(|error| panic!("failed to read {CLEANUP}: {error}"));
+    let forced: Vec<String> = code_lines_matching(&source, |text| text.contains("--force"))
+        .into_iter()
+        .map(|(line, text)| format!("  {CLEANUP}:{line}: {text}"))
+        .collect();
+    assert_eq!(
+        forced,
+        Vec::<String>::new(),
+        "a worktree removal is forced:\n{}",
+        forced.join("\n")
+    );
+}

@@ -8,7 +8,7 @@ use std::process::Output;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use domain::{keep_or_remove, Check, KeepOrRemove, WorktreeEvidence};
+use domain::{keep_or_remove, Check, KeepOrRemove, WhyKept, WorktreeEvidence};
 
 use crate::clone_lock::{LockedClone, GIT_LOCAL_TIMEOUT, LOCK_WAIT};
 use crate::deadline::Deadline;
@@ -19,13 +19,15 @@ const PROCESS_LISTING_TIMEOUT: Duration = Duration::from_secs(10);
 /// Removes `worktree` from `bare`'s clone unless something in it would be lost.
 ///
 /// Returns what it decided. The command an investigation's window runs when its agent exits
-/// calls this through `hub-tui`.
+/// calls this through `hub-tui`, and so does a launch whose window failed to open.
 ///
 /// # Errors
-/// Returns an error when the clone's lock cannot be taken, or git cannot remove a worktree it was
-/// to remove.
-pub async fn remove_worktree_if_unused(bare: &Path, worktree: &Path) -> Result<KeepOrRemove> {
-    let deadline = Deadline::unbounded();
+/// Returns an error when the clone's lock cannot be taken by `deadline`.
+pub async fn remove_worktree_if_unused(
+    bare: &Path,
+    worktree: &Path,
+    deadline: Deadline,
+) -> Result<KeepOrRemove> {
     let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
     remove_if_unused(&clone, worktree, &[], deadline).await
 }
@@ -33,8 +35,11 @@ pub async fn remove_worktree_if_unused(bare: &Path, worktree: &Path) -> Result<K
 /// [`remove_worktree_if_unused`], with the clone's lock already held. Commits in `also_pushed`
 /// count as pushed besides those a remote branch holds, such as a deleted branch's last head.
 ///
+/// A worktree git refuses to remove, such as a locked one or one with submodules, is kept with
+/// git's reason.
+///
 /// # Errors
-/// Returns an error when git cannot remove a worktree it was to remove.
+/// Returns an error when git cannot be run to remove it.
 pub(crate) async fn remove_if_unused(
     clone: &LockedClone,
     worktree: &Path,
@@ -48,7 +53,7 @@ pub(crate) async fn remove_if_unused(
             clone
                 .git_in(
                     worktree,
-                    &["status", "--porcelain"],
+                    &["--no-optional-locks", "status", "--porcelain"],
                     deadline.limit(GIT_LOCAL_TIMEOUT),
                 )
                 .await,
@@ -71,44 +76,13 @@ pub(crate) async fn remove_if_unused(
             .await
             .with_context(|| format!("git worktree remove failed for {path}"))?;
         if !out.status.success() {
-            anyhow::bail!(
-                "git worktree remove failed for {path}: {}",
+            return Ok(KeepOrRemove::Keep(WhyKept::CannotTell(format!(
+                "git would not remove it: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
-            );
+            ))));
         }
     }
     Ok(verdict)
-}
-
-/// Removes an investigation worktree from `bare`, whatever it holds.
-///
-/// Only for a launch that created the worktree and then could not open the window that was to
-/// remove it, since nothing could have written there; the invariant leaves this case out. A window
-/// that opened removes its worktree through [`remove_worktree_if_unused`].
-///
-/// # Errors
-/// Returns an error if git cannot remove it, with git's stderr.
-pub async fn remove_investigation_worktree(
-    bare: &Path,
-    worktree: &Path,
-    deadline: Deadline,
-) -> Result<()> {
-    let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
-    let path = worktree.to_string_lossy();
-    let out = clone
-        .git(
-            &["worktree", "remove", "--force", &path],
-            deadline.limit(GIT_LOCAL_TIMEOUT),
-        )
-        .await
-        .with_context(|| format!("git worktree remove failed for {path}"))?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git worktree remove failed for {path}: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(())
 }
 
 /// What a check that lists what it found says: nothing printed is clear, anything printed is

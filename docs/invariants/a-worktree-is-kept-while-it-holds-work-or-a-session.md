@@ -10,10 +10,8 @@ Any session can end in a fix, and a session can still be running in a worktree w
 
 ## What it forbids
 
-- `git worktree remove --force` on a worktree a window or session may have used.
+- `git worktree remove --force`.
 - Treating a check that failed to run as a check that found nothing.
-
-A worktree whose window never opened is outside this invariant: nothing could have written to it, so the launch removes it whatever it holds.
 
 ## How it is enforced
 

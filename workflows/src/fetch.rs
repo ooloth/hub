@@ -5,9 +5,8 @@
 //!
 //! A PR worktree is removed when its remote head branch is deleted, and an
 //! investigation worktree by its window's command when the agent exits, each
-//! only when nothing in it would be lost (`crate::worktree_cleanup`). A launch
-//! whose window never opened removes its worktree with
-//! `worktree_cleanup::remove_investigation_worktree`.
+//! only when nothing in it would be lost (`crate::worktree_cleanup`), as is the
+//! worktree of a launch whose window failed to open.
 //! See `docs/architecture/worktrees.md`.
 
 use crate::clone_lock::{LockedClone, GIT_LOCAL_TIMEOUT, LOCK_WAIT};
@@ -185,7 +184,9 @@ async fn ensure_pr_worktree_within(
 
     // Update all remote tracking refs. Non-fatal on re-entry: a failed fetch, or one that
     // stalls until its limit, still leaves the existing worktree to be used.
-    let fetch_all = clone.git(&["fetch", "origin"], deadline.limit(limit)).await;
+    let fetch_all = clone
+        .git(&["fetch", "--no-prune", "origin"], deadline.limit(limit))
+        .await;
 
     if worktree_exists {
         return Ok(worktree);
@@ -231,9 +232,8 @@ async fn ensure_pr_worktree_within(
 /// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
 ///
 /// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
-/// its agent exits, unless something in it would be lost
-/// (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`), or
-/// [`crate::worktree_cleanup::remove_investigation_worktree`] when that window never opened.
+/// its agent exits, or the launch when that window failed to open, each unless something in it
+/// would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`).
 ///
 /// Every investigation that runs in a repository uses this at launch, because the agent
 /// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
@@ -252,7 +252,10 @@ pub async fn fetch_and_create_investigation_worktree(
     let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
 
     let fetch = clone
-        .git(&["fetch", "origin"], deadline.limit(GIT_FETCH_TIMEOUT))
+        .git(
+            &["fetch", "--no-prune", "origin"],
+            deadline.limit(GIT_FETCH_TIMEOUT),
+        )
         .await
         .context("git fetch origin failed")?;
     if !fetch.status.success() {
@@ -381,6 +384,33 @@ async fn remote_heads(clone: &LockedClone, deadline: Deadline) -> Result<Vec<Str
 }
 
 /// Removes each worktree whose branch is gone from origin, when nothing in it would be lost.
+/// The pull request number a `pr-<N>` branch, as hub names one, was made for.
+fn pull_request_number(branch: &str) -> Option<u32> {
+    branch.strip_prefix("pr-")?.parse().ok()
+}
+
+/// Fetches pull request `number`'s head, which GitHub keeps once its branch is gone, into a ref
+/// of hub's own for the length of one decision, and returns that ref, or `None` when origin has
+/// no such pull request.
+async fn fetch_pull_request_head(
+    clone: &LockedClone,
+    number: u32,
+    deadline: Deadline,
+) -> Option<String> {
+    let local = format!("refs/hub/pull/{number}");
+    let refspec = format!("+refs/pull/{number}/head:{local}");
+    match clone
+        .git(
+            &["fetch", "--no-prune", "origin", &refspec],
+            deadline.limit(GIT_FETCH_TIMEOUT),
+        )
+        .await
+    {
+        Ok(out) if out.status.success() => Some(local),
+        _ => None,
+    }
+}
+
 /// `known_heads` are commits origin held before the fetch pruned its deleted branches, which
 /// count as pushed.
 async fn clean_merged_worktrees(
@@ -440,13 +470,25 @@ async fn clean_merged_worktrees(
             .success();
 
         if ref_gone {
+            let pull_head = match pull_request_number(&branch) {
+                Some(number) => fetch_pull_request_head(clone, number, deadline).await,
+                None => None,
+            };
+            let also_pushed: Vec<String> = known_heads
+                .iter()
+                .cloned()
+                .chain(pull_head.clone())
+                .collect();
             let _ = crate::worktree_cleanup::remove_if_unused(
                 clone,
                 Path::new(&wt_path),
-                known_heads,
+                &also_pushed,
                 deadline,
             )
             .await?;
+            if let Some(pull_head) = pull_head {
+                let _ = clone.git(&["update-ref", "-d", &pull_head], local()).await;
+            }
         }
     }
 
@@ -627,7 +669,7 @@ mod tests {
             ),
             (
                 "worktree removal",
-                crate::worktree_cleanup::remove_investigation_worktree(&bare, &worktree, soon())
+                crate::worktree_cleanup::remove_worktree_if_unused(&bare, &worktree, soon())
                     .await
                     .err(),
             ),
@@ -802,13 +844,14 @@ mod tests {
         .await
         .unwrap();
 
-        crate::worktree_cleanup::remove_investigation_worktree(
+        let removed = crate::worktree_cleanup::remove_worktree_if_unused(
             &bare,
             &worktree,
             Deadline::unbounded(),
         )
         .await
         .unwrap();
+        assert_eq!(removed, domain::KeepOrRemove::Remove);
 
         assert!(!worktree.exists(), "{} is still there", worktree.display());
         let list = tokio::process::Command::new("git")
@@ -907,27 +950,57 @@ mod tests {
     /// Creates `feat/my-pr` on origin and, in the bare clone, the `pr-42` worktree
     /// tracking it, as a PR investigation sets one up. Returns the worktree's path.
     async fn pr_worktree_tracking_feat_my_pr(origin: &Path, bare: &Path) -> PathBuf {
+        pr_worktree_tracking(origin, bare, 42, "feat/my-pr").await
+    }
+
+    /// Creates `branch` on origin with one commit and the pull request ref GitHub keeps for
+    /// `number`, and in the bare clone the `pr-<number>` worktree tracking it. Returns its path.
+    async fn pr_worktree_tracking(
+        origin: &Path,
+        bare: &Path,
+        number: u32,
+        branch: &str,
+    ) -> PathBuf {
         let origin_str = origin.to_string_lossy().into_owned();
         let bare_str = bare.to_string_lossy().into_owned();
-        run_git(&["-C", &origin_str, "checkout", "-b", "feat/my-pr"]).await;
-        run_git(&["-C", &origin_str, "commit", "--allow-empty", "-m", "pr"]).await;
+        let local = format!("pr-{number}");
+        run_git(&["-C", &origin_str, "checkout", "-q", "main"]).await;
+        run_git(&["-C", &origin_str, "checkout", "-q", "-b", branch]).await;
+        run_git(&[
+            "-C",
+            &origin_str,
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            branch,
+        ])
+        .await;
+        run_git(&[
+            "-C",
+            &origin_str,
+            "update-ref",
+            &format!("refs/pull/{number}/head"),
+            "HEAD",
+        ])
+        .await;
         run_git(&["-C", &bare_str, "fetch", "origin"]).await;
         run_git(&[
             "-C",
             &bare_str,
             "branch",
-            "pr-42",
-            "refs/remotes/origin/feat/my-pr",
+            &local,
+            &format!("refs/remotes/origin/{branch}"),
         ])
         .await;
-        let wt = bare.join("pr-42");
+        let wt = bare.join(&local);
         run_git(&[
             "-C",
             &bare_str,
             "worktree",
             "add",
             &wt.to_string_lossy(),
-            "pr-42",
+            &local,
         ])
         .await;
         run_git(&[
@@ -935,11 +1008,120 @@ mod tests {
             &bare_str,
             "branch",
             "--set-upstream-to",
-            "origin/feat/my-pr",
-            "pr-42",
+            &format!("origin/{branch}"),
+            &local,
         ])
         .await;
         wt
+    }
+
+    /// Deletes `branch` on origin, as merging its pull request does.
+    async fn merge_on_origin(origin: &Path, branch: &str) {
+        let origin_str = origin.to_string_lossy().into_owned();
+        run_git(&["-C", &origin_str, "checkout", "-q", "main"]).await;
+        run_git(&["-C", &origin_str, "branch", "-q", "-D", branch]).await;
+    }
+
+    /// A squash-merged PR's commits are only in GitHub's ref for the pull request once its branch
+    /// is gone, so a worktree whose branch an earlier plain fetch already pruned, with no head
+    /// noted, is still removed.
+    #[tokio::test]
+    async fn a_merged_prs_worktree_is_removed_by_its_pull_requests_head_once_its_branch_is_pruned()
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
+        merge_on_origin(&origin, "feat/my-pr").await;
+        run_git(&["-C", &bare.to_string_lossy(), "fetch", "--prune", "origin"]).await;
+
+        clean(&bare, &[]).await;
+
+        assert!(!wt.is_dir(), "the merged PR's worktree was kept");
+    }
+
+    /// A launch's fetch leaves a deleted branch's ref for the refresh to note before it prunes,
+    /// even where git is set to prune on every fetch.
+    #[tokio::test]
+    async fn a_launch_fetch_leaves_a_deleted_branch_for_the_refresh_to_prune() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let _wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;
+        run_git_in(&bare, &["config", "fetch.prune", "true"]).await;
+        merge_on_origin(&origin, "feat/my-pr").await;
+
+        let _pr = ensure_pr_worktree(&bare, 42, "feat/my-pr", Deadline::unbounded())
+            .await
+            .unwrap();
+        let investigation = fetch_and_create_investigation_worktree(&bare, Deadline::unbounded())
+            .await
+            .unwrap();
+
+        let refs = tokio::process::Command::new("git")
+            .args([
+                "-C",
+                &bare.to_string_lossy(),
+                "for-each-ref",
+                "refs/remotes/origin/",
+            ])
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&refs.stdout).contains("refs/remotes/origin/feat/my-pr"),
+            "a launch fetch pruned the deleted branch"
+        );
+        let _ = std::fs::remove_dir_all(investigation);
+    }
+
+    /// A worktree git refuses to remove, such as a locked one, is kept with git's reason, and the
+    /// update goes on to the worktrees after it.
+    #[tokio::test]
+    async fn a_worktree_git_refuses_to_remove_is_kept_and_the_update_goes_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let locked = pr_worktree_tracking(&origin, &bare, 41, "feat/locked").await;
+        let clean_one = pr_worktree_tracking(&origin, &bare, 43, "feat/other").await;
+        run_git_in(&bare, &["worktree", "lock", &locked.to_string_lossy()]).await;
+        merge_on_origin(&origin, "feat/locked").await;
+        merge_on_origin(&origin, "feat/other").await;
+        run_git(&["-C", &bare.to_string_lossy(), "fetch", "--prune", "origin"]).await;
+
+        clean(&bare, &[]).await;
+
+        assert!(locked.is_dir(), "the locked worktree was removed");
+        assert!(
+            !clean_one.is_dir(),
+            "the update stopped before the clean worktree"
+        );
+    }
+
+    /// A worktree of the clone that lives outside it, whose branch is gone, is kept rather than
+    /// stopping the update.
+    #[tokio::test]
+    async fn a_worktree_outside_the_clone_is_kept_without_stopping_the_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let inside = pr_worktree_tracking(&origin, &bare, 42, "feat/my-pr").await;
+        let outside = tmp.path().join("elsewhere");
+        let bare_str = bare.to_string_lossy().into_owned();
+        run_git(&[
+            "-C",
+            &bare_str,
+            "worktree",
+            "move",
+            &inside.to_string_lossy(),
+            &outside.to_string_lossy(),
+        ])
+        .await;
+        merge_on_origin(&origin, "feat/my-pr").await;
+        run_git(&["-C", &bare_str, "fetch", "--prune", "origin"]).await;
+
+        clean(&bare, &[]).await;
+
+        assert!(
+            outside.is_dir(),
+            "the worktree outside the clone was removed"
+        );
     }
 
     #[tokio::test]

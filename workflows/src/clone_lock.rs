@@ -102,10 +102,8 @@ impl LockedClone {
     /// Runs `git -C <dir> <args>` within `limit`, where `dir` is the clone or a worktree inside it.
     ///
     /// # Errors
-    /// Returns an error when git cannot start or outlives `limit`.
-    ///
-    /// # Panics
-    /// Panics when `dir` is outside the clone, which only a bug in hub can cause.
+    /// Returns an error when `dir` is outside the clone, such as a worktree git lists elsewhere,
+    /// or git cannot start or outlives `limit`.
     pub(crate) async fn git_in(
         &self,
         dir: &Path,
@@ -115,12 +113,13 @@ impl LockedClone {
         // Compared as resolved paths too, since git reports worktrees through the resolved path
         // and a clone's path can run through a symbolic link, such as macOS's `/var`.
         let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        assert!(
-            dir.starts_with(&self.path) || resolved(dir).starts_with(resolved(&self.path)),
-            "git runs in {}, outside the clone {} whose lock is held",
-            dir.display(),
-            self.path.display()
-        );
+        if !(dir.starts_with(&self.path) || resolved(dir).starts_with(resolved(&self.path))) {
+            anyhow::bail!(
+                "{} is outside the clone {} whose lock is held",
+                dir.display(),
+                self.path.display()
+            );
+        }
         let dir = dir.to_string_lossy();
         let mut full = vec!["-C", dir.as_ref()];
         full.extend_from_slice(args);
@@ -355,17 +354,23 @@ mod tests {
         );
     }
 
+    /// A folder outside the clone, such as a worktree git lists elsewhere, is refused with an
+    /// error naming it, and git never runs there.
     #[tokio::test]
-    #[should_panic(expected = "outside the clone")]
-    async fn git_outside_the_locked_clone_is_a_bug() {
+    async fn git_outside_the_locked_clone_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let bare = clone_in(tmp.path());
         let locked = LockedClone::acquire(&bare, Duration::from_secs(5))
             .await
             .unwrap();
-        let _ = locked
+        let refused = locked
             .git_in(tmp.path(), &["status"], Duration::from_secs(5))
-            .await;
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("outside the clone"),
+            "{refused:#}"
+        );
     }
 
     /// A first clone whose initial fetch fails, after the clone itself and its refspec succeeded,

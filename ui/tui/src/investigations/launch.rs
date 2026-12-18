@@ -162,7 +162,7 @@ pub(crate) async fn launch(
     let supporting_data_path = match config.supporting_data {
         Some(ref data) => match write_supporting_data(data) {
             Ok(path) => Some(path),
-            Err(err) => return Err(discard(err, ephemeral.as_ref(), None, deadline).await),
+            Err(err) => return Err(discard(err, ephemeral.as_ref(), None).await),
         },
         None => None,
     };
@@ -172,13 +172,7 @@ pub(crate) async fn launch(
     {
         Ok(path) => path,
         Err(err) => {
-            return Err(discard(
-                err,
-                ephemeral.as_ref(),
-                supporting_data_path.as_deref(),
-                deadline,
-            )
-            .await)
+            return Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await)
         }
     };
     let cleanup = ephemeral
@@ -203,13 +197,7 @@ pub(crate) async fn launch(
     .and_then(|opened| opened);
     match opened {
         Ok(place) => Ok(place),
-        Err(err) => Err(discard(
-            err,
-            ephemeral.as_ref(),
-            supporting_data_path.as_deref(),
-            deadline,
-        )
-        .await),
+        Err(err) => Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await),
     }
 }
 
@@ -230,6 +218,7 @@ pub(crate) async fn remove_worktree_if_unused(args: &[String]) -> Result<bool> {
     let why = match workflows::worktree_cleanup::remove_worktree_if_unused(
         Path::new(bare),
         Path::new(path),
+        workflows::deadline::Deadline::unbounded(),
     )
     .await
     {
@@ -247,11 +236,13 @@ enum Claimed {
     Vacant(crate::terminal::VacantWindow),
 }
 
+/// How long a launch keeps back from `domain::LAUNCH_GIVE_UP` to tidy up and report.
+const TIME_TO_REPORT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The deadline every wait inside a launch keeps: a little under `domain::LAUNCH_GIVE_UP`, so a
 /// wait that runs out fails with its own cause and the launch still has time to tidy up and report
 /// before the launch as a whole is given up.
 fn launch_deadline() -> workflows::deadline::Deadline {
-    const TIME_TO_REPORT: std::time::Duration = std::time::Duration::from_secs(10);
     workflows::deadline::Deadline::after(domain::LAUNCH_GIVE_UP.saturating_sub(TIME_TO_REPORT))
 }
 
@@ -267,27 +258,32 @@ fn write_supporting_data(data: &SupportingData) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Removes what a launch made for a window that never opened, and returns the launch's error.
+/// Removes what a launch made for a window that failed to open, and returns the launch's error.
 ///
 /// The worktree's only other cleanup is the command its window runs once the agent exits, and
-/// a window that failed to open never runs it. A removal that fails too is added to the
-/// error, so the status bar names what was left behind.
+/// a window that failed to open never runs it. A window that timed out can still open and write
+/// to the worktree, so it goes the same way as every other worktree: removed only when nothing in
+/// it would be lost, within the time the launch kept back for this. What is kept or could not be
+/// removed is added to the error, so the status bar names what was left behind.
 async fn discard(
     err: anyhow::Error,
     ephemeral: Option<&EphemeralWorktree>,
     supporting_data: Option<&Path>,
-    deadline: workflows::deadline::Deadline,
 ) -> anyhow::Error {
     let mut left = Vec::new();
     if let Some(worktree) = ephemeral {
-        if let Err(removal) = workflows::worktree_cleanup::remove_investigation_worktree(
+        match workflows::worktree_cleanup::remove_worktree_if_unused(
             &worktree.bare,
             &worktree.path,
-            deadline,
+            workflows::deadline::Deadline::after(TIME_TO_REPORT),
         )
         .await
         {
-            left.push(format!("{removal:#}"));
+            Ok(domain::KeepOrRemove::Remove) => {}
+            Ok(domain::KeepOrRemove::Keep(why)) => {
+                left.push(format!("kept {}: {why}", worktree.path.display()));
+            }
+            Err(removal) => left.push(format!("{removal:#}")),
         }
     }
     if let Some(path) = supporting_data {
@@ -315,8 +311,7 @@ impl EphemeralWorktree {
     /// The command the window runs once its agent exits: `hub_tui` removes the worktree when
     /// nothing in it would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`),
     /// and otherwise says why it kept it and waits, so the message is read before the window
-    /// closes. A launch whose window never opened removes the worktree with
-    /// `remove_investigation_worktree` instead, because nothing could have been written to it.
+    /// closes.
     fn removal_command(&self, hub_tui: &Path) -> String {
         let bare = self.bare.display();
         let path = self.path.display();
@@ -514,17 +509,118 @@ mod tests {
         let path = dir.join("supporting-data.json");
         std::fs::write(&path, "{}").unwrap();
 
-        let err = discard(
-            anyhow::anyhow!("rex window new failed"),
-            None,
-            Some(&path),
-            workflows::deadline::Deadline::unbounded(),
-        )
-        .await;
+        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
 
         assert!(!path.exists(), "{} is still there", path.display());
         assert_eq!(format!("{err:#}"), "rex window new failed");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A bare clone with a fresh detached worktree, as a launch makes one.
+    fn fresh_investigation_worktree(dir: &Path) -> EphemeralWorktree {
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let origin = dir.join("origin");
+        let bare = dir.join("bare");
+        let worktree = bare.join("investigation-1");
+        git(&[
+            "-c",
+            "init.defaultBranch=main",
+            "init",
+            "-q",
+            &origin.to_string_lossy(),
+        ]);
+        git(&[
+            "-C",
+            &origin.to_string_lossy(),
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=T",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ]);
+        git(&[
+            "clone",
+            "-q",
+            "--bare",
+            &origin.to_string_lossy(),
+            &bare.to_string_lossy(),
+        ]);
+        git(&[
+            "-C",
+            &bare.to_string_lossy(),
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ]);
+        git(&["-C", &bare.to_string_lossy(), "fetch", "-q", "origin"]);
+        git(&[
+            "-C",
+            &bare.to_string_lossy(),
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &worktree.to_string_lossy(),
+            "origin/main",
+        ]);
+        EphemeralWorktree {
+            bare,
+            path: worktree,
+        }
+    }
+
+    /// A launch whose window failed removes the fresh worktree it made, which holds nothing.
+    #[tokio::test]
+    async fn a_failed_launch_removes_its_fresh_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = fresh_investigation_worktree(dir.path());
+
+        let err = discard(
+            anyhow::anyhow!("tmux new-window timed out"),
+            Some(&worktree),
+            None,
+        )
+        .await;
+
+        assert!(!worktree.path.exists(), "the fresh worktree is still there");
+        assert_eq!(format!("{err:#}"), "tmux new-window timed out");
+    }
+
+    /// A window that timed out can still open and write to its worktree, so a failed launch keeps
+    /// a worktree that holds anything, and says why.
+    #[tokio::test]
+    async fn a_failed_launch_keeps_a_worktree_that_holds_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = fresh_investigation_worktree(dir.path());
+        std::fs::write(worktree.path.join("notes.md"), "written by a session").unwrap();
+
+        let err = discard(
+            anyhow::anyhow!("tmux new-window timed out"),
+            Some(&worktree),
+            None,
+        )
+        .await;
+
+        assert!(
+            worktree.path.join("notes.md").is_file(),
+            "the worktree holding work was removed"
+        );
+        let shown = format!("{err:#}");
+        assert!(shown.contains("not committed"), "{shown}");
     }
 
     /// When the removal fails too, the error names what was left behind.
@@ -535,13 +631,7 @@ mod tests {
             std::process::id()
         ));
 
-        let err = discard(
-            anyhow::anyhow!("rex window new failed"),
-            None,
-            Some(&path),
-            workflows::deadline::Deadline::unbounded(),
-        )
-        .await;
+        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
 
         let shown = format!("{err:#}");
         assert!(
