@@ -2,8 +2,8 @@ use crate::shell_words::{ShellWords, Word};
 
 /// The kinds of `gh` call that publish text.
 ///
-/// Each reads its body from different flags. The banned-terms guard scans their text, and
-/// `OutboundCall` treats each as a send, so a `gh` action missing here is neither scanned nor held.
+/// Each reads its body from different flags. The banned-terms guard scans their text, so a `gh`
+/// action missing here is not scanned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishKind {
     /// `issue` or `pr`: create, comment, edit, review, close, merge, reopen.
@@ -33,21 +33,32 @@ pub struct PublishingCall {
 
 impl PublishingCall {
     /// Every publishing `gh` call in the command. Reads are never returned.
+    #[must_use]
     pub fn find_all(words: &ShellWords) -> Vec<Self> {
-        let mut calls = Vec::new();
-        let mut rest = words.words.as_slice();
-        while let Some(start) = rest.iter().position(is_gh) {
-            let after_gh = rest.get(start + 1..).unwrap_or_default();
-            let end = after_gh
-                .iter()
-                .position(is_operator)
-                .unwrap_or(after_gh.len());
-            let (invocation, remaining) = after_gh.split_at(end);
-            calls.extend(classify(invocation));
-            rest = remaining;
-        }
-        calls
+        gh_invocations(&words.words)
+            .iter()
+            .filter_map(|invocation| classify(invocation))
+            .collect()
     }
+}
+
+/// The words after each `gh` in `words`, up to the next shell operator, without its
+/// `-R`/`--repo` flag, which can sit before the group or the action and so would hide which call
+/// it is.
+pub(crate) fn gh_invocations(words: &[Word]) -> Vec<Vec<Word>> {
+    let mut invocations = Vec::new();
+    let mut rest = words;
+    while let Some(start) = rest.iter().position(is_gh) {
+        let after_gh = rest.get(start + 1..).unwrap_or_default();
+        let end = after_gh
+            .iter()
+            .position(is_operator)
+            .unwrap_or(after_gh.len());
+        let (invocation, remaining) = after_gh.split_at(end);
+        invocations.push(without_repo_flag(invocation));
+        rest = remaining;
+    }
+    invocations
 }
 
 fn is_gh(word: &Word) -> bool {
@@ -63,10 +74,9 @@ pub(crate) fn is_operator(word: &Word) -> bool {
         )
 }
 
-/// The publishing call `gh <invocation>` makes, if it makes one.
-fn classify(invocation: &[Word]) -> Option<PublishingCall> {
-    let invocation = without_repo_flag(invocation);
-    let invocation = invocation.as_slice();
+/// The publishing call `gh <invocation>` makes, if it makes one, given an invocation from
+/// [`gh_invocations`].
+pub(crate) fn classify(invocation: &[Word]) -> Option<PublishingCall> {
     let group = invocation.first()?.text.as_str();
     if group == "api" {
         let args = invocation.get(1..).unwrap_or_default().to_vec();
@@ -94,8 +104,7 @@ fn classify(invocation: &[Word]) -> Option<PublishingCall> {
     })
 }
 
-/// `invocation` without its `-R`/`--repo` flag and that flag's value, which can sit before the
-/// group or the action and so would hide which call it is.
+/// `invocation` without its `-R`/`--repo` flag and that flag's value.
 fn without_repo_flag(invocation: &[Word]) -> Vec<Word> {
     let mut kept = Vec::new();
     let mut words = invocation.iter();

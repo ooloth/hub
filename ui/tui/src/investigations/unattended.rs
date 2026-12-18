@@ -3,9 +3,8 @@
 //! The session runs in auto mode and reads text other people wrote, so the sends hub can recognise
 //! wait for my approval. Claude Code runs `hub-tui ask-before-sending` before every Bash and MCP
 //! tool call, and asks me first whenever `domain::outbound_call` finds a send. What it does not
-//! recognise, such as a `gh` action outside its list, a command run through `bash -c`, a heredoc
-//! fed to a shell or a program that opens its own connection, has only auto mode's classifier as
-//! a check.
+//! recognise, such as a command run through `bash -c`, a heredoc fed to a shell or a program that
+//! opens its own connection, has only auto mode's classifier as a check.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -201,6 +200,7 @@ mod tests {
         let held = [
             "gh pr comment 5 --body-file x.md",
             "gh pr -R o/r review 5 --approve",
+            "gh pr ready 5",
             "gh api -XPOST repos/o/r/issues/5/comments -f body=hi",
             "gh api --method=DELETE repos/o/r/issues/comments/7",
             "gh api repos/o/r/pulls/5/reviews --input review.json",

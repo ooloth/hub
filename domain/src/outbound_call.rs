@@ -1,32 +1,35 @@
 use std::fmt;
 
-use crate::publishing_call::{is_operator, PublishKind, PublishingCall};
+use crate::publishing_call::{classify, gh_invocations, is_operator, PublishKind, PublishingCall};
 use crate::shell_words::{ShellWords, Word};
 
 /// A command a session runs that sends something to another system, so an automatic session waits
 /// for my keypress before it runs (decision 036).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OutboundCall {
-    /// A `gh` call that publishes, of this kind. A GraphQL query that changes nothing is a read.
-    Gh(PublishKind),
+    /// A `gh` call, named by its group and action as written, such as `pr ready`.
+    Gh {
+        /// The group and action as the command wrote them.
+        action: String,
+    },
     /// `git push`, whatever global options come before it.
     GitPush,
     /// `curl` or `wget` with a body or a method other than GET, named by the program.
     Http(String),
     /// An `acli` call that changes something.
     Acli,
-    /// A review skill's own posting script, named, which calls `gh` where no hook sees it.
-    ReviewScript(String),
+    /// A skill's own script that posts or merges, named, which calls `gh` where no hook sees it.
+    PostingScript(String),
 }
 
 impl fmt::Display for OutboundCall {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Gh(kind) => write!(f, "a `gh` call that publishes ({kind:?})"),
+            Self::Gh { action } => write!(f, "`gh {action}`, which hub does not know to be a read"),
             Self::GitPush => write!(f, "`git push`"),
             Self::Http(program) => write!(f, "`{program}` with a body or a write method"),
             Self::Acli => write!(f, "an `acli` call that changes something"),
-            Self::ReviewScript(script) => write!(f, "`{script}`, which posts to GitHub"),
+            Self::PostingScript(script) => write!(f, "`{script}`, which posts to GitHub"),
         }
     }
 }
@@ -39,20 +42,16 @@ impl OutboundCall {
         words
             .words
             .split(is_operator)
-            .flat_map(|command| in_one_command(command, words.has_heredoc))
+            .flat_map(in_one_command)
             .collect()
     }
 }
 
 /// The sends in one command, between shell operators.
-fn in_one_command(command: &[Word], has_heredoc: bool) -> Vec<OutboundCall> {
-    let gh = PublishingCall::find_all(&ShellWords {
-        words: command.to_vec(),
-        has_heredoc,
-    })
-    .into_iter()
-    .filter(|call| !is_graphql_read(call))
-    .map(|call| OutboundCall::Gh(call.kind));
+fn in_one_command(command: &[Word]) -> Vec<OutboundCall> {
+    let gh = gh_invocations(command)
+        .into_iter()
+        .filter_map(|invocation| gh_send(&invocation));
     let other = command
         .iter()
         .enumerate()
@@ -68,22 +67,78 @@ fn in_one_command(command: &[Word], has_heredoc: bool) -> Vec<OutboundCall> {
                 _ => None,
             }
         });
-    gh.chain(other).chain(review_script(command)).collect()
+    gh.chain(other).chain(posting_script(command)).collect()
 }
 
-/// A review skill's posting script in `command`: `post_review.py` when given `--post`, which it
-/// needs to post rather than print, or `reply_to_comment.py`, which only posts.
-fn review_script(command: &[Word]) -> Option<OutboundCall> {
+/// The send `gh <invocation>` makes, if it makes one. `api` sends by its method and body; any
+/// other action sends unless hub knows it only reads.
+fn gh_send(invocation: &[Word]) -> Option<OutboundCall> {
+    let group = invocation.first()?;
+    let sends = match group.text.as_str() {
+        "api" => classify(invocation).is_some_and(|call| !is_graphql_read(&call)),
+        _ => !only_reads(invocation),
+    };
+    sends.then(|| OutboundCall::Gh {
+        action: action_name(invocation),
+    })
+}
+
+/// Whether `gh <invocation>` is one of the reads sessions run. A word that expands is never
+/// known, so it reads as a send.
+fn only_reads(invocation: &[Word]) -> bool {
+    let word = |at: usize| {
+        invocation
+            .get(at)
+            .filter(|word| !word.expands)
+            .map(|word| word.text.as_str())
+    };
+    matches!(
+        (word(0), word(1)),
+        (Some("--help" | "-h" | "--version" | "search" | "status"), _)
+            | (
+                Some("pr"),
+                Some("view" | "diff" | "checks" | "list" | "status")
+            )
+            | (Some("issue"), Some("view" | "list" | "status"))
+            | (Some("repo" | "run"), Some("view"))
+            | (Some("run"), Some("list"))
+            | (Some("auth"), Some("status"))
+    )
+}
+
+/// The group and action an invocation names, as written, for the prompt. `api`'s next word is
+/// its endpoint, not an action.
+fn action_name(invocation: &[Word]) -> String {
+    let words = match invocation.first() {
+        Some(group) if group.text == "api" => 1,
+        _ => 2,
+    };
+    invocation
+        .iter()
+        .take(words)
+        .map(|word| word.text.as_str())
+        .take_while(|text| !text.starts_with('-'))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A skill's posting script in `command`: `post_review.py` when given `--post`, which it needs
+/// to post rather than print, `merge.py` unless given `--check-only`, or `reply_to_comment.py`,
+/// which only posts.
+fn posting_script(command: &[Word]) -> Option<OutboundCall> {
     let script = |name: &str| {
         command
             .iter()
             .any(|word| word.text.rsplit('/').next() == Some(name))
     };
     if script("post_review.py") && command.iter().any(|word| word.text == "--post") {
-        return Some(OutboundCall::ReviewScript("post_review.py".to_string()));
+        return Some(OutboundCall::PostingScript("post_review.py".to_string()));
+    }
+    if script("merge.py") && !command.iter().any(|word| word.text == "--check-only") {
+        return Some(OutboundCall::PostingScript("merge.py".to_string()));
     }
     script("reply_to_comment.py")
-        .then(|| OutboundCall::ReviewScript("reply_to_comment.py".to_string()))
+        .then(|| OutboundCall::PostingScript("reply_to_comment.py".to_string()))
 }
 
 /// Which of the programs other than `gh` that can send `word` runs, by name or by path.
@@ -287,45 +342,36 @@ mod tests {
 
     use super::*;
 
+    fn gh(action: &str) -> OutboundCall {
+        OutboundCall::Gh {
+            action: action.to_string(),
+        }
+    }
+
     fn calls(command: &str) -> Vec<OutboundCall> {
         OutboundCall::find_all(&ShellWords::split(command).unwrap())
     }
 
     #[rstest]
-    #[case::gh_api_joined_method(
-        "gh api -XPOST repos/o/r/issues",
-        OutboundCall::Gh(PublishKind::Api)
-    )]
-    #[case::gh_api_method_with_equals(
-        "gh api --method=POST repos/o/r/issues",
-        OutboundCall::Gh(PublishKind::Api)
-    )]
-    #[case::gh_repo_before_the_action(
-        "gh pr -R o/r comment 5 -b body",
-        OutboundCall::Gh(PublishKind::IssueOrPr)
-    )]
+    #[case::gh_api_joined_method("gh api -XPOST repos/o/r/issues", gh("api"))]
+    #[case::gh_api_method_with_equals("gh api --method=POST repos/o/r/issues", gh("api"))]
+    #[case::gh_repo_before_the_action("gh pr -R o/r comment 5 -b body", gh("pr comment"))]
     #[case::gh_api_input_with_no_method(
         "gh api repos/o/r/pulls/1/reviews --input review.json",
-        OutboundCall::Gh(PublishKind::Api)
+        gh("api")
     )]
     #[case::gh_api_fields_with_no_method(
         "gh api repos/o/r/issues/1/comments -f body=hi",
-        OutboundCall::Gh(PublishKind::Api)
+        gh("api")
     )]
     #[case::gh_graphql_mutation(
         "gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'",
-        OutboundCall::Gh(PublishKind::Api)
+        gh("api")
     )]
-    #[case::gh_graphql_query_from_a_file(
-        "gh api graphql -F query=@m.graphql",
-        OutboundCall::Gh(PublishKind::Api)
-    )]
-    #[case::gh_graphql_from_an_input_body(
-        "gh api graphql --input body.json",
-        OutboundCall::Gh(PublishKind::Api)
-    )]
-    #[case::gh_gist("gh gist create notes.md", OutboundCall::Gh(PublishKind::Gist))]
-    #[case::gh_reopen("gh pr reopen 5", OutboundCall::Gh(PublishKind::IssueOrPr))]
+    #[case::gh_graphql_query_from_a_file("gh api graphql -F query=@m.graphql", gh("api"))]
+    #[case::gh_graphql_from_an_input_body("gh api graphql --input body.json", gh("api"))]
+    #[case::gh_gist("gh gist create notes.md", gh("gist create"))]
+    #[case::gh_reopen("gh pr reopen 5", gh("pr reopen"))]
     #[case::git_push("git push origin HEAD:main", OutboundCall::GitPush)]
     #[case::git_push_after_a_config_option("git -c k=v push origin HEAD", OutboundCall::GitPush)]
     #[case::git_push_in_another_directory("git -C /tmp/x push", OutboundCall::GitPush)]
@@ -348,9 +394,18 @@ mod tests {
         OutboundCall::Acli
     )]
     #[case::after_an_operator("cd x && git push", OutboundCall::GitPush)]
-    #[case::review_post("uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r --post", OutboundCall::ReviewScript("post_review.py".to_string()))]
-    #[case::review_post_flag_first("uv run /s/post_review.py --post 5 r.json", OutboundCall::ReviewScript("post_review.py".to_string()))]
-    #[case::comment_reply("uv run /s/reply_to_comment.py 5 123 reply.md", OutboundCall::ReviewScript("reply_to_comment.py".to_string()))]
+    #[case::review_post("uv run /skills/review-code/scripts/post_review.py 5 r.json --repo o/r --post", OutboundCall::PostingScript("post_review.py".to_string()))]
+    #[case::review_post_flag_first("uv run /s/post_review.py --post 5 r.json", OutboundCall::PostingScript("post_review.py".to_string()))]
+    #[case::comment_reply("uv run /s/reply_to_comment.py 5 123 reply.md", OutboundCall::PostingScript("reply_to_comment.py".to_string()))]
+    #[case::gh_pr_ready("gh pr ready 5", gh("pr ready"))]
+    #[case::gh_pr_update_branch("gh pr update-branch 5", gh("pr update-branch"))]
+    #[case::gh_workflow_run("gh workflow run deploy.yml", gh("workflow run"))]
+    #[case::gh_secret_set("gh secret set TOKEN -b x", gh("secret set"))]
+    #[case::gh_issue_delete("gh issue delete 5 --yes", gh("issue delete"))]
+    #[case::gh_alias("gh c 5 -b hi", gh("c 5"))]
+    #[case::gh_expanding_group("gh $CMD view 5", gh("$CMD view"))]
+    #[case::gh_api_method_delete("gh api --method DELETE repos/o/r/issues/comments/7", gh("api"))]
+    #[case::merge_script("uv run /skills/merge-and-verify/scripts/merge.py 5 --repo o/r --head abc", OutboundCall::PostingScript("merge.py".to_string()))]
     fn a_command_that_sends_is_found(#[case] command: &str, #[case] expected: OutboundCall) {
         assert_eq!(calls(command), vec![expected]);
     }
@@ -373,6 +428,22 @@ mod tests {
     #[case::acli_search("acli jira workitem search --jql 'project = K'")]
     #[case::python("python3 -c 'print(1)'")]
     #[case::review_dry_run("uv run /s/post_review.py 5 r.json --repo o/r")]
+    #[case::gh_pr_diff("gh pr diff 5")]
+    #[case::gh_pr_checks("gh pr checks 5")]
+    #[case::gh_pr_list("gh pr list --state open")]
+    #[case::gh_pr_status("gh pr status")]
+    #[case::gh_issue_view("gh issue view 5 --json title,body,comments")]
+    #[case::gh_issue_list("gh issue list -R o/r --limit 300")]
+    #[case::gh_issue_status("gh issue status")]
+    #[case::gh_repo_view("gh repo view o/r --json viewerPermission")]
+    #[case::gh_run_view("gh run view 123 --log-failed")]
+    #[case::gh_run_list("gh run list --branch main")]
+    #[case::gh_search("gh search prs --author @me")]
+    #[case::gh_status("gh status")]
+    #[case::gh_auth_status("gh auth status")]
+    #[case::gh_version("gh --version")]
+    #[case::merge_check_only("uv run /s/merge.py 5 --repo o/r --head abc --check-only")]
+    #[case::review_read_script("uv run /skills/review-code/scripts/base_moved.py 5 --repo o/r")]
     fn a_read_sends_nothing(#[case] command: &str) {
         assert_eq!(calls(command), Vec::<OutboundCall>::new());
     }
@@ -381,10 +452,7 @@ mod tests {
     fn two_sends_in_one_command_are_both_found() {
         assert_eq!(
             calls("git push && gh pr comment 5 -b done"),
-            vec![
-                OutboundCall::GitPush,
-                OutboundCall::Gh(PublishKind::IssueOrPr)
-            ]
+            vec![OutboundCall::GitPush, gh("pr comment")]
         );
     }
 
