@@ -1102,7 +1102,7 @@ fn a_search_that_matches_an_epic_keeps_its_whole_goal() {
     assert_eq!(
         shape(&shown),
         vec![
-            // #403 is assigned to me, and its own row shows its epic's title.
+            // #403 ranks above Low, and its own row shows its epic's title.
             (0, 403),
             (0, 327),
             (1, 361),

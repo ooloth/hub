@@ -22,7 +22,7 @@ impl std::fmt::Display for GroupKey {
 pub(crate) enum GoalMark {
     /// The row is a goal's epic, which has this many open steps left.
     StepsLeft(u32),
-    /// The row is a step nothing open blocks.
+    /// The row is a step that nothing open blocks, nor any parent between it and its epic.
     Ready,
     /// The row needs me and was pulled out of the goal whose epic this is.
     InGoal {

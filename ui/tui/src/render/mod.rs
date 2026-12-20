@@ -522,7 +522,7 @@ mod tests {
     }
 
     /// A goal shows as its epic's row with its count, its open sub-issues nested under it in the
-    /// tracker's order, the step that can start marked ready, an issue assigned to me on its own
+    /// tracker's order, the step that can start marked ready, an issue ranked above Low on its own
     /// row naming its epic, and the issues in no goal folded under their repo.
     #[test]
     fn full_screen_unified_list_goal_with_nested_steps() {

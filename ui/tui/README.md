@@ -169,7 +169,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
 | `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status` | my Jira issue as its own row, and others' issues folded under a header naming their status |
-| `full_screen_unified_list_goal_with_nested_steps` | a goal as its epic's row with its open sub-issues nested under it, `ready` on steps that can start, an issue assigned to me on its own row naming its epic, and issues in no goal folded under `No epic` |
+| `full_screen_unified_list_goal_with_nested_steps` | a goal as its epic's row with its open sub-issues nested under it, `ready` on steps that can start, an issue ranked above Low on its own row naming its epic, and issues in no goal folded under `No epic` |
 | `full_screen_unified_list_goal_detail_says_steps_left` | a goal's row selected with its epic's detail pane, whose bottom border says how many steps are left |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border; the session hint does not fit in 80 columns |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
@@ -322,8 +322,8 @@ live fetch, discarding the stale row. The once-a-minute database read skips a mi
 keeps the signals on screen.
 
 Today both the TUI (its own refresh, when the signals on screen are older than
-`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Phase 5 of [#327](https://github.com/ooloth/hub/issues/327) removes the TUI's fetch
-(Decision 022), leaving the daemon as the only writer.
+`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Decision 022 records the daemon
+as the row's only writer, which is not built yet.
 
 **Bump `SCHEMA_VERSION` whenever `StatusReport` or any nested type changes in
 a way that would break deserialization of a cached row.** Forgetting to bump
@@ -348,14 +348,16 @@ Rules of thumb:
 
 The list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 
-**UnifiedList** — urgency-ranked flat list of all signals
+**UnifiedList** — every signal ranked by urgency, with related signals folded into groups that `l` and `h` open and close
+
+A GitHub issue with open sub-issues is a goal. Its row is the epic's own, ending with the usual ` (N)` count of the rows nested under it, and its open sub-issues nest under it at every level, in the order GitHub shows them. A step that nothing open blocks, nor any parent between it and its epic, shows `ready`. An issue ranked above Low leaves its goal, with its open sub-issues, for a row of its own that shows `in #N` and the epic's title. The epic's detail pane says how many steps are left, which counts open steps on rows of their own and leaves out parents, so it can differ from the row's count. Low issues in no goal fold under a `No epic` group for their repository. A search keeps each matching row with the rows above it that lead to it, and a goal whose epic matches keeps everything under it. `domain::goals::find` decides all of this.
 
 | Key        | Action                                          |
 | ---------- | ----------------------------------------------- |
 | j / ↓      | next item                                       |
 | k / ↑      | prev item                                       |
 | l          | expand group                                    |
-| h          | collapse group                                  |
+| h          | collapse group (on a row inside one, or a collapsed group inside one, collapse the group above it) |
 | g g        | move to top                                     |
 | G          | move to bottom                                  |
 | Ctrl-d     | page down                                       |
@@ -367,7 +369,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 | v          | open review picker (PR only; see PR sessions)   |
 | s          | bring the PR's agent session into view: its review, else its investigation (Rex needs Remote Control; flashes "No agent session open" when none is) |
 | p          | filter to PRs                                   |
-| O          | filter to issues and security alerts            |
+| O          | filter to issues (GitHub, Linear and Jira) and security alerts |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |

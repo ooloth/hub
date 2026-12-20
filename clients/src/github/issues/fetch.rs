@@ -21,8 +21,10 @@ const GITHUB_API: &str = "https://api.github.com";
 /// for its first 100 sub-issues.
 const QUERY: &str = include_str!("open_issues.graphql");
 
-/// Pages read before a repository's issues count as unreadable: 5,000 open issues. Each page
-/// cost 3 of the 5,000 GraphQL points GitHub allows an hour (read 2026-12-20 on `ooloth/hub`).
+/// Pages read before a repository's issues count as unreadable: 5,000 open issues, so the loop has
+/// a fixed bound. A repository's pages are read one after another, so the source's own time limit
+/// can end a read sooner. Each page cost 3 of the 5,000 GraphQL points GitHub allows an hour
+/// (read 2026-12-20 on `ooloth/hub`).
 const MAX_PAGES: usize = 50;
 
 // ── GraphQL answer ────────────────────────────────────────────────────────────
@@ -154,7 +156,11 @@ async fn issues_from(
         async move {
             let slug = RepoSlug::from_str(repo)
                 .map_err(|e| anyhow::anyhow!("invalid repo slug {repo}: {e}"))?;
-            let nodes = open_issues(&client, base, token, &slug).await?;
+            // A slug that parses has exactly one `/`.
+            let Some((owner, name)) = repo.split_once('/') else {
+                unreachable!("{repo} parsed as a slug, so it has an owner and a name");
+            };
+            let nodes = open_issues(&client, base, token, &slug, (owner, name)).await?;
             nodes
                 .into_iter()
                 .map(|node| to_domain_issue(node, &slug, username))
@@ -173,12 +179,8 @@ async fn open_issues(
     base: &str,
     token: &str,
     repo: &RepoSlug,
+    (owner, name): (&str, &str),
 ) -> Result<Vec<WireIssue>> {
-    let (owner, name) = repo
-        .to_string()
-        .split_once('/')
-        .map(|(o, n)| (o.to_string(), n.to_string()))
-        .with_context(|| format!("invalid repo slug: {repo}"))?;
     let mut issues = Vec::new();
     let mut after: Option<String> = None;
     for page in 1..=MAX_PAGES {

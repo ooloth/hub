@@ -347,9 +347,9 @@ impl Placement {
 
     fn needs_me_item(&self, needs_me: &NeedsMe) -> DisplayItem {
         let NeedsMe { part, goal } = needs_me;
-        let title = match self.issues.get(goal) {
-            Some(StatusItem::Issue(epic)) => epic.title.clone(),
-            _ => String::new(),
+        let title = match self.row(goal, None).item {
+            StatusItem::Issue(epic) => epic.title,
+            _ => unreachable!("goals hold only issues"),
         };
         self.part_item(
             part,

@@ -103,8 +103,8 @@ pub(crate) fn hub_issue(number: u64, title: &str, parent: Option<u64>) -> domain
 
 /// A goal in `ooloth/hub` beside issues in no goal, as the list receives them: epic #327 holds
 /// #361, which can start, #366, which two open issues block, task #400 with subtasks #401 and
-/// #402, and #403, which is assigned to me. #9 and #10 are in no goal, and #11, in no goal, is
-/// assigned to me.
+/// #402, and #403, ranked Medium as an issue assigned to me would be. #9 and #10 are in no goal,
+/// and #11, in no goal, is ranked Medium.
 pub(crate) fn goal_and_loose_issues() -> Vec<workflows::status::StatusItem> {
     use workflows::status::StatusItem;
     let mut epic = hub_issue(327, "Notice when it's my turn", None);

@@ -32,7 +32,8 @@ pub struct Goals {
 pub struct Goal {
     /// The issue at the top of the goal.
     pub epic: IssueRef,
-    /// How many open steps the goal holds, those pulled onto rows of their own included.
+    /// How many open steps hub can see in the goal, those pulled onto rows of their own included.
+    /// A parent whose open sub-issues all sit where hub doesn't read adds none.
     pub steps_left: u32,
     /// The epic's open sub-issues that stay under it, in the tracker's order.
     pub sub_issues: Vec<Part>,
@@ -202,7 +203,10 @@ impl Tree {
     ///
     /// `clear` says whether nothing open blocks any parent between `issue` and its epic, the epic
     /// itself excepted. Each issue is visited once, recorded in `placed`, so the recursion is at
-    /// most as deep as there are issues, and GitHub nests sub-issues at most eight levels deep.
+    /// most as deep as there are issues. GitHub nests sub-issues at most eight levels deep ("up to
+    /// eight levels of nested sub-issues",
+    /// <https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues>,
+    /// read 2026-12-20).
     fn parts_under(
         &self,
         issue: &IssueRef,
@@ -213,7 +217,7 @@ impl Tree {
         let mut parts = Vec::new();
         for kid in self.sub_issues_of(issue) {
             let Some(tracked) = self.issues.get(kid) else {
-                continue;
+                unreachable!("{kid} is a sub-issue only because it is among the issues");
             };
             if !placed.insert(kid.clone()) {
                 continue;
