@@ -75,6 +75,72 @@ pub(crate) fn linear_issue() -> workflows::status::StatusItem {
     })
 }
 
+/// `ooloth/hub` issue `number` called `title`, Low, opened two days ago, under issue `parent` when
+/// it names one.
+pub(crate) fn hub_issue(number: u64, title: &str, parent: Option<u64>) -> domain::Issue {
+    let repo = domain::RepoSlug::new("ooloth", "hub");
+    domain::Issue {
+        number,
+        title: title.to_string(),
+        repo: repo.clone(),
+        url: format!("https://github.com/ooloth/hub/issues/{number}"),
+        author: "ooloth".to_string(),
+        age: chrono::Duration::days(2),
+        urgency: domain::Urgency::Low,
+        labels: vec![],
+        body: Some(format!("The body of #{number}.")),
+        relations: domain::goals::Relations {
+            parent: parent.map(|number| {
+                domain::goals::Parent::Issue(domain::goals::IssueRef::GitHub {
+                    repo: repo.clone(),
+                    number,
+                })
+            }),
+            ..domain::goals::Relations::default()
+        },
+    }
+}
+
+/// A goal in `ooloth/hub` beside issues in no goal, as the list receives them: epic #327 holds
+/// #361, which can start, #366, which two open issues block, task #400 with subtasks #401 and
+/// #402, and #403, which is assigned to me. #9 and #10 are in no goal, and #11, in no goal, is
+/// assigned to me.
+pub(crate) fn goal_and_loose_issues() -> Vec<workflows::status::StatusItem> {
+    use workflows::status::StatusItem;
+    let mut epic = hub_issue(327, "Notice when it's my turn", None);
+    epic.relations.open_sub_issues = 4;
+    epic.relations.sub_issue_order = [361, 366, 400, 403]
+        .into_iter()
+        .map(|number| domain::goals::IssueRef::GitHub {
+            repo: epic.repo.clone(),
+            number,
+        })
+        .collect();
+    let mut blocked = hub_issue(366, "The TUI never fetches", Some(327));
+    blocked.relations.open_blockers = 2;
+    let mut task = hub_issue(400, "Notifications", Some(327));
+    task.relations.open_sub_issues = 2;
+    let mut mine = hub_issue(403, "Rank my turns by age", Some(327));
+    mine.urgency = domain::Urgency::Medium;
+    let mut also_mine = hub_issue(11, "Fix the status bar", None);
+    also_mine.urgency = domain::Urgency::Medium;
+    [
+        also_mine,
+        hub_issue(10, "Document the runtime tree", None),
+        mine,
+        hub_issue(402, "Name the reasons", Some(400)),
+        hub_issue(401, "Count by reason", Some(400)),
+        task,
+        blocked,
+        hub_issue(361, "Confirm the daemon started", Some(327)),
+        epic,
+        hub_issue(9, "Rename a parameter", None),
+    ]
+    .into_iter()
+    .map(StatusItem::Issue)
+    .collect()
+}
+
 /// Jira issue `key`, Ready, a Medium-priority task assigned to nobody, created two days ago, first
 /// in its team's order.
 pub(crate) fn jira_issue(key: &str) -> domain::JiraIssue {

@@ -482,7 +482,7 @@ mod tests {
 
     /// The list with `item` selected and the detail pane as `detail_mode` says.
     fn list_view_app(item: StatusItem, detail_mode: DetailMode) -> App {
-        let items = vec![DisplayItem::Single(item)];
+        let items = vec![DisplayItem::single(item)];
         let expanded = std::collections::HashSet::new();
         let flat_rows = flatten(&items, &expanded);
         App {
@@ -548,7 +548,7 @@ mod tests {
 
     /// The list with `item` selected and the detail pane closed.
     fn list_app(item: StatusItem) -> App {
-        let items = vec![DisplayItem::Single(item)];
+        let items = vec![DisplayItem::single(item)];
         let expanded = std::collections::HashSet::new();
         let flat_rows = flatten(&items, &expanded);
         App {

@@ -200,10 +200,17 @@ mod tests {
 
         let shown = build_unified(items, &Filter::default(), |_| None);
 
-        let [DisplayItem::Group { items, .. }] = shown.as_slice() else {
+        let [DisplayItem::Group { children, .. }] = shown.as_slice() else {
             panic!("expected one group, got {shown:?}");
         };
-        assert_eq!(keys(items), ["PROJ-2", "PROJ-3", "PROJ-1"]);
+        let items: Vec<StatusItem> = children
+            .iter()
+            .map(|child| match child {
+                DisplayItem::Single(row) => row.item.clone(),
+                DisplayItem::Group { .. } => unreachable!("a Jira group holds rows"),
+            })
+            .collect();
+        assert_eq!(keys(&items), ["PROJ-2", "PROJ-3", "PROJ-1"]);
     }
 
     #[rstest]
@@ -241,8 +248,11 @@ mod tests {
         let shapes: Vec<String> = shown
             .iter()
             .map(|item| match item {
-                DisplayItem::Single(StatusItem::Jira(issue)) => issue.key.to_string(),
-                DisplayItem::Group { items, .. } => format!("{} in a group", items.len()),
+                DisplayItem::Single(crate::display::ListRow {
+                    item: StatusItem::Jira(issue),
+                    ..
+                }) => issue.key.to_string(),
+                DisplayItem::Group { children, .. } => format!("{} in a group", children.len()),
                 DisplayItem::Single(_) => unreachable!("only Jira issues are built here"),
             })
             .collect();
@@ -303,7 +313,10 @@ mod tests {
         let found: Vec<String> = shown
             .iter()
             .map(|item| match item {
-                DisplayItem::Single(StatusItem::Jira(issue)) => issue.key.to_string(),
+                DisplayItem::Single(crate::display::ListRow {
+                    item: StatusItem::Jira(issue),
+                    ..
+                }) => issue.key.to_string(),
                 other => format!("{other:?}"),
             })
             .collect();

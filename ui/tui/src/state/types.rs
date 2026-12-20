@@ -306,10 +306,10 @@ impl Screen {
                 flat_rows,
                 selected,
                 ..
-            } => match flat_rows.get(*selected)? {
-                FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => Some(item.clone()),
-                FlatRow::GroupHeader { .. } => None,
-            },
+            } => flat_rows
+                .get(*selected)?
+                .signal()
+                .map(|row| row.item.clone()),
             Self::MergingPr { pr, .. } => Some(StatusItem::Pr(pr.clone())),
         }
     }

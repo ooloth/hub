@@ -29,9 +29,9 @@ pub(crate) fn build_unified_list_item(
     } else {
         0
     };
-    let separator_width = match parts.separator {
-        RowSeparator::TreeChild(_) => 4, // "  │ " / "  └ "
-        _ => 3,                          // " · " / " ▸ " / " ▾ "
+    let separator_width = match &parts.separator {
+        RowSeparator::Tree { depth, toggle, .. } => tree_prefix(*depth, *toggle).chars().count(),
+        RowSeparator::Bullet | RowSeparator::Toggle(_) => 3, // " · " / " ▸ " / " ▾ "
     };
     // A subcategory narrows the category, so it shares the label's width, which is never truncated.
     let subcategory_width = match &parts.subcategory {
@@ -62,9 +62,17 @@ pub(crate) fn build_unified_list_item(
             let arrow = if expanded { "▾" } else { "▸" };
             Span::styled(format!(" {arrow} "), Style::default().fg(bullet_color))
         }
-        RowSeparator::TreeChild(last) => {
+        RowSeparator::Tree {
+            depth,
+            last,
+            toggle,
+        } => {
             let bar = if last { "└" } else { "│" };
-            Span::styled(format!("  {bar} "), Style::default().fg(bullet_color))
+            let prefix = tree_prefix(depth, toggle);
+            Span::styled(
+                prefix.replacen('│', bar, 1),
+                Style::default().fg(bullet_color),
+            )
         }
     };
     let mut spans: Vec<Span<'static>> = vec![Span::styled(parts.category, text_style)];
@@ -142,6 +150,18 @@ pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
         }
     }
     lines
+}
+
+/// What sits before a row `depth` groups deep: two spaces for each group above its own, its
+/// branch, the toggle of a group it heads, and a space. A row directly under a top-level header
+/// reads `  │ `.
+fn tree_prefix(depth: usize, toggle: Option<bool>) -> String {
+    let arrow = match toggle {
+        Some(true) => "▾",
+        Some(false) => "▸",
+        None => "",
+    };
+    format!("  {}│{arrow} ", "  ".repeat(depth.saturating_sub(1)))
 }
 
 pub(crate) fn unified_title(filter: &Filter, query_input: Option<&str>) -> String {
@@ -410,7 +430,7 @@ mod tests {
         #[case] filter: Filter,
         #[case] query_input: Option<&str>,
     ) {
-        let rows = vec![FlatRow::Single(pr())];
+        let rows = vec![FlatRow::Single(pr().into())];
         let width = 40;
         let buf = draw_list(&rows, &filter, query_input, width);
         // The title's first letter follows the corner and a space. The count ` 1/1 ` ends a space
@@ -430,13 +450,13 @@ mod tests {
     #[test]
     fn the_position_shows_at_the_narrowest_width_that_fits_it() {
         // " All " (5) + a gap (1) + " 1/1 " (5) + two corners (2) = 13.
-        let rows = vec![FlatRow::Single(pr())];
+        let rows = vec![FlatRow::Single(pr().into())];
         assert!(top_border(&rows, &Filter::default(), 13).contains(" 1/1 "));
     }
 
     #[test]
     fn the_position_is_left_out_one_column_narrower() {
-        let rows = vec![FlatRow::Single(pr())];
+        let rows = vec![FlatRow::Single(pr().into())];
         let border = top_border(&rows, &Filter::default(), 12);
         assert!(border.contains(" All "), "{border}");
         assert!(!border.contains('/'), "{border}");
@@ -462,7 +482,7 @@ mod tests {
             query in "[a-z]{0,60}",
             row_count in 1usize..=12,
         ) {
-            let rows: Vec<FlatRow> = (0..row_count).map(|_| FlatRow::Single(pr())).collect();
+            let rows: Vec<FlatRow> = (0..row_count).map(|_| FlatRow::Single(pr().into())).collect();
             let filter = Filter { query: Some(query.clone()), ..Filter::default() };
             let left = format!(" \"{query}\" ");
             let right = list_position_title(0, row_count).expect("a non-empty list has a position");

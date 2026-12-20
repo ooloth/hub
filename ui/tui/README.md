@@ -169,6 +169,8 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
 | `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status` | my Jira issue as its own row, and others' issues folded under a header naming their status |
+| `full_screen_unified_list_goal_with_nested_steps` | a goal as its epic's row with its open sub-issues nested under it, `ready` on steps that can start, an issue assigned to me on its own row naming its epic, and issues in no goal folded under `No epic` |
+| `full_screen_unified_list_goal_detail_says_steps_left` | a goal's row selected with its epic's detail pane, whose bottom border says how many steps are left |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border; the session hint does not fit in 80 columns |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |

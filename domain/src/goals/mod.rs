@@ -3,8 +3,10 @@
 //! Each tracker's client reads its issues' places in the tracker into [`Relations`], and the goals
 //! are built from those alone, so the rules hold the same for every tracker.
 
+mod find;
 mod issue_ref;
 mod relations;
 
+pub use find::{find, Goal, Goals, NeedsMe, Part, TrackedIssue};
 pub use issue_ref::IssueRef;
 pub use relations::{Parent, Relations};
