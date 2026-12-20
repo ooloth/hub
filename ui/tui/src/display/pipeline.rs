@@ -1,101 +1,142 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use domain::goals::{Goal, Goals, IssueRef, NeedsMe, Part, TrackedIssue};
 use workflows::status::StatusItem;
 
-use super::format::{group_key, item_category, item_urgency, shown_line};
-use super::types::{DisplayItem, Filter, FlatRow, GroupKey, QueryTerms};
+use super::format::{group_key, item_category, item_urgency, shown_row_line};
+use super::types::{DisplayItem, Filter, FlatRow, GoalMark, GroupKey, ListRow, QueryTerms};
 
 pub(crate) fn flatten(items: &[DisplayItem], expanded: &HashSet<GroupKey>) -> Vec<FlatRow> {
     let mut rows = Vec::new();
-
     for item in items {
-        match item {
-            DisplayItem::Single(s) => rows.push(FlatRow::Single(s.clone())),
-            DisplayItem::Group {
-                label,
-                items: group_items,
-            } => {
-                let is_expanded = expanded.contains(label);
-
-                let urgency = match group_items.first() {
-                    Some(first) => item_urgency(first),
-                    None => domain::Urgency::Low,
-                };
-
-                let Some(first_item) = group_items.first().cloned() else {
-                    continue;
-                };
-
-                rows.push(FlatRow::GroupHeader {
-                    key: label.clone(),
-                    count: group_items.len(),
-                    urgency,
-                    expanded: is_expanded,
-                    first_item,
-                });
-
-                if is_expanded {
-                    let last_idx = group_items.len().saturating_sub(1);
-
-                    for (i, child) in group_items.iter().enumerate() {
-                        rows.push(FlatRow::GroupChild {
-                            parent_key: label.clone(),
-                            item: child.clone(),
-                            is_last: i == last_idx,
-                        });
-                    }
-                }
-            }
-        }
+        push_rows(item, None, 0, false, expanded, &mut rows);
     }
     rows
 }
 
-pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
-    let mut result: Vec<DisplayItem> = vec![];
-
-    for item in items {
-        if let Some(key) = group_key(&item) {
-            if let Some(DisplayItem::Group {
-                items: group_items, ..
-            }) = result
-                .iter_mut()
-                .find(|d| matches!(d, DisplayItem::Group { label, .. } if label == &key))
-            {
-                group_items.push(item);
-                continue;
-            }
-
-            result.push(DisplayItem::Group {
-                label: key,
-                items: vec![item],
+/// `item`'s rows, at `depth` inside the group `parent` heads, and the rows of each expanded group.
+fn push_rows(
+    item: &DisplayItem,
+    parent: Option<&GroupKey>,
+    depth: usize,
+    is_last: bool,
+    expanded: &HashSet<GroupKey>,
+    rows: &mut Vec<FlatRow>,
+) {
+    match item {
+        DisplayItem::Single(row) => rows.push(match parent {
+            None => FlatRow::Single(row.clone()),
+            Some(parent) => FlatRow::GroupChild {
+                parent_key: parent.clone(),
+                depth,
+                item: row.clone(),
+                is_last,
+            },
+        }),
+        DisplayItem::Group {
+            label,
+            head,
+            children,
+        } => {
+            let Some(first_item) = first_signal(item) else {
+                return;
+            };
+            let is_expanded = expanded.contains(label);
+            rows.push(FlatRow::GroupHeader {
+                key: label.clone(),
+                parent_key: parent.cloned(),
+                depth,
+                is_last,
+                count: item.nested_rows(),
+                urgency: item_urgency(&first_item),
+                expanded: is_expanded,
+                first_item,
+                head: head.clone(),
             });
-        } else {
-            result.push(DisplayItem::Single(item));
-        }
-    }
-
-    for display_item in &mut result {
-        if let DisplayItem::Group { items, .. } = display_item {
-            match items.first() {
-                Some(StatusItem::Security(_)) => super::security::order_by_severity(items),
-                Some(StatusItem::Jira(_)) => super::jira::order_in_group(items),
-                _ => {}
+            if is_expanded {
+                let last = children.len().saturating_sub(1);
+                for (at, child) in children.iter().enumerate() {
+                    push_rows(child, Some(label), depth + 1, at == last, expanded, rows);
+                }
             }
         }
     }
+}
 
+/// The signal a group's header takes its look from: its head, else its first row's.
+fn first_signal(item: &DisplayItem) -> Option<StatusItem> {
+    match item {
+        DisplayItem::Single(row)
+        | DisplayItem::Group {
+            head: Some(row), ..
+        } => Some(row.item.clone()),
+        DisplayItem::Group {
+            head: None,
+            children,
+            ..
+        } => children.first().and_then(first_signal),
+    }
+}
+
+/// `items` as rows, each in the group its [`group_key`] names, the groups where their first item
+/// was. Tests build lists with it; the list itself comes from [`build_unified`].
+#[cfg(test)]
+pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
+    let keyed = items.into_iter().map(|item| {
+        let key = group_key(&item);
+        Unit::Item(item, key)
+    });
+    group_units(keyed.collect())
+}
+
+/// One entry of the list before grouping: a goal or a pulled-out issue already built, or a signal
+/// with the group it joins, if any.
+enum Unit {
+    Built(DisplayItem),
+    Item(StatusItem, Option<GroupKey>),
+}
+
+/// `units` with each keyed signal gathered into its group where the group's first signal was, and
+/// a group of one shown as a row of its own.
+fn group_units(units: Vec<Unit>) -> Vec<DisplayItem> {
+    let mut result: Vec<DisplayItem> = Vec::new();
+    let mut members: HashMap<GroupKey, Vec<StatusItem>> = HashMap::new();
+    for unit in units {
+        match unit {
+            Unit::Built(item) => result.push(item),
+            Unit::Item(item, None) => result.push(DisplayItem::single(item)),
+            Unit::Item(item, Some(key)) => match members.get_mut(&key) {
+                Some(group) => group.push(item),
+                None => {
+                    let _ = members.insert(key.clone(), vec![item]);
+                    // A place for the group, filled in once every member has arrived.
+                    result.push(DisplayItem::Group {
+                        label: key,
+                        head: None,
+                        children: vec![],
+                    });
+                }
+            },
+        }
+    }
     result
         .into_iter()
-        .map(|d| match d {
-            DisplayItem::Group { label, items } if items.len() == 1 => {
-                let _ = label;
-                DisplayItem::Single(
-                    items
-                        .into_iter()
-                        .next()
-                        .unwrap_or_else(|| unreachable!("items is non-empty by construction")),
-                )
+        .map(|display| match display {
+            DisplayItem::Group {
+                label,
+                head: None,
+                children,
+            } if children.is_empty() => {
+                let mut items = members.remove(&label).unwrap_or_default();
+                match items.first() {
+                    Some(StatusItem::Security(_)) => super::security::order_by_severity(&mut items),
+                    Some(StatusItem::Jira(_)) => super::jira::order_in_group(&mut items),
+                    _ => {}
+                }
+                match items.len() {
+                    1 => DisplayItem::single(items.remove(0)),
+                    _ => DisplayItem::group(label, items),
+                }
             }
             other => other,
         })
@@ -105,31 +146,266 @@ pub(crate) fn aggregate(items: Vec<StatusItem>) -> Vec<DisplayItem> {
 /// The items the list shows under `filter`, ranked and grouped. A search matches what each row
 /// shows, so `review_text` gives a pull request's review state, which its row shows in place of
 /// the turn reason.
+///
+/// Goals are found among every issue before the filter runs, so a step that matches still shows
+/// under its epic. The filter then keeps each row that matches with the rows above it that lead
+/// to it, and a goal whose epic matches with everything under it.
 pub(crate) fn build_unified(
     items: Vec<StatusItem>,
     filter: &Filter,
     review_text: impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> Vec<DisplayItem> {
-    let filtered: Vec<StatusItem> = items
+    // GitHub's paged listing can return an issue twice when issues open or close between pages, so
+    // only the first listing of each issue is shown, as goals::find counts it.
+    let mut listed = HashSet::new();
+    let items: Vec<StatusItem> = items
         .into_iter()
-        .filter(|item| {
-            if let Some(cat) = filter.category {
-                if item_category(item) != cat {
-                    return false;
+        .filter(|item| match item {
+            StatusItem::Issue(issue) => listed.insert(issue.issue_ref()),
+            _ => true,
+        })
+        .collect();
+    let placement = Placement::of(&items);
+    let mut sorted = items;
+    sorted.sort_by_key(item_urgency);
+
+    let mut built = HashSet::new();
+    let units: Vec<Unit> = sorted
+        .into_iter()
+        .filter_map(|item| {
+            let StatusItem::Issue(issue) = &item else {
+                let key = group_key(&item);
+                return Some(Unit::Item(item, key));
+            };
+            let issue_ref = issue.issue_ref();
+            match placement.of_issue(&issue_ref) {
+                Place::Epic(at) => match placement.goals.goals.get(*at) {
+                    Some(goal) if built.insert(issue_ref) => {
+                        Some(Unit::Built(placement.goal_item(goal)))
+                    }
+                    _ => None,
+                },
+                Place::NeedsMe(at) => match placement.goals.needs_me.get(*at) {
+                    Some(needs_me) if built.insert(issue_ref) => {
+                        Some(Unit::Built(placement.needs_me_item(needs_me)))
+                    }
+                    _ => None,
+                },
+                Place::InsideGoal => None,
+                Place::NoGoal => {
+                    let key = match issue.urgency {
+                        domain::Urgency::Low => {
+                            Some(GroupKey::new(format!("Issues · {}", issue.repo)))
+                        }
+                        _ => None,
+                    };
+                    Some(Unit::Item(item, key))
                 }
             }
-            if let Some(q) = &filter.query {
-                let terms = QueryTerms::parse(q);
-                let text = shown_line(item, &review_text).all_text().to_lowercase();
-                if !terms.matches(&text) {
-                    return false;
-                }
-            }
-            true
         })
         .collect();
 
-    let mut sorted = filtered;
-    sorted.sort_by_key(item_urgency);
-    aggregate(sorted)
+    let matches = |row: &ListRow| {
+        if let Some(cat) = filter.category {
+            if item_category(&row.item) != cat {
+                return false;
+            }
+        }
+        if let Some(q) = &filter.query {
+            let terms = QueryTerms::parse(q);
+            let text = shown_row_line(row, &review_text).all_text().to_lowercase();
+            if !terms.matches(&text) {
+                return false;
+            }
+        }
+        true
+    };
+    group_units(units)
+        .into_iter()
+        .filter_map(|item| prune(item, &matches))
+        .collect()
+}
+
+/// `item` with only the rows `matches` keeps, and the rows above them, or `None` when it keeps
+/// none. A group whose head matches keeps everything under it. A group with no head left holding
+/// one row shows that row on its own.
+fn prune(item: DisplayItem, matches: &impl Fn(&ListRow) -> bool) -> Option<DisplayItem> {
+    match item {
+        DisplayItem::Single(row) => matches(&row).then_some(DisplayItem::Single(row)),
+        DisplayItem::Group {
+            label,
+            head: Some(head),
+            children,
+        } if matches(&head) => Some(DisplayItem::Group {
+            label,
+            head: Some(head),
+            children,
+        }),
+        DisplayItem::Group {
+            label,
+            head,
+            children,
+        } => {
+            let mut kept: Vec<DisplayItem> = children
+                .into_iter()
+                .filter_map(|child| prune(child, matches))
+                .collect();
+            match (kept.len(), &head) {
+                (0, _) => None,
+                (1, None) => Some(kept.remove(0)),
+                _ => Some(DisplayItem::Group {
+                    label,
+                    head,
+                    children: kept,
+                }),
+            }
+        }
+    }
+}
+
+/// Where an issue goes in the list.
+enum Place {
+    /// It heads the goal at this position in [`Goals::goals`].
+    Epic(usize),
+    /// It needs me and heads the row at this position in [`Goals::needs_me`].
+    NeedsMe(usize),
+    /// It shows under a goal or a pulled-out issue, which places it.
+    InsideGoal,
+    /// It is in no goal.
+    NoGoal,
+}
+
+/// The goals among the list's issues, and each issue's signal to show them with.
+struct Placement {
+    goals: Goals,
+    places: HashMap<IssueRef, Place>,
+    issues: HashMap<IssueRef, StatusItem>,
+}
+
+impl Placement {
+    fn of(items: &[StatusItem]) -> Self {
+        let tracked: Vec<TrackedIssue> = items
+            .iter()
+            .filter_map(|item| match item {
+                StatusItem::Issue(issue) => Some(TrackedIssue {
+                    issue: issue.issue_ref(),
+                    relations: issue.relations.clone(),
+                    needs_me: issue.urgency != domain::Urgency::Low,
+                }),
+                _ => None,
+            })
+            .collect();
+        let goals = domain::goals::find(&tracked);
+        let mut places = HashMap::new();
+        for (at, goal) in goals.goals.iter().enumerate() {
+            let _ = places.insert(goal.epic.clone(), Place::Epic(at));
+            mark_inside(&goal.sub_issues, &mut places);
+        }
+        for (at, needs_me) in goals.needs_me.iter().enumerate() {
+            let _ = places.insert(needs_me.part.issue().clone(), Place::NeedsMe(at));
+            if let Part::Parent { sub_issues, .. } = &needs_me.part {
+                mark_inside(sub_issues, &mut places);
+            }
+        }
+        let issues = items
+            .iter()
+            .filter_map(|item| match item {
+                StatusItem::Issue(issue) => Some((issue.issue_ref(), item.clone())),
+                _ => None,
+            })
+            .collect();
+        Self {
+            goals,
+            places,
+            issues,
+        }
+    }
+
+    fn of_issue(&self, issue: &IssueRef) -> &Place {
+        self.places.get(issue).unwrap_or(&Place::NoGoal)
+    }
+
+    fn row(&self, issue: &IssueRef, mark: Option<GoalMark>) -> ListRow {
+        let item = self
+            .issues
+            .get(issue)
+            .unwrap_or_else(|| unreachable!("goals hold only the issues they were found among"))
+            .clone();
+        ListRow { item, mark }
+    }
+
+    /// `goal` as a group headed by its epic, or as the epic's row alone when every open issue
+    /// under it was pulled onto a row of its own, so no group opens onto nothing.
+    fn goal_item(&self, goal: &Goal) -> DisplayItem {
+        let Goal {
+            epic,
+            steps_left,
+            sub_issues,
+        } = goal;
+        if sub_issues.is_empty() {
+            return DisplayItem::Single(self.row(epic, Some(GoalMark::StepsLeft(*steps_left))));
+        }
+        DisplayItem::Group {
+            label: goal_key(epic),
+            head: Some(self.row(epic, Some(GoalMark::StepsLeft(*steps_left)))),
+            children: sub_issues
+                .iter()
+                .map(|part| self.part_item(part, None))
+                .collect(),
+        }
+    }
+
+    fn needs_me_item(&self, needs_me: &NeedsMe) -> DisplayItem {
+        let NeedsMe { part, goal } = needs_me;
+        let title = match self.row(goal, None).item {
+            StatusItem::Issue(epic) => epic.title,
+            _ => unreachable!("goals hold only issues"),
+        };
+        let ready = matches!(part, Part::Step { ready: true, .. });
+        self.part_item(
+            part,
+            Some(GoalMark::InGoal {
+                goal: goal.clone(),
+                title,
+                ready,
+            }),
+        )
+    }
+
+    /// `part` as a row, or as a group when it holds open sub-issues, marked `mark`, or as ready
+    /// when it is a ready step and has no other mark. A pulled-out row's mark carries its own
+    /// readiness.
+    fn part_item(&self, part: &Part, mark: Option<GoalMark>) -> DisplayItem {
+        match part {
+            Part::Step { issue, ready } => {
+                let mark = mark.or_else(|| ready.then_some(GoalMark::Ready));
+                DisplayItem::Single(self.row(issue, mark))
+            }
+            Part::Parent { issue, sub_issues } if sub_issues.is_empty() => {
+                DisplayItem::Single(self.row(issue, mark))
+            }
+            Part::Parent { issue, sub_issues } => DisplayItem::Group {
+                label: goal_key(issue),
+                head: Some(self.row(issue, mark)),
+                children: sub_issues
+                    .iter()
+                    .map(|sub| self.part_item(sub, None))
+                    .collect(),
+            },
+        }
+    }
+}
+
+fn mark_inside(parts: &[Part], places: &mut HashMap<IssueRef, Place>) {
+    for part in parts {
+        let _ = places.insert(part.issue().clone(), Place::InsideGoal);
+        if let Part::Parent { sub_issues, .. } = part {
+            mark_inside(sub_issues, places);
+        }
+    }
+}
+
+/// The key a group headed by `issue` is expanded and collapsed by.
+fn goal_key(issue: &IssueRef) -> GroupKey {
+    GroupKey::new(format!("goal · {issue}"))
 }

@@ -63,6 +63,7 @@ fn github_issue() -> domain::Issue {
         urgency: domain::Urgency::Low,
         labels: vec![],
         body: None,
+        relations: domain::goals::Relations::default(),
     }
 }
 
@@ -198,6 +199,10 @@ fn snapshot_item_lines() {
                 urgency: item_urgency(&crate::test_support::cross_spawn_security()),
                 expanded: false,
                 first_item: crate::test_support::cross_spawn_security(),
+                parent_key: None,
+                depth: 0,
+                is_last: false,
+                head: None,
             })
             .flat()
         ),
@@ -368,7 +373,9 @@ fn a_repos_vulnerable_packages_share_one_group() {
     let shapes: Vec<(Option<String>, usize)> = grouped
         .iter()
         .map(|item| match item {
-            DisplayItem::Group { label, items } => (Some(label.to_string()), items.len()),
+            DisplayItem::Group {
+                label, children, ..
+            } => (Some(label.to_string()), children.len()),
             DisplayItem::Single(_) => (None, 1),
         })
         .collect();
@@ -523,7 +530,7 @@ fn searching_for_a_reason_finds_only_the_rows_that_show_it() {
     assert_eq!(result.len(), 1);
     assert!(matches!(
         &result[0],
-        DisplayItem::Single(StatusItem::Pr(pr))
+        DisplayItem::Single(crate::display::ListRow { item: StatusItem::Pr(pr), .. })
             if pr.activity.count(domain::pr_activity::Opinion::Approved) == 1
     ));
 }
@@ -586,6 +593,10 @@ fn flat_row_urgency_group_header_uses_urgency_field() {
         urgency: domain::Urgency::High,
         expanded: false,
         first_item: ci(),
+        parent_key: None,
+        depth: 0,
+        is_last: false,
+        head: None,
     };
     assert_eq!(flat_row_urgency(&header), domain::Urgency::High);
 }
@@ -646,7 +657,7 @@ fn rows_kept(category: Option<Category>, query: Option<&str>) -> Vec<Category> {
     build_unified(vec![ci(), pr(), issue()], &filter, |_| None)
         .iter()
         .map(|row| match row {
-            DisplayItem::Single(item) => item_category(item),
+            DisplayItem::Single(row) => item_category(&row.item),
             DisplayItem::Group { .. } => panic!("none of these signals groups"),
         })
         .collect()
@@ -723,10 +734,10 @@ fn the_most_urgent_signal_is_listed_first() {
     let urgencies: Vec<_> = result
         .iter()
         .map(|item| match item {
-            DisplayItem::Single(s) => item_urgency(s),
-            DisplayItem::Group { items, .. } => match items.first() {
-                Some(first) => item_urgency(first),
-                None => domain::Urgency::Low,
+            DisplayItem::Single(row) => item_urgency(&row.item),
+            DisplayItem::Group { children, .. } => match children.first() {
+                Some(DisplayItem::Single(first)) => item_urgency(&first.item),
+                Some(DisplayItem::Group { .. }) | None => domain::Urgency::Low,
             },
         })
         .collect();
@@ -742,7 +753,7 @@ fn the_most_urgent_signal_is_listed_first() {
 
 #[test]
 fn a_selected_pr_row_offers_pr_actions() {
-    let row = FlatRow::Single(pr());
+    let row = FlatRow::Single(pr().into());
     assert_eq!(SelectedItemKind::from_row(&row), SelectedItemKind::Pr);
 }
 
@@ -754,6 +765,10 @@ fn a_selected_group_header_offers_no_item_actions() {
         urgency: domain::Urgency::Low,
         expanded: true,
         first_item: pr(),
+        parent_key: None,
+        depth: 0,
+        is_last: false,
+        head: None,
     };
     assert_eq!(SelectedItemKind::from_row(&row), SelectedItemKind::Other);
 }
@@ -969,7 +984,7 @@ fn a_pull_request_with_an_agent_shows_its_status_in_place_of_its_turn(
     #[case] status: domain::AgentStatus,
     #[case] expected: &str,
 ) {
-    let row = FlatRow::Single(pr());
+    let row = FlatRow::Single(pr().into());
     let parts = with_review_state(
         flat_row_line(&row),
         &row,
@@ -981,7 +996,7 @@ fn a_pull_request_with_an_agent_shows_its_status_in_place_of_its_turn(
 
 #[test]
 fn a_pull_request_without_an_agent_keeps_its_turn_reason() {
-    let row = FlatRow::Single(pr());
+    let row = FlatRow::Single(pr().into());
     let parts = with_review_state(
         flat_row_line(&row),
         &row,
@@ -997,7 +1012,7 @@ fn another_pull_request_s_agent_leaves_this_row_alone() {
         number: 43,
         ..review_request()
     };
-    let row = FlatRow::Single(StatusItem::Pr(other));
+    let row = FlatRow::Single(StatusItem::Pr(other).into());
     let parts = with_review_state(
         flat_row_line(&row),
         &row,
@@ -1011,7 +1026,8 @@ fn another_pull_request_s_agent_leaves_this_row_alone() {
 fn a_pull_request_in_a_group_shows_its_agent_status() {
     let row = FlatRow::GroupChild {
         parent_key: GroupKey::new("g".to_string()),
-        item: pr(),
+        depth: 1,
+        item: pr().into(),
         is_last: true,
     };
     let parts = with_review_state(
@@ -1021,4 +1037,162 @@ fn a_pull_request_in_a_group_shows_its_agent_status() {
         &std::collections::HashMap::new(),
     );
     assert_eq!(parts.subcategory.as_deref(), Some("agent needs you"));
+}
+
+// ── goals ─────────────────────────────────────────────────────────────────────
+
+/// Each row of `items` as its depth and the number of the issue it shows, in order, with every
+/// group expanded.
+fn shape(items: &[DisplayItem]) -> Vec<(usize, u64)> {
+    fn number(row: &ListRow) -> u64 {
+        match &row.item {
+            StatusItem::Issue(issue) => issue.number,
+            other => panic!("only issues are built here, got {other:?}"),
+        }
+    }
+    fn walk(item: &DisplayItem, depth: usize, out: &mut Vec<(usize, u64)>) {
+        match item {
+            DisplayItem::Single(row) => out.push((depth, number(row))),
+            DisplayItem::Group { head, children, .. } => {
+                let inner = match head {
+                    Some(head) => {
+                        out.push((depth, number(head)));
+                        depth + 1
+                    }
+                    None => depth,
+                };
+                for child in children {
+                    walk(child, inner, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for item in items {
+        walk(item, 0, &mut out);
+    }
+    out
+}
+
+#[test]
+fn a_search_that_matches_a_step_shows_it_under_its_epic() {
+    let filter = Filter {
+        category: None,
+        query: Some("count by reason".to_string()),
+    };
+    let shown = build_unified(
+        crate::test_support::goal_and_loose_issues(),
+        &filter,
+        |_| None,
+    );
+    assert_eq!(shape(&shown), vec![(0, 327), (1, 400), (2, 401)]);
+}
+
+#[test]
+fn a_search_that_matches_an_epic_keeps_its_whole_goal() {
+    let filter = Filter {
+        category: None,
+        query: Some("notice when".to_string()),
+    };
+    let shown = build_unified(
+        crate::test_support::goal_and_loose_issues(),
+        &filter,
+        |_| None,
+    );
+    assert_eq!(
+        shape(&shown),
+        vec![
+            // #403 ranks above Low, and its own row shows its epic's title.
+            (0, 403),
+            (0, 327),
+            (1, 361),
+            (1, 366),
+            (1, 400),
+            (2, 402),
+            (2, 401),
+        ]
+    );
+}
+
+#[test]
+fn a_ready_step_on_a_row_of_its_own_still_shows_ready() {
+    let epic = crate::test_support::hub_issue(1, "Epic", None);
+    let mut mine = crate::test_support::hub_issue(2, "Mine", Some(1));
+    mine.urgency = domain::Urgency::Medium;
+    let other = crate::test_support::hub_issue(3, "Other", Some(1));
+    let shown = build_unified(
+        vec![
+            StatusItem::Issue(epic),
+            StatusItem::Issue(mine),
+            StatusItem::Issue(other),
+        ],
+        &Filter::default(),
+        |_| None,
+    );
+    let rows = flatten(&shown, &HashSet::new());
+    let text = flat_row_line(&rows[0]).all_text();
+    assert!(text.contains("#2"), "{text}");
+    assert!(text.contains("ready"), "{text}");
+    assert!(text.contains("in #1 Epic"), "{text}");
+}
+
+#[test]
+fn an_issue_listed_twice_shows_once_wherever_it_sits() {
+    let issue =
+        |number, parent| StatusItem::Issue(crate::test_support::hub_issue(number, "t", parent));
+    let mut high = crate::test_support::hub_issue(9, "t", None);
+    high.urgency = domain::Urgency::Medium;
+    let shown = build_unified(
+        vec![
+            issue(327, None),
+            issue(361, Some(327)),
+            issue(361, Some(327)),
+            issue(5, None),
+            issue(6, None),
+            issue(5, None),
+            StatusItem::Issue(high.clone()),
+            StatusItem::Issue(high),
+        ],
+        &Filter::default(),
+        |_| None,
+    );
+    let numbers: Vec<u64> = shape(&shown)
+        .into_iter()
+        .map(|(_, number)| number)
+        .collect();
+    assert_eq!(numbers, vec![9, 327, 361, 5, 6]);
+}
+
+#[test]
+fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
+    let epic = crate::test_support::hub_issue(429, "Every key works", None);
+    let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
+    mine.urgency = domain::Urgency::Medium;
+    let shown = build_unified(
+        vec![StatusItem::Issue(mine), StatusItem::Issue(epic)],
+        &Filter::default(),
+        |_| None,
+    );
+    assert_eq!(shape(&shown), vec![(0, 430), (0, 429)]);
+    let DisplayItem::Single(epic_row) = &shown[1] else {
+        panic!("expected the epic as a row of its own, got {:?}", shown[1]);
+    };
+    assert_eq!(epic_row.mark, Some(GoalMark::StepsLeft(1)));
+}
+
+#[test]
+fn a_goal_rows_keys_act_on_its_epic() {
+    let shown = build_unified(
+        crate::test_support::goal_and_loose_issues(),
+        &Filter::default(),
+        |_| None,
+    );
+    let rows = flatten(&shown, &HashSet::new());
+    let header = rows
+        .iter()
+        .find(|row| matches!(row, FlatRow::GroupHeader { head: Some(_), .. }))
+        .unwrap();
+    assert_eq!(SelectedItemKind::from_row(header), SelectedItemKind::Issue);
+    let url = header.signal().and_then(|row| item_url(&row.item));
+    assert_eq!(url, Some("https://github.com/ooloth/hub/issues/327"));
 }

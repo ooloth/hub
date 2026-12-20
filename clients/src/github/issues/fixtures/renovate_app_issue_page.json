@@ -1,0 +1,45 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "number": 41263,
+            "title": "Action Required: Fix Renovate Configuration",
+            "url": "https://github.com/renovatebot/renovate/issues/41263",
+            "createdAt": "2026-02-17T16:34:58Z",
+            "body": "There is an error with this repository's Renovate configurat",
+            "author": {
+              "login": "renovate"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "audience:user"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 0,
+              "completed": 0
+            },
+            "subIssues": {
+              "nodes": []
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

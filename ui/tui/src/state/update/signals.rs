@@ -185,11 +185,14 @@ impl App {
                     expanded: true,
                     ..
                 }) => Some((key.clone(), false)),
-                Some(FlatRow::GroupChild { parent_key, .. })
-                    if expanded_groups.contains(parent_key) =>
-                {
-                    Some((parent_key.clone(), true))
-                }
+                Some(
+                    FlatRow::GroupChild { parent_key, .. }
+                    | FlatRow::GroupHeader {
+                        parent_key: Some(parent_key),
+                        expanded: false,
+                        ..
+                    },
+                ) if expanded_groups.contains(parent_key) => Some((parent_key.clone(), true)),
                 _ => None,
             }
         };
@@ -314,10 +317,7 @@ impl App {
                 flat_rows,
                 selected,
                 ..
-            } => match flat_rows.get(*selected)? {
-                FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => item_url(item),
-                FlatRow::GroupHeader { .. } => None,
-            },
+            } => item_url(&flat_rows.get(*selected)?.signal()?.item),
             Screen::MergingPr { pr, .. } => Some(&pr.url),
         }
     }

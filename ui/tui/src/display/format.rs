@@ -3,7 +3,8 @@ use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
 use super::types::{
-    Category, FlatRow, GroupKey, InlinePiece, InlineSegment, LineParts, RowSeparator,
+    Category, FlatRow, GoalMark, GroupKey, InlinePiece, InlineSegment, LineParts, ListRow,
+    RowSeparator,
 };
 
 pub(crate) const fn merge_blocker_word(b: MergeBlocker) -> &'static str {
@@ -349,7 +350,7 @@ pub(crate) const fn item_urgency(item: &StatusItem) -> domain::Urgency {
 pub(crate) const fn flat_row_urgency(row: &FlatRow) -> domain::Urgency {
     match row {
         FlatRow::GroupHeader { urgency, .. } => *urgency,
-        FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => item_urgency(item),
+        FlatRow::Single(row) | FlatRow::GroupChild { item: row, .. } => item_urgency(&row.item),
     }
 }
 
@@ -371,9 +372,16 @@ pub(crate) fn with_review_state(
     dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
 ) -> LineParts {
     let pr = match row {
-        FlatRow::Single(StatusItem::Pr(pr))
-        | FlatRow::GroupChild {
+        FlatRow::Single(ListRow {
             item: StatusItem::Pr(pr),
+            ..
+        })
+        | FlatRow::GroupChild {
+            item:
+                ListRow {
+                    item: StatusItem::Pr(pr),
+                    ..
+                },
             ..
         } => pr,
         FlatRow::Single(_) | FlatRow::GroupChild { .. } | FlatRow::GroupHeader { .. } => {
@@ -421,9 +429,83 @@ pub(crate) fn shown_line(
     }
 }
 
+/// The words `row` shows, for search: [`shown_line`] with what it shows about its goal.
+pub(crate) fn shown_row_line(
+    row: &ListRow,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> LineParts {
+    with_goal_mark(shown_line(&row.item, review_text), row)
+}
+
+/// `parts` with what `row` shows about its goal: `ready` on a step that can start, and the epic
+/// of the goal an issue that needs me was pulled out of. An epic's steps left show in its detail
+/// pane, not its row.
+fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
+    match &row.mark {
+        Some(GoalMark::Ready) => parts.secondary.push("ready".to_string().into()),
+        Some(GoalMark::InGoal { goal, title, ready }) => {
+            if *ready {
+                parts.secondary.push("ready".to_string().into());
+            }
+            parts
+                .secondary
+                .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
+        }
+        Some(GoalMark::StepsLeft(_)) | None => {}
+    }
+    parts
+}
+
+/// `goal` as `#N` when it is in `item`'s repository, and as `owner/repo#N` otherwise.
+fn goal_ref_text(goal: &domain::goals::IssueRef, item: &StatusItem) -> String {
+    match (goal, item) {
+        (domain::goals::IssueRef::GitHub { repo, number }, StatusItem::Issue(issue))
+            if repo == &issue.repo =>
+        {
+            format!("#{number}")
+        }
+        (goal, _) => goal.to_string(),
+    }
+}
+
+/// The separator of a row `depth` groups deep: a top-level header's toggle, or a tree branch.
+const fn nested_separator(depth: usize, last: bool, toggle: Option<bool>) -> RowSeparator {
+    match (depth, toggle) {
+        (0, Some(expanded)) => RowSeparator::Toggle(expanded),
+        (0, None) => RowSeparator::Bullet,
+        (depth, toggle) => RowSeparator::Tree {
+            depth,
+            last,
+            toggle,
+        },
+    }
+}
+
 pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
     match row {
-        FlatRow::Single(item) => item_line(item),
+        FlatRow::Single(row) => with_goal_mark(item_line(&row.item), row),
+        FlatRow::GroupHeader {
+            count,
+            expanded,
+            depth,
+            is_last,
+            head: Some(head),
+            ..
+        } => {
+            let base = with_goal_mark(item_line(&head.item), head);
+            let mut secondary = vec![format!(" ({count})").into()];
+            secondary.extend(base.secondary.iter().map(|segment| {
+                match segment.text().strip_prefix(' ') {
+                    Some(text) => text.to_string().into(),
+                    None => segment.clone(),
+                }
+            }));
+            LineParts {
+                separator: nested_separator(*depth, *is_last, Some(*expanded)),
+                secondary,
+                ..base
+            }
+        }
         FlatRow::GroupHeader {
             count,
             expanded,
@@ -436,22 +518,42 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             first_item: StatusItem::Jira(first),
             ..
         } => super::jira::jira_group_line(first, *count, *expanded),
+        // A repository's issues in no goal, folded together: named for what they share, since
+        // no one issue stands for the rest.
+        FlatRow::GroupHeader {
+            count,
+            expanded,
+            first_item: StatusItem::Issue(first),
+            ..
+        } => LineParts {
+            separator: RowSeparator::Toggle(*expanded),
+            primary: texts(vec!["No epic".to_string()]),
+            secondary: vec![format!(" ({count})").into()],
+            ..item_line(&StatusItem::Issue(first.clone()))
+        },
         FlatRow::GroupHeader {
             count,
             expanded,
             first_item,
+            depth,
+            is_last,
             ..
         } => {
             let base = item_line(first_item);
             LineParts {
-                separator: RowSeparator::Toggle(*expanded),
+                separator: nested_separator(*depth, *is_last, Some(*expanded)),
                 secondary: vec![format!(" ({count})").into()],
                 ..base
             }
         }
-        FlatRow::GroupChild { item, is_last, .. } => {
-            let mut parts = item_line(item);
-            parts.separator = RowSeparator::TreeChild(*is_last);
+        FlatRow::GroupChild {
+            item,
+            is_last,
+            depth,
+            ..
+        } => {
+            let mut parts = with_goal_mark(item_line(&item.item), item);
+            parts.separator = nested_separator(*depth, *is_last, None);
             parts
         }
     }
