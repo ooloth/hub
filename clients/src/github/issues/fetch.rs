@@ -10,6 +10,7 @@ use std::str::FromStr;
 use anyhow::{bail, Context, Result};
 use domain::goals::{IssueRef, Parent, Relations};
 use domain::{Issue, RepoSlug, Urgency, NEEDS_HUMAN_REVIEW_LABEL};
+use futures::{StreamExt, TryStreamExt};
 use serde::Deserialize;
 
 use super::super::age;
@@ -26,6 +27,11 @@ const QUERY: &str = include_str!("open_issues.graphql");
 /// can end a read sooner. Each page cost 3 of the 5,000 GraphQL points GitHub allows an hour
 /// (read 2026-12-20 on `ooloth/hub`).
 const MAX_PAGES: usize = 50;
+
+/// Repositories whose issues are read at once, so a longer list of watched repositories queues
+/// rather than bursting GitHub. Six is what the pull request searches hold open
+/// (`prs::search::MAX_IN_FLIGHT`), which GitHub answered without refusal.
+const MAX_REPOS_IN_FLIGHT: usize = 6;
 
 // ── GraphQL answer ────────────────────────────────────────────────────────────
 
@@ -151,9 +157,22 @@ async fn issues_from(
     username: &str,
 ) -> Result<Vec<Issue>> {
     let client = reqwest::Client::new();
-    let reads = repos.iter().map(|repo| {
-        let client = client.clone();
+    // Each read owns what it uses, because a stream of futures that borrow from the closure's
+    // argument can't be sent to the source's task.
+    let reads = repos.iter().cloned().map(|repo| {
+        let (client, base, token, username) = (
+            client.clone(),
+            base.to_string(),
+            token.to_string(),
+            username.to_string(),
+        );
         async move {
+            let (base, token, username, repo) = (
+                base.as_str(),
+                token.as_str(),
+                username.as_str(),
+                repo.as_str(),
+            );
             let slug = RepoSlug::from_str(repo)
                 .map_err(|e| anyhow::anyhow!("invalid repo slug {repo}: {e}"))?;
             // A slug that parses has exactly one `/`.
@@ -167,7 +186,11 @@ async fn issues_from(
                 .collect::<Result<Vec<Issue>>>()
         }
     });
-    let per_repo = futures::future::try_join_all(reads).await?;
+    // `buffered` keeps the repos' order, so the list stays newest first within each repo.
+    let per_repo: Vec<Vec<Issue>> = futures::stream::iter(reads)
+        .buffered(MAX_REPOS_IN_FLIGHT)
+        .try_collect()
+        .await?;
     Ok(per_repo.into_iter().flatten().collect())
 }
 
