@@ -24,10 +24,12 @@ pub(crate) enum GoalMark {
     StepsLeft(u32),
     /// The row is a step that nothing open blocks, nor any parent between it and its epic.
     Ready,
-    /// The row needs me and was pulled out of the goal whose epic this is.
+    /// The row needs me and was pulled out of the goal whose epic this is. `ready` says whether it
+    /// is a step that can start, as [`GoalMark::Ready`] does for a row inside a goal.
     InGoal {
         goal: domain::goals::IssueRef,
         title: String,
+        ready: bool,
     },
 }
 

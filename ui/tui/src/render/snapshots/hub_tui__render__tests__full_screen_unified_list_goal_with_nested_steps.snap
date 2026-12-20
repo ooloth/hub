@@ -4,7 +4,7 @@ expression: screen_text(&buf)
 ---
 ╭ All ─────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/11 ╮
 │Issue · Fix the status bar #11                                                                                hub · 2d│
-│Issue · Rank my turns by age #403 · in #327 Notice when it's my turn                                          hub · 2d│
+│Issue · Rank my turns by age #403 · ready · in #327 Notice when it's my turn                                  hub · 2d│
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │Issue ▾ No epic (2)                                                                                           hub · 2d│
 │Issue  │ Document the runtime tree #10                                                                        hub · 2d│

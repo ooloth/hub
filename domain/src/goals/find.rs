@@ -113,7 +113,10 @@ pub fn find(issues: &[TrackedIssue]) -> Goals {
         }
         let epic = tracked.issue.clone();
         let mut pulled = Vec::new();
-        let sub_issues = tree.parts_under(&epic, true, &mut placed, &mut pulled);
+        // An epic's own blocker doesn't stop its steps, unless the epic has a parent hub can't
+        // see: then it is a parent between its steps and their true epic, and its blocker counts.
+        let clear = tracked.relations.parent.is_none() || tracked.relations.open_blockers == 0;
+        let sub_issues = tree.parts_under(&epic, clear, &mut placed, &mut pulled);
         let steps_left = sub_issues.iter().chain(pulled.iter()).map(steps_in).sum();
         goals
             .needs_me
@@ -477,6 +480,15 @@ mod tests {
     fn issues_in_a_loop_of_parents_are_in_no_goal() {
         let goals = find(&[issue(2, Some(3)), issue(3, Some(2))]);
         assert_eq!(goals.no_goal, vec![hub(2), hub(3)]);
+    }
+
+    /// #3's parent sits where hub doesn't read, so #3 heads its goal, but it is not the true top:
+    /// its own blocker still stops the steps under it.
+    #[test]
+    fn an_epic_whose_parent_hub_cannot_see_still_blocks_its_steps() {
+        let goal = only_goal(&[blocked(issue(3, Some(99))), issue(4, Some(3))]);
+        assert_eq!(goal.epic, hub(3));
+        assert_eq!(goal.sub_issues, vec![step(4, false)]);
     }
 
     #[test]

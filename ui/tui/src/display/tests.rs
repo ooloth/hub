@@ -1115,6 +1115,55 @@ fn a_search_that_matches_an_epic_keeps_its_whole_goal() {
 }
 
 #[test]
+fn a_ready_step_on_a_row_of_its_own_still_shows_ready() {
+    let epic = crate::test_support::hub_issue(1, "Epic", None);
+    let mut mine = crate::test_support::hub_issue(2, "Mine", Some(1));
+    mine.urgency = domain::Urgency::Medium;
+    let other = crate::test_support::hub_issue(3, "Other", Some(1));
+    let shown = build_unified(
+        vec![
+            StatusItem::Issue(epic),
+            StatusItem::Issue(mine),
+            StatusItem::Issue(other),
+        ],
+        &Filter::default(),
+        |_| None,
+    );
+    let rows = flatten(&shown, &HashSet::new());
+    let text = flat_row_line(&rows[0]).all_text();
+    assert!(text.contains("#2"), "{text}");
+    assert!(text.contains("ready"), "{text}");
+    assert!(text.contains("in #1 Epic"), "{text}");
+}
+
+#[test]
+fn an_issue_listed_twice_shows_once_wherever_it_sits() {
+    let issue =
+        |number, parent| StatusItem::Issue(crate::test_support::hub_issue(number, "t", parent));
+    let mut high = crate::test_support::hub_issue(9, "t", None);
+    high.urgency = domain::Urgency::Medium;
+    let shown = build_unified(
+        vec![
+            issue(327, None),
+            issue(361, Some(327)),
+            issue(361, Some(327)),
+            issue(5, None),
+            issue(6, None),
+            issue(5, None),
+            StatusItem::Issue(high.clone()),
+            StatusItem::Issue(high),
+        ],
+        &Filter::default(),
+        |_| None,
+    );
+    let numbers: Vec<u64> = shape(&shown)
+        .into_iter()
+        .map(|(_, number)| number)
+        .collect();
+    assert_eq!(numbers, vec![9, 327, 361, 5, 6]);
+}
+
+#[test]
 fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
     let epic = crate::test_support::hub_issue(429, "Every key works", None);
     let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));

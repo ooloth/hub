@@ -443,7 +443,10 @@ pub(crate) fn shown_row_line(
 fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
     match &row.mark {
         Some(GoalMark::Ready) => parts.secondary.push("ready".to_string().into()),
-        Some(GoalMark::InGoal { goal, title }) => {
+        Some(GoalMark::InGoal { goal, title, ready }) => {
+            if *ready {
+                parts.secondary.push("ready".to_string().into());
+            }
             parts
                 .secondary
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());

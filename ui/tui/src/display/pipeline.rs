@@ -155,6 +155,16 @@ pub(crate) fn build_unified(
     filter: &Filter,
     review_text: impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> Vec<DisplayItem> {
+    // GitHub's paged listing can return an issue twice when issues open or close between pages, so
+    // only the first listing of each issue is shown, as goals::find counts it.
+    let mut listed = HashSet::new();
+    let items: Vec<StatusItem> = items
+        .into_iter()
+        .filter(|item| match item {
+            StatusItem::Issue(issue) => listed.insert(issue.issue_ref()),
+            _ => true,
+        })
+        .collect();
     let placement = Placement::of(&items);
     let mut sorted = items;
     sorted.sort_by_key(item_urgency);
@@ -351,17 +361,20 @@ impl Placement {
             StatusItem::Issue(epic) => epic.title,
             _ => unreachable!("goals hold only issues"),
         };
+        let ready = matches!(part, Part::Step { ready: true, .. });
         self.part_item(
             part,
             Some(GoalMark::InGoal {
                 goal: goal.clone(),
                 title,
+                ready,
             }),
         )
     }
 
     /// `part` as a row, or as a group when it holds open sub-issues, marked `mark`, or as ready
-    /// when it is a ready step and has no other mark.
+    /// when it is a ready step and has no other mark. A pulled-out row's mark carries its own
+    /// readiness.
     fn part_item(&self, part: &Part, mark: Option<GoalMark>) -> DisplayItem {
         match part {
             Part::Step { issue, ready } => {
