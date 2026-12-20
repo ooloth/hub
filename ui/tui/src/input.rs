@@ -516,6 +516,7 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec![],
             body: None,
+            relations: domain::goals::Relations::default(),
         })
     }
 

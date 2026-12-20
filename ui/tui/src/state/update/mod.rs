@@ -530,6 +530,7 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec!["status:needs-human-review".to_string()],
             body: Some("Issue body text.".to_string()),
+            relations: domain::goals::Relations::default(),
         })
     }
 
@@ -659,6 +660,7 @@ mod tests {
                 urgency: domain::Urgency::Low,
                 labels: vec![],
                 body: None,
+                relations: domain::goals::Relations::default(),
             },
         ))]);
         assert_eq!(

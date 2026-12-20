@@ -1,0 +1,21 @@
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    issues(states: OPEN, first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        title
+        url
+        createdAt
+        body
+        author { login }
+        labels(first: 100) { nodes { name } }
+        assignees(first: 20) { nodes { login } }
+        parent { number repository { nameWithOwner } }
+        subIssuesSummary { total completed }
+        subIssues(first: 100) { nodes { number repository { nameWithOwner } } }
+        issueDependenciesSummary { blockedBy }
+      }
+    }
+  }
+}

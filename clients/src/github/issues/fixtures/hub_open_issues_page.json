@@ -1,0 +1,486 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0wNS0yMFQwNjoxNDoxMVrPAAAAAQs_tqM="
+        },
+        "nodes": [
+          {
+            "number": 366,
+            "title": "The TUI shows only what the daemon wrote, and never fetches",
+            "url": "https://github.com/ooloth/hub/issues/366",
+            "createdAt": "2026-10-18T00:39:04Z",
+            "body": "## Current state\n\nThe TUI and the daemon both fetch every so",
+            "author": {
+              "login": "ooloth"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "feature"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 327,
+              "repository": {
+                "nameWithOwner": "ooloth/hub"
+              }
+            },
+            "subIssuesSummary": {
+              "total": 0,
+              "completed": 0
+            },
+            "subIssues": {
+              "nodes": []
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 2
+            }
+          },
+          {
+            "number": 361,
+            "title": "`just install` confirms the new hub-daemon started, or says macOS refused to start it",
+            "url": "https://github.com/ooloth/hub/issues/361",
+            "createdAt": "2026-10-17T15:59:50Z",
+            "body": "## Current state\n\nAfter `just install` replaces hub-daemon w",
+            "author": {
+              "login": "ooloth"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 327,
+              "repository": {
+                "nameWithOwner": "ooloth/hub"
+              }
+            },
+            "subIssuesSummary": {
+              "total": 0,
+              "completed": 0
+            },
+            "subIssues": {
+              "nodes": []
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          },
+          {
+            "number": 355,
+            "title": "Phase 4.1 — The detail pane shows a Jira issue",
+            "url": "https://github.com/ooloth/hub/issues/355",
+            "createdAt": "2026-10-10T03:42:59Z",
+            "body": "## Current state\n\nReading a Jira issue means opening it in t",
+            "author": {
+              "login": "ooloth"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "feature"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": {
+              "number": 348,
+              "repository": {
+                "nameWithOwner": "ooloth/hub"
+              }
+            },
+            "subIssuesSummary": {
+              "total": 0,
+              "completed": 0
+            },
+            "subIssues": {
+              "nodes": []
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          },
+          {
+            "number": 348,
+            "title": "Jira: triage and act on Jira issues from hub",
+            "url": "https://github.com/ooloth/hub/issues/348",
+            "createdAt": "2026-10-10T03:42:27Z",
+            "body": "## Current state\n\nJira work can't be triaged alongside the o",
+            "author": {
+              "login": "ooloth"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "feature"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 13,
+              "completed": 1
+            },
+            "subIssues": {
+              "nodes": [
+                {
+                  "number": 349,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 350,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 351,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 352,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 353,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 354,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 355,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 356,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 357,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 358,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 359,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 496,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 497,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                }
+              ]
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          },
+          {
+            "number": 327,
+            "title": "PR queue: notice when it's my turn without opening hub",
+            "url": "https://github.com/ooloth/hub/issues/327",
+            "createdAt": "2026-09-04T20:15:29Z",
+            "body": "> **Read the plan of record before starting: `gh issue view ",
+            "author": {
+              "login": "ooloth"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "feature"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 37,
+              "completed": 21
+            },
+            "subIssues": {
+              "nodes": [
+                {
+                  "number": 329,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 330,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 331,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 299,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 310,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 336,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 337,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 338,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 339,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 340,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 341,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 343,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 344,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 361,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 364,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 365,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 366,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 367,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 368,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 369,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 370,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 371,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 373,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 372,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 374,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 375,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 382,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 385,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 387,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 389,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 455,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 456,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 457,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 467,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 468,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 469,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                },
+                {
+                  "number": 470,
+                  "repository": {
+                    "nameWithOwner": "ooloth/hub"
+                  }
+                }
+              ]
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

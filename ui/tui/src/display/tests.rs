@@ -63,6 +63,7 @@ fn github_issue() -> domain::Issue {
         urgency: domain::Urgency::Low,
         labels: vec![],
         body: None,
+        relations: domain::goals::Relations::default(),
     }
 }
 

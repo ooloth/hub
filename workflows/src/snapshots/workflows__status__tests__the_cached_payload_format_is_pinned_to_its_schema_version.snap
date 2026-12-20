@@ -134,6 +134,26 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
             "bug"
           ],
           "number": 8,
+          "relations": {
+            "open_blockers": 2,
+            "open_sub_issues": 1,
+            "parent": {
+              "Issue": {
+                "GitHub": {
+                  "number": 3,
+                  "repo": "owner/repo"
+                }
+              }
+            },
+            "sub_issue_order": [
+              {
+                "GitHub": {
+                  "number": 9,
+                  "repo": "owner/repo"
+                }
+              }
+            ]
+          },
           "repo": "owner/repo",
           "title": "an issue",
           "urgency": "Low",
@@ -283,5 +303,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 33
+  "schema_version": 34
 }

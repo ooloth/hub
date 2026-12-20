@@ -1653,6 +1653,7 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec!["status:needs-human-review".to_string()],
             body: Some("This is the issue body.\n\nIt has multiple paragraphs.".to_string()),
+            relations: domain::goals::Relations::default(),
         })
     }
 
