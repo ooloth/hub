@@ -62,7 +62,7 @@ Produce a brief, honest estimate: S/M/L effort, Low/Medium/High ROI.
 ### 5. Recommend a path
 
 **Ready for agent** if:
-- It has no open sub-issues and nothing open blocks it
+- It has no open sub-issues, and nothing open blocks it or any parent between it and its epic
 - The scope is bounded and acceptance criteria are clear from the issue body alone
 - No design decisions are left open (the *how* is as obvious as the *what*)
 - An agent could identify the files to change and make the fix without human guidance
