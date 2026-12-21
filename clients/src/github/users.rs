@@ -77,19 +77,14 @@ async fn unknown_people(
 ) -> Result<Vec<GitHubLogin>> {
     let mut unknown = Vec::new();
     for group in people.chunks(LOGINS_PER_REQUEST) {
-        let response: LookupResponse = client
-            .post(format!("{base}/graphql"))
-            .bearer_auth(token)
-            .header("User-Agent", "hub-cli")
-            .json(&serde_json::json!({ "query": lookup_query(group) }))
-            .send()
-            .await
-            .context("failed to reach GitHub GraphQL API")?
-            .error_for_status()
-            .context("GitHub GraphQL API returned an error")?
-            .json()
-            .await
-            .context("failed to parse GitHub's answer about logins")?;
+        let response: LookupResponse = super::graphql::post(
+            client,
+            base,
+            token,
+            &serde_json::json!({ "query": lookup_query(group) }),
+        )
+        .await
+        .context("failed to read GitHub's answer about logins")?;
         let Some(found) = &response.data else {
             anyhow::bail!("GitHub refused the login lookup: {}", response.messages());
         };

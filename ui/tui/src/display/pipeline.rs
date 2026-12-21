@@ -158,7 +158,7 @@ pub(crate) fn build_unified(
     review_text: impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> Vec<DisplayItem> {
     let matches = |row: &ListRow| row_matches(filter, row, &review_text);
-    let units = units(first_listings(items))
+    let units = units(items)
         .into_iter()
         .filter_map(|unit| match unit {
             Unit::Built(item) => prune(item, &matches).map(Unit::Built),
@@ -169,18 +169,6 @@ pub(crate) fn build_unified(
         })
         .collect();
     group_units(units)
-}
-
-/// `items` with only the first listing of each issue, as `goals::find` counts it.
-fn first_listings(items: Vec<StatusItem>) -> Vec<StatusItem> {
-    let mut listed = HashSet::new();
-    items
-        .into_iter()
-        .filter(|item| match item {
-            StatusItem::Issue(issue) => listed.insert(issue.issue_ref()),
-            _ => true,
-        })
-        .collect()
 }
 
 /// `items` ranked by urgency, each issue as the goal or pulled-out row it heads, or as a signal

@@ -1,0 +1,53 @@
+{
+  "data": {
+    "repository": {
+      "nameWithOwner": "rust-lang/rustfmt",
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "number": 7288,
+            "title": "`tests/rustfmt/` isn't dogfooded",
+            "url": "https://github.com/rust-lang/rustfmt/issues/7288",
+            "createdAt": "2026-12-03T12:16:19Z",
+            "body": "> Interesting. Can you double-check if `tests/rustfmt/main.r",
+            "author": {
+              "login": "jieyouxu"
+            },
+            "labels": {
+              "nodes": [
+                {
+                  "name": "C-bug"
+                },
+                {
+                  "name": "A-test-suite"
+                }
+              ]
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "jieyouxu"
+                }
+              ]
+            },
+            "parent": null,
+            "subIssuesSummary": {
+              "total": 0,
+              "completed": 0
+            },
+            "subIssues": {
+              "nodes": []
+            },
+            "issueDependenciesSummary": {
+              "blockedBy": 0
+            }
+          }
+        ]
+      }
+    }
+  }
+}

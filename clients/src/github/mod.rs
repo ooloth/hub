@@ -2,13 +2,17 @@
 
 mod ci;
 mod dependabot_alerts;
+mod graphql;
 mod issues;
 mod prs;
 mod users;
 
 pub use ci::ci_failures;
 pub use dependabot_alerts::dependabot_alerts;
-pub use issues::{dismiss_issue, issues, set_issue_labels};
+pub use issues::{
+    dismiss_issue, issues, set_issue_labels, IssueRead, Recovered, Renamed, RepoFailure,
+    UnreadableIssues, UnreadableLinks,
+};
 pub use prs::{external_prs, merge_pull_request, my_draft_prs, my_open_prs, prs_awaiting_review};
 pub use users::unknown_authors;
 

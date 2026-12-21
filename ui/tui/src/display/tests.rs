@@ -1137,33 +1137,6 @@ fn a_ready_step_on_a_row_of_its_own_still_shows_ready() {
 }
 
 #[test]
-fn an_issue_listed_twice_shows_once_wherever_it_sits() {
-    let issue =
-        |number, parent| StatusItem::Issue(crate::test_support::hub_issue(number, "t", parent));
-    let mut high = crate::test_support::hub_issue(9, "t", None);
-    high.urgency = domain::Urgency::Medium;
-    let shown = build_unified(
-        vec![
-            issue(327, None),
-            issue(361, Some(327)),
-            issue(361, Some(327)),
-            issue(5, None),
-            issue(6, None),
-            issue(5, None),
-            StatusItem::Issue(high.clone()),
-            StatusItem::Issue(high),
-        ],
-        &Filter::default(),
-        |_| None,
-    );
-    let numbers: Vec<u64> = shape(&shown)
-        .into_iter()
-        .map(|(_, number)| number)
-        .collect();
-    assert_eq!(numbers, vec![9, 327, 361, 5, 6]);
-}
-
-#[test]
 fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
     let epic = crate::test_support::hub_issue(429, "Every key works", None);
     let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));

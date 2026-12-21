@@ -11,6 +11,9 @@ use futures::{StreamExt, TryStreamExt};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub(super) use super::super::graphql::MAX_IN_FLIGHT;
+use super::super::graphql::{post, GraphQlAnswer};
+
 /// IDs per page of the search. GitHub's `first` and `last` accept at most 100
 /// (<https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api>).
 const ID_PAGE_SIZE: u32 = 100;
@@ -22,11 +25,6 @@ const MAX_ID_PAGES: usize = 10;
 /// with every field (read 2026-11-30, issue #437), inside GitHub's limit of 10 s
 /// (<https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api>).
 const FIELDS_GROUP: usize = 10;
-/// Requests to GitHub one source's pull request searches, or their patch reads, hold open at
-/// once, however many searches the source runs. Each source has its own six, and the sources run
-/// alongside each other. Six at once answered without refusal against the real data (read 2026-11-30,
-/// issue #437).
-pub(super) const MAX_IN_FLIGHT: usize = 6;
 
 const _: () = assert!(
     FIELDS_GROUP >= 1,
@@ -34,10 +32,6 @@ const _: () = assert!(
 );
 // GitHub refuses more with `ARGUMENT_LIMIT`, as `docs/constraints.md` records.
 const _: () = assert!(FIELDS_GROUP <= 100, "nodes(ids:) accepts at most 100 IDs");
-const _: () = assert!(
-    MAX_IN_FLIGHT >= 1,
-    "a search sends at least one request at a time"
-);
 
 /// A pull request's GraphQL node ID, as GitHub's search returns it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -147,17 +141,17 @@ async fn read_id_pages(
     let mut pages = Vec::new();
     let mut after: Option<String> = None;
     for _ in 0..MAX_ID_PAGES {
-        let found = send::<IdData>(
+        let found = post::<GraphQlAnswer<IdData>>(
             client,
             base,
             token,
-            serde_json::json!({
+            &serde_json::json!({
                 "query": ID_QUERY,
                 "variables": { "q": search, "first": ID_PAGE_SIZE, "after": after },
             }),
         )
         .await
-        .and_then(GraphQlResponse::into_data)
+        .and_then(into_data)
         .context("failed to read the pull request search")?
         .search;
         let next = match (found.page_info.has_next_page, found.page_info.end_cursor) {
@@ -225,15 +219,15 @@ async fn read_group<T: DeserializeOwned>(
     fields_query: &str,
     ids: &[PrNodeId],
 ) -> Result<Vec<T>> {
-    let response: GraphQlResponse<NodesData<T>> = send(
+    let response: GraphQlAnswer<NodesData<T>> = post(
         client,
         base,
         token,
-        serde_json::json!({ "query": fields_query, "variables": { "ids": ids } }),
+        &serde_json::json!({ "query": fields_query, "variables": { "ids": ids } }),
     )
     .await?;
     let messages = response.messages();
-    let nodes = response.into_data()?.nodes;
+    let nodes = into_data(response)?.nodes;
     if nodes.len() != ids.len() {
         anyhow::bail!(
             "GitHub answered {} of {} pull requests: {messages}",
@@ -252,27 +246,6 @@ async fn read_group<T: DeserializeOwned>(
         .collect()
 }
 
-async fn send<T: DeserializeOwned>(
-    client: &reqwest::Client,
-    base: &str,
-    token: &str,
-    body: serde_json::Value,
-) -> Result<GraphQlResponse<T>> {
-    client
-        .post(format!("{base}/graphql"))
-        .bearer_auth(token)
-        .header("User-Agent", "hub-cli")
-        .json(&body)
-        .send()
-        .await
-        .context("failed to reach GitHub GraphQL API")?
-        .error_for_status()
-        .context("GitHub GraphQL API returned an error")?
-        .json()
-        .await
-        .context("failed to parse GitHub GraphQL response")
-}
-
 // ── GraphQL query ─────────────────────────────────────────────────────────────
 
 const ID_QUERY: &str = "query($q: String!, $first: Int!, $after: String) {
@@ -285,38 +258,15 @@ const ID_QUERY: &str = "query($q: String!, $first: Int!, $after: String) {
 
 // ── GraphQL response types ────────────────────────────────────────────────────
 
-#[derive(Deserialize)]
-struct GraphQlResponse<T> {
-    /// `None` when GitHub refused the query, such as one over its node limit.
-    data: Option<T>,
-    #[serde(default)]
-    errors: Vec<GraphQlError>,
-}
-
-#[derive(Deserialize)]
-struct GraphQlError {
-    message: String,
-}
-
-impl<T> GraphQlResponse<T> {
-    fn messages(&self) -> String {
-        self.errors
-            .iter()
-            .map(|error| error.message.as_str())
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-
-    /// The data, or why GitHub refused the query.
-    ///
-    /// GitHub can answer with data and errors together, when it could not resolve a field for one
-    /// pull request. The data is still the answer then, so only a response without data fails.
-    fn into_data(self) -> Result<T> {
-        let messages = self.messages();
-        match self.data {
-            Some(data) => Ok(data),
-            None => anyhow::bail!("GitHub refused the pull request query: {messages}"),
-        }
+/// The data, or why GitHub refused the query.
+///
+/// GitHub can answer with data and errors together, when it could not resolve a field for one
+/// pull request. The data is still the answer then, so only a response without data fails.
+fn into_data<T>(answer: GraphQlAnswer<T>) -> Result<T> {
+    let messages = answer.messages();
+    match answer.data {
+        Some(data) => Ok(data),
+        None => anyhow::bail!("GitHub refused the pull request query: {messages}"),
     }
 }
 

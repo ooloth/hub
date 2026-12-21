@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::sources::{gather, Gathered, Source, SourceAnswer};
+use crate::sources::{gather, Gathered, Source, SourceAnswer, SourceError};
 use domain::known_secrets::KnownSecrets;
 use domain::source_failure::SourceFailure;
 use domain::source_outcomes::SourceOutcomes;
@@ -282,8 +282,8 @@ fn sources(params: StatusParams) -> Vec<Source> {
 
     let (token, repos, user) = (github_token.clone(), issue_repos, github_username.clone());
     sources.push(Source::new("github issues", async move {
-        let issues = clients::github::issues(token.expose_secret(), &repos, &user).await?;
-        Ok(answer(issues.into_iter().map(StatusItem::Issue)))
+        let read = clients::github::issues(token.expose_secret(), &repos, &user).await;
+        Ok(github_issues_answer(&repos, read))
     }));
 
     let (token, repos, user) = (
@@ -370,6 +370,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
             items: result.items,
             answered: result.answered,
             failed: result.failures,
+            notes: vec![],
         })
     }));
     #[cfg(not(feature = "private"))]
@@ -462,6 +463,76 @@ fn jira_notes(recovered: &clients::jira::Recovered) -> Vec<String> {
         format!("{count} {noun} {what}")
     })
     .collect()
+}
+
+/// The `github issues` source's answer: one source inside it per repository, named
+/// `github issues (owner/repo)`, so one repository that fails is named and the others still show.
+fn github_issues_answer(repos: &[String], read: clients::github::IssueRead) -> SourceAnswer {
+    let name = |repo: &str| format!("github issues ({repo})");
+    let failed: Vec<SourceError> = read
+        .failed
+        .into_iter()
+        .map(|failure| SourceError::new(name(&failure.repo), failure.error))
+        .collect();
+    let answered = repos
+        .iter()
+        .map(|repo| name(repo))
+        .filter(|repo| !failed.iter().any(|failure| &failure.source == repo))
+        .collect();
+    SourceAnswer::Several {
+        notes: github_issue_notes(&read.recovered),
+        items: read.issues.into_iter().map(StatusItem::Issue).collect(),
+        answered,
+        failed,
+    }
+}
+
+/// What the GitHub issue read recovered from, one note per fault.
+fn github_issue_notes(recovered: &clients::github::Recovered) -> Vec<String> {
+    let clients::github::Recovered {
+        duplicates,
+        unreadable_links,
+        unreadable_issues,
+        renamed,
+        contradictory_counts,
+    } = recovered;
+    let mut notes = Vec::new();
+    match duplicates {
+        0 => {}
+        1 => notes.push("1 issue listed more than once, kept once".to_string()),
+        n => notes.push(format!("{n} issues listed more than once, kept once")),
+    }
+    for links in unreadable_links {
+        let first = match links.messages.first() {
+            Some(message) => message.as_str(),
+            None => "",
+        };
+        notes.push(format!(
+            "GitHub could not read {} linked issues on page {} of {} ({first})",
+            links.messages.len(),
+            links.page,
+            links.repo
+        ));
+    }
+    for issues in unreadable_issues {
+        notes.push(format!(
+            "GitHub sent {} issues in {} it could not read",
+            issues.count, issues.repo
+        ));
+    }
+    for rename in renamed {
+        notes.push(format!(
+            "{old} is now {new} on GitHub; hub.toml still names {old}",
+            old = rename.configured,
+            new = rename.on_github
+        ));
+    }
+    for issue in contradictory_counts {
+        notes.push(format!(
+            "{issue} reports more completed sub-issues than it has, so it counts as having none open"
+        ));
+    }
+    notes
 }
 
 /// A source's own answer, holding `items`.
@@ -573,6 +644,75 @@ mod tests {
                 "3 issues with no place in the team's order",
             ]
         );
+    }
+
+    #[test]
+    fn a_github_issue_read_that_recovered_from_nothing_leaves_no_note() {
+        assert_eq!(
+            github_issue_notes(&clients::github::Recovered::default()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn each_fault_a_github_issue_read_recovered_from_is_a_note_naming_where() {
+        let repo = |name: &str| {
+            let (owner, name) = name.split_once('/').unwrap();
+            domain::RepoSlug::new(owner, name)
+        };
+        let notes = github_issue_notes(&clients::github::Recovered {
+            duplicates: 2,
+            unreadable_links: vec![clients::github::UnreadableLinks {
+                repo: repo("o/r"),
+                page: 3,
+                messages: vec!["SAML".to_string(), "other".to_string()],
+            }],
+            unreadable_issues: vec![clients::github::UnreadableIssues {
+                repo: repo("o/r"),
+                count: 1,
+            }],
+            renamed: vec![clients::github::Renamed {
+                configured: repo("o/old"),
+                on_github: repo("o/new"),
+            }],
+            contradictory_counts: vec![domain::goals::IssueRef::GitHub {
+                repo: repo("o/r"),
+                number: 12,
+            }],
+        });
+        assert_eq!(
+            notes,
+            vec![
+                "2 issues listed more than once, kept once",
+                "GitHub could not read 2 linked issues on page 3 of o/r (SAML)",
+                "GitHub sent 1 issues in o/r it could not read",
+                "o/old is now o/new on GitHub; hub.toml still names o/old",
+                "o/r#12 reports more completed sub-issues than it has, so it counts as having none open",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_github_issue_read_names_each_repository_that_failed_and_each_that_answered() {
+        let read = clients::github::IssueRead {
+            failed: vec![clients::github::RepoFailure {
+                repo: "o/a".to_string(),
+                error: anyhow::anyhow!("refused"),
+            }],
+            ..clients::github::IssueRead::default()
+        };
+        let SourceAnswer::Several {
+            answered, failed, ..
+        } = github_issues_answer(&["o/a".to_string(), "o/b".to_string()], read)
+        else {
+            panic!("the github issues source answers for each repository");
+        };
+        assert_eq!(answered, vec!["github issues (o/b)"]);
+        let failed: Vec<String> = failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.source, failure.error))
+            .collect();
+        assert_eq!(failed, vec!["github issues (o/a): refused"]);
     }
 
     #[test]
