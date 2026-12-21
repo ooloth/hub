@@ -33,6 +33,13 @@ pub(crate) enum GoalMark {
     },
 }
 
+/// Whether a row shows under a goal's epic, at any depth. An issue pulled out of its goal does not.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Nesting {
+    UnderGoal,
+    NotUnderGoal,
+}
+
 /// One signal as a row shows it, with what it shows about its goal.
 #[derive(Clone, Debug)]
 pub(crate) struct ListRow {

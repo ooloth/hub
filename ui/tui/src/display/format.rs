@@ -3,7 +3,7 @@ use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
 use super::types::{
-    Category, FlatRow, GoalMark, GroupKey, InlinePiece, InlineSegment, LineParts, ListRow,
+    Category, FlatRow, GoalMark, GroupKey, InlinePiece, InlineSegment, LineParts, ListRow, Nesting,
     RowSeparator,
 };
 
@@ -429,17 +429,34 @@ pub(crate) fn shown_line(
     }
 }
 
+/// The category a goal's row shows.
+const GOAL: &str = "Goal";
+
+/// The text a search reads for `row`. `Goal` counts for every row under a goal, so a search keeps
+/// or leaves out a goal as a whole. No other word on an epic counts for its steps, or leaving out
+/// its label would hide steps that don't have it.
+pub(crate) fn searched_text(
+    row: &ListRow,
+    nesting: Nesting,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> String {
+    let text = shown_row_line(row, review_text).all_text();
+    match nesting {
+        Nesting::UnderGoal => format!("{text} {GOAL}"),
+        Nesting::NotUnderGoal => text,
+    }
+}
+
 /// The words `row` shows, for search: [`shown_line`] with what it shows about its goal.
-pub(crate) fn shown_row_line(
+fn shown_row_line(
     row: &ListRow,
     review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> LineParts {
     with_goal_mark(shown_line(&row.item, review_text), row)
 }
 
-/// `parts` with what `row` shows about its goal: `ready` on a step that can start, and the epic
-/// of the goal an issue that needs me was pulled out of. An epic's steps left show in its detail
-/// pane, not its row.
+/// `parts` with what `row` shows about its goal. An epic's steps left show in its detail pane, not
+/// its row.
 fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
     match &row.mark {
         Some(GoalMark::Ready) => parts.secondary.push("ready".to_string().into()),
@@ -451,7 +468,12 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .secondary
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
-        Some(GoalMark::StepsLeft(_)) | None => {}
+        Some(GoalMark::StepsLeft(_)) => {
+            // Kept searchable so `-issue` leaves out a goal and its steps together.
+            let replaced = std::mem::replace(&mut parts.category, GOAL.to_string());
+            parts.search_only.push(replaced);
+        }
+        None => {}
     }
     parts
 }
@@ -527,7 +549,7 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             ..
         } => LineParts {
             separator: RowSeparator::Toggle(*expanded),
-            primary: texts(vec!["No epic".to_string()]),
+            primary: texts(vec!["No goal".to_string()]),
             secondary: vec![format!(" ({count})").into()],
             ..item_line(&StatusItem::Issue(first.clone()))
         },
