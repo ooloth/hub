@@ -26,7 +26,7 @@ gh issue view <number> --repo <repo> \
   --json number,title,body,labels,comments,createdAt,updatedAt,state,author,parent,subIssues,blockedBy
 ```
 
-Read the title, body, and comments in full. If it has open sub-issues, it is an epic: its work is its sub-issues', so judge the plan as a whole. Recommend **Split** only for work no open sub-issue covers yet, and never **Ready for agent** for the epic itself. If an open issue blocks it, name the blocker and recommend no path that starts it first. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
+Read the title, body, and comments in full. If it has a parent, follow `parent` up to the issue at the top, reading each one's body and comments the same way: the plan this issue belongs to usually lives in a comment on one of them, and it can change what this issue should do, or whether it is still needed. Judge the issue against that plan. If it has open sub-issues, it is an epic: its work is its sub-issues', so judge the plan as a whole. Recommend **Split** only for work no open sub-issue covers yet, and never **Ready for agent** for the epic itself. If an open issue blocks it, name the blocker and recommend no path that starts it first. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
 
 ### 2. Understand the codebase context
 
