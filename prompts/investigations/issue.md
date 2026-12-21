@@ -26,7 +26,7 @@ gh issue view <number> --repo <repo> \
   --json number,title,body,labels,comments,createdAt,updatedAt,state,author,parent,subIssues,blockedBy
 ```
 
-Read the title, body, and comments in full. If it has a parent, follow `parent` up to the issue at the top, reading each one's body and comments the same way: the plan this issue belongs to usually lives in a comment on one of them, and it can change what this issue should do, or whether it is still needed. Judge the issue against that plan. If it has open sub-issues, it is an epic: its work is its sub-issues', so judge the plan as a whole. Recommend **Split** only for work no open sub-issue covers yet, and never **Ready for agent** for the epic itself. If an open issue blocks it, name the blocker and recommend no path that starts it first. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
+Read the title, body, and comments in full. If it has a parent, follow `parent` up to the issue at the top, reading each one's body, comments and blockers with `gh issue view <its url> --json body,comments,parent,blockedBy`, since a parent can sit in another repository: the plan this issue belongs to usually lives in a comment on one of them, and it can change what this issue should do, or whether it is still needed. If a parent can't be read, say which one, and that the plan above it went unchecked. Judge the issue against that plan. If it has open sub-issues, it is an epic: its work is its sub-issues', so judge the plan as a whole. Recommend **Split** only for work no open sub-issue covers yet, and never **Ready for agent** for the epic itself. If an open issue blocks it, name the blocker and recommend no path that starts it first. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
 
 ### 2. Understand the codebase context
 
@@ -62,7 +62,7 @@ Produce a brief, honest estimate: S/M/L effort, Low/Medium/High ROI.
 ### 5. Recommend a path
 
 **Ready for agent** if:
-- It has no open sub-issues, and nothing open blocks it or any parent between it and its epic
+- It has no open sub-issues, and nothing open blocks it or any issue above it but the one at the top of its parent chain
 - The scope is bounded and acceptance criteria are clear from the issue body alone
 - No design decisions are left open (the *how* is as obvious as the *what*)
 - An agent could identify the files to change and make the fix without human guidance
