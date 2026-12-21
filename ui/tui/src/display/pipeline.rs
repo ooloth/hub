@@ -96,38 +96,40 @@ enum Unit {
     Item(StatusItem, Option<GroupKey>),
 }
 
+/// Where a top-level entry of the list goes while its group's members are still arriving.
+enum Slot {
+    /// A goal, a pulled-out issue or a signal in no group, already built.
+    Built(DisplayItem),
+    /// The group this key names, built once every member has arrived.
+    Group(GroupKey),
+}
+
 /// `units` with each keyed signal gathered into its group where the group's first signal was, and
 /// a group of one shown as a row of its own.
 fn group_units(units: Vec<Unit>) -> Vec<DisplayItem> {
-    let mut result: Vec<DisplayItem> = Vec::new();
+    let mut slots: Vec<Slot> = Vec::new();
     let mut members: HashMap<GroupKey, Vec<StatusItem>> = HashMap::new();
     for unit in units {
         match unit {
-            Unit::Built(item) => result.push(item),
-            Unit::Item(item, None) => result.push(DisplayItem::single(item)),
+            Unit::Built(item) => slots.push(Slot::Built(item)),
+            Unit::Item(item, None) => slots.push(Slot::Built(DisplayItem::single(item))),
             Unit::Item(item, Some(key)) => match members.get_mut(&key) {
                 Some(group) => group.push(item),
                 None => {
                     let _ = members.insert(key.clone(), vec![item]);
-                    // A place for the group, filled in once every member has arrived.
-                    result.push(DisplayItem::Group {
-                        label: key,
-                        head: None,
-                        children: vec![],
-                    });
+                    slots.push(Slot::Group(key));
                 }
             },
         }
     }
-    result
+    slots
         .into_iter()
-        .map(|display| match display {
-            DisplayItem::Group {
-                label,
-                head: None,
-                children,
-            } if children.is_empty() => {
-                let mut items = members.remove(&label).unwrap_or_default();
+        .map(|slot| match slot {
+            Slot::Built(item) => item,
+            Slot::Group(label) => {
+                let Some(mut items) = members.remove(&label) else {
+                    unreachable!("{label:?} has a slot only because its first member arrived");
+                };
                 match items.first() {
                     Some(StatusItem::Security(_)) => super::security::order_by_severity(&mut items),
                     Some(StatusItem::Jira(_)) => super::jira::order_in_group(&mut items),
@@ -138,7 +140,6 @@ fn group_units(units: Vec<Unit>) -> Vec<DisplayItem> {
                     _ => DisplayItem::group(label, items),
                 }
             }
-            other => other,
         })
         .collect()
 }
@@ -148,49 +149,66 @@ fn group_units(units: Vec<Unit>) -> Vec<DisplayItem> {
 /// the turn reason.
 ///
 /// Goals are found among every issue before the filter runs, so a step that matches still shows
-/// under its epic. The filter then keeps each row that matches with the rows above it that lead
-/// to it, and a goal whose epic matches with everything under it.
+/// under its epic: a goal keeps each row that matches with the rows above it that lead to it, and
+/// everything under an epic that matches. Every other signal is filtered before it joins a group,
+/// so a group ranks by the rows it keeps, as it did before goals.
 pub(crate) fn build_unified(
     items: Vec<StatusItem>,
     filter: &Filter,
     review_text: impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> Vec<DisplayItem> {
-    // GitHub's paged listing can return an issue twice when issues open or close between pages, so
-    // only the first listing of each issue is shown, as goals::find counts it.
+    let matches = |row: &ListRow| row_matches(filter, row, &review_text);
+    let units = units(first_listings(items))
+        .into_iter()
+        .filter_map(|unit| match unit {
+            Unit::Built(item) => prune(item, &matches).map(Unit::Built),
+            Unit::Item(item, key) => {
+                let row = ListRow { item, mark: None };
+                matches(&row).then_some(Unit::Item(row.item, key))
+            }
+        })
+        .collect();
+    group_units(units)
+}
+
+/// `items` with only the first listing of each issue, as `goals::find` counts it.
+fn first_listings(items: Vec<StatusItem>) -> Vec<StatusItem> {
     let mut listed = HashSet::new();
-    let items: Vec<StatusItem> = items
+    items
         .into_iter()
         .filter(|item| match item {
             StatusItem::Issue(issue) => listed.insert(issue.issue_ref()),
             _ => true,
         })
-        .collect();
+        .collect()
+}
+
+/// `items` ranked by urgency, each issue as the goal or pulled-out row it heads, or as a signal
+/// with the group it joins. An issue inside a goal is its goal's to show.
+fn units(items: Vec<StatusItem>) -> Vec<Unit> {
     let placement = Placement::of(&items);
     let mut sorted = items;
     sorted.sort_by_key(item_urgency);
-
-    let mut built = HashSet::new();
-    let units: Vec<Unit> = sorted
+    sorted
         .into_iter()
         .filter_map(|item| {
             let StatusItem::Issue(issue) = &item else {
                 let key = group_key(&item);
                 return Some(Unit::Item(item, key));
             };
-            let issue_ref = issue.issue_ref();
-            match placement.of_issue(&issue_ref) {
-                Place::Epic(at) => match placement.goals.goals.get(*at) {
-                    Some(goal) if built.insert(issue_ref) => {
-                        Some(Unit::Built(placement.goal_item(goal)))
-                    }
-                    _ => None,
-                },
-                Place::NeedsMe(at) => match placement.goals.needs_me.get(*at) {
-                    Some(needs_me) if built.insert(issue_ref) => {
-                        Some(Unit::Built(placement.needs_me_item(needs_me)))
-                    }
-                    _ => None,
-                },
+            match placement.of_issue(&issue.issue_ref()) {
+                Place::Epic(at) => {
+                    let Some(goal) = placement.goals.goals.get(*at) else {
+                        unreachable!("an epic's place is its goal's position among the goals");
+                    };
+                    Some(Unit::Built(placement.goal_item(goal)))
+                }
+                Place::NeedsMe(at) => {
+                    let Some(needs_me) = placement.goals.needs_me.get(*at) else {
+                        unreachable!("a pulled-out issue's place is its position among them");
+                    };
+                    Some(Unit::Built(placement.needs_me_item(needs_me)))
+                }
                 Place::InsideGoal => None,
                 Place::NoGoal => {
                     let key = match issue.urgency {
@@ -203,27 +221,28 @@ pub(crate) fn build_unified(
                 }
             }
         })
-        .collect();
-
-    let matches = |row: &ListRow| {
-        if let Some(cat) = filter.category {
-            if item_category(&row.item) != cat {
-                return false;
-            }
-        }
-        if let Some(q) = &filter.query {
-            let terms = QueryTerms::parse(q);
-            let text = shown_row_line(row, &review_text).all_text().to_lowercase();
-            if !terms.matches(&text) {
-                return false;
-            }
-        }
-        true
-    };
-    group_units(units)
-        .into_iter()
-        .filter_map(|item| prune(item, &matches))
         .collect()
+}
+
+/// Whether `row` shows under `filter`: in its category, and holding every term of its search.
+fn row_matches(
+    filter: &Filter,
+    row: &ListRow,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> bool {
+    if let Some(cat) = filter.category {
+        if item_category(&row.item) != cat {
+            return false;
+        }
+    }
+    if let Some(q) = &filter.query {
+        let terms = QueryTerms::parse(q);
+        let text = shown_row_line(row, review_text).all_text().to_lowercase();
+        if !terms.matches(&text) {
+            return false;
+        }
+    }
+    true
 }
 
 /// `item` with only the rows `matches` keeps, and the rows above them, or `None` when it keeps

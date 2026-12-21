@@ -1196,3 +1196,143 @@ fn a_goal_rows_keys_act_on_its_epic() {
     let url = header.signal().and_then(|row| item_url(&row.item));
     assert_eq!(url, Some("https://github.com/ooloth/hub/issues/327"));
 }
+
+/// What each top-level entry of `items` is, by its first signal's urgency and kind, so two lists
+/// can be compared for rank and grouping.
+fn ranked_shape(items: &[DisplayItem]) -> Vec<String> {
+    fn first(item: &DisplayItem) -> &StatusItem {
+        match item {
+            DisplayItem::Single(row)
+            | DisplayItem::Group {
+                head: Some(row), ..
+            } => &row.item,
+            DisplayItem::Group { children, .. } => first(&children[0]),
+        }
+    }
+    items
+        .iter()
+        .map(|item| {
+            let signal = first(item);
+            let rows = match item {
+                DisplayItem::Single(_) => 1,
+                DisplayItem::Group { children, .. } => children.len(),
+            };
+            format!(
+                "{:?} {} ×{rows}",
+                item_urgency(signal),
+                item_line(signal).flat()
+            )
+        })
+        .collect()
+}
+
+fn package_in(repo: &str, package: &str, severity: domain::AlertSeverity) -> StatusItem {
+    let (owner, name) = repo.split_once('/').unwrap();
+    crate::test_support::security(
+        &domain::RepoSlug::new(owner, name),
+        vec![crate::test_support::dependabot_alert(
+            package,
+            1,
+            severity,
+            domain::DependencyScope::Runtime,
+            None,
+        )],
+    )
+}
+
+fn medium_issue(number: u64, title: &str) -> StatusItem {
+    StatusItem::Issue(domain::Issue {
+        urgency: domain::Urgency::Medium,
+        ..crate::test_support::hub_issue(number, title, None)
+    })
+}
+
+/// A search that leaves a repo's Low package but not its Critical one ranks the Low row below a
+/// Medium issue the search also keeps, as it would rank without the Critical package.
+#[test]
+fn a_search_ranks_what_it_keeps_by_what_it_keeps() {
+    use domain::AlertSeverity;
+    let items = vec![
+        package_in("owner/repo", "alpha-pkg", AlertSeverity::Critical),
+        package_in("owner/repo", "zeta-pkg", AlertSeverity::Low),
+        medium_issue(7, "zeta mine"),
+    ];
+    let shown = build_unified(
+        items,
+        &Filter {
+            category: None,
+            query: Some("zeta".to_string()),
+        },
+        |_| None,
+    );
+
+    let urgencies: Vec<domain::Urgency> = ranked_shape(&shown)
+        .iter()
+        .map(|line| match line.split_once(' ') {
+            Some(("Medium", _)) => domain::Urgency::Medium,
+            Some(("Low", _)) => domain::Urgency::Low,
+            _ => panic!("unexpected row {line}"),
+        })
+        .collect();
+    assert_eq!(
+        urgencies,
+        vec![domain::Urgency::Medium, domain::Urgency::Low]
+    );
+}
+
+proptest::proptest! {
+    /// Rows that are not goals rank and group as the list ranked them before goals existed: the
+    /// filter first, then a stable sort by urgency, then the groups where their first row lands.
+    #[test]
+    fn rows_that_are_not_goals_rank_as_filtering_first_ranks_them(
+        packages in proptest::collection::vec(
+            (0_usize..2, 0_usize..4, 0_usize..4),
+            0..10,
+        ),
+        issues in proptest::collection::vec(0_usize..4, 0..4),
+        query in proptest::option::of(proptest::sample::select(vec!["a", "b", "c", "d"])),
+    ) {
+        use domain::AlertSeverity;
+        let repos = ["owner/one", "owner/two"];
+        let names = ["a-pkg", "b-pkg", "c-pkg", "d-pkg"];
+        let severities = [
+            AlertSeverity::Critical,
+            AlertSeverity::High,
+            AlertSeverity::Medium,
+            AlertSeverity::Low,
+        ];
+        let mut seen = HashSet::new();
+        let mut items: Vec<StatusItem> = packages
+            .into_iter()
+            .filter(|(repo, name, _)| seen.insert((*repo, *name)))
+            .map(|(repo, name, severity)| package_in(repos[repo], names[name], severities[severity]))
+            .collect();
+        let titles = ["a issue", "b issue", "c issue", "d issue"];
+        items.extend(
+            issues
+                .into_iter()
+                .enumerate()
+                .map(|(at, title)| medium_issue(100 + at as u64, titles[title])),
+        );
+        let filter = Filter {
+            category: None,
+            query: query.map(str::to_string),
+        };
+
+        let mut expected: Vec<StatusItem> = items
+            .iter()
+            .filter(|item| match &filter.query {
+                Some(q) => QueryTerms::parse(q)
+                    .matches(&item_line(item).all_text().to_lowercase()),
+                None => true,
+            })
+            .cloned()
+            .collect();
+        expected.sort_by_key(item_urgency);
+
+        proptest::prop_assert_eq!(
+            ranked_shape(&build_unified(items, &filter, |_| None)),
+            ranked_shape(&aggregate(expected)),
+        );
+    }
+}
