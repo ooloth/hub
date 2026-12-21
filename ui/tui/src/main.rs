@@ -739,12 +739,12 @@ fn handle_launch_issue(
 fn handle_launch_goal(
     app: &mut App,
     keys: &key_launch::Keys,
-    goal: &crate::display::GoalRow,
+    goal: &domain::goals::OpenIssue,
     author: &str,
     key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
-    let domain::goals::IssueRef::GitHub { repo, number } = &goal.goal.epic;
+    let domain::goals::IssueRef::GitHub { repo, number } = &goal.issue;
     let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
         return;
     };

@@ -433,7 +433,7 @@ pub(crate) enum Launch {
     },
     /// A session that recommends a goal's next step, from the goal its row stands for.
     Goal {
-        goal: crate::display::GoalRow,
+        goal: domain::goals::OpenIssue,
         /// Who opened the goal's epic.
         author: String,
     },

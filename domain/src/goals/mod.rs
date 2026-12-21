@@ -11,7 +11,7 @@ mod relations;
 mod tracked_issue;
 
 pub use find::find;
-pub use goal::{Goal, Goals, Part, PulledOut};
+pub use goal::{Goals, OpenIssue, Readiness};
 pub use issue_ref::IssueRef;
 pub use relations::{Ancestor, IssueState, Relations};
-pub use tracked_issue::{Attention, TrackedIssue};
+pub use tracked_issue::TrackedIssue;

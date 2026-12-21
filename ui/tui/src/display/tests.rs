@@ -1155,7 +1155,7 @@ fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
     let DisplayItem::Single(epic_row) = &shown[1] else {
         panic!("expected the epic as a row of its own, got {:?}", shown[1]);
     };
-    assert!(matches!(&epic_row.mark, Some(GoalMark::Epic(goal)) if goal.goal.steps_left == 1));
+    assert!(matches!(&epic_row.mark, Some(GoalMark::Epic(goal)) if goal.steps_left() == 1));
 }
 
 #[test]

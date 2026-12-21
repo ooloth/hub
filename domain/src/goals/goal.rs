@@ -1,65 +1,68 @@
 use super::IssueRef;
 
-/// Where every open issue goes: into a goal, onto a row of its own, or into no goal.
+/// Every open issue, each in the goal its parents lead to or in none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Goals {
-    /// Each goal, in the order its epic arrived.
-    pub goals: Vec<Goal>,
-    /// Each issue that needs me and sits under a goal, pulled out of it with its open sub-issues.
-    pub pulled_out: Vec<PulledOut>,
+    /// Each goal, as its epic with the open issues under it, in the order its epic arrived.
+    pub goals: Vec<OpenIssue>,
     /// Each issue under no goal: first those no other issue holds, in the order they arrived, then
     /// those no epic reaches, such as issues in a loop of parents.
     pub no_goal: Vec<IssueRef>,
 }
 
-/// An open issue whose open sub-issues hub can see, and that no other issue hub sees holds.
+/// An open issue and the open issues under it that hub lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Goal {
-    /// The issue at the top of the goal.
-    pub epic: IssueRef,
-    /// How many open steps hub can see in the goal, those pulled onto rows of their own included.
-    /// A parent whose open sub-issues all sit where hub doesn't read adds none.
-    pub steps_left: u32,
-    /// The epic's open sub-issues that stay under it, in the tracker's order.
-    pub sub_issues: Vec<Part>,
+pub struct OpenIssue {
+    /// Which issue this is.
+    pub issue: IssueRef,
+    /// Whether anything open stops work on it.
+    pub readiness: Readiness,
+    /// Its open children that hub lists, in the tracker's order.
+    pub children: Vec<Self>,
+    /// How many of its open children, as its tracker counts them, hub doesn't list, such as those
+    /// in repositories hub doesn't read.
+    pub unread_children: u32,
 }
 
-/// One open issue under a goal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Part {
-    /// An issue with no open sub-issues: a piece of work itself.
-    Step {
-        /// Which issue this is.
-        issue: IssueRef,
-        /// Whether nothing open blocks it, any parent between it and its epic, or any open issue
-        /// above its epic but the top one, when hub can't see its epic's parent.
-        ready: bool,
-    },
-    /// An issue with open sub-issues. Its work is theirs, so it is never ready itself. Its open
-    /// sub-issues can all sit where hub doesn't read, and then it holds none.
-    Parent {
-        /// Which issue this is.
-        issue: IssueRef,
-        /// Its open sub-issues that stay under it, in the tracker's order.
-        sub_issues: Vec<Self>,
-    },
+/// Whether anything open stops work on an issue.
+///
+/// An issue is blocked by its own open blockers, or by those of an issue above it in its goal. A
+/// goal's epic is blocked by its own blockers, and by those above it but the top issue, only when
+/// hub can't see its parent, because only then is it not the top of its tracker's tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    /// Nothing open stops it.
+    Ready,
+    /// An open blocker stops it or an issue above it.
+    Blocked,
 }
 
-impl Part {
-    /// Which issue this part is.
+impl OpenIssue {
+    /// Whether it has open children, listed or not, so its work is theirs.
     #[must_use]
-    pub const fn issue(&self) -> &IssueRef {
-        match self {
-            Self::Step { issue, .. } | Self::Parent { issue, .. } => issue,
-        }
+    pub const fn has_open_children(&self) -> bool {
+        !self.children.is_empty() || self.unread_children > 0
     }
-}
 
-/// An issue that needs me, pulled out of its goal with its open sub-issues onto a row of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PulledOut {
-    /// The issue and what stays under it.
-    pub part: Part,
-    /// The epic of the goal it was pulled out of.
-    pub goal: IssueRef,
+    /// Whether it is work itself that can start now: no open children, and nothing stops it.
+    #[must_use]
+    pub fn can_start(&self) -> bool {
+        !self.has_open_children() && self.readiness == Readiness::Ready
+    }
+
+    /// How many open issues under it hub lists that have no open children, at any depth. An issue
+    /// whose open children all sit where hub doesn't read counts none.
+    #[must_use]
+    pub fn steps_left(&self) -> u32 {
+        self.children
+            .iter()
+            .map(|child| {
+                if child.has_open_children() {
+                    child.steps_left()
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
 }

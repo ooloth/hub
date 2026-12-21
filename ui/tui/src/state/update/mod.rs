@@ -982,7 +982,7 @@ mod tests {
             panic!("expected one Launch::Goal");
         };
         assert_eq!(
-            goal.goal.epic,
+            goal.issue,
             domain::goals::IssueRef::GitHub {
                 repo: domain::RepoSlug::new("ooloth", "hub"),
                 number: 327,

@@ -337,7 +337,7 @@ fn launch_for(row: &ListRow) -> Option<Launch> {
         (StatusItem::Issue(epic), Some(GoalMark::Epic(goal))) => {
             assert_eq!(
                 epic.issue_ref(),
-                goal.goal.epic,
+                goal.issue,
                 "a goal's mark sits on its epic's own row"
             );
             Some(Launch::Goal {

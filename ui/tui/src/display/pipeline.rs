@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
-use domain::goals::{Attention, Goal, Goals, IssueRef, Part, PulledOut, TrackedIssue};
+use domain::goals::{Goals, IssueRef, OpenIssue, TrackedIssue};
 use workflows::status::StatusItem;
 
 use super::format::{group_key, item_category, item_urgency, searched_text};
 use super::types::{
-    DisplayItem, Filter, FlatRow, GoalMark, GoalRow, GroupKey, ListRow, Nesting, QueryTerms,
+    DisplayItem, Filter, FlatRow, GoalMark, GroupKey, ListRow, Nesting, QueryTerms,
 };
 
 pub(crate) fn flatten(items: &[DisplayItem], expanded: &HashSet<GroupKey>) -> Vec<FlatRow> {
@@ -194,7 +194,7 @@ fn units(items: Vec<StatusItem>) -> Vec<Unit> {
                     Some(Unit::Built(placement.goal_item(goal)))
                 }
                 Place::PulledOut(at) => {
-                    let Some(pulled_out) = placement.goals.pulled_out.get(*at) else {
+                    let Some(pulled_out) = placement.pulled_out.get(*at) else {
                         unreachable!("a pulled-out issue's place is its position among them");
                     };
                     Some(Unit::Built(placement.pulled_out_item(pulled_out)))
@@ -285,7 +285,7 @@ fn prune(
 enum Place {
     /// It heads the goal at this position in [`Goals::goals`].
     Epic(usize),
-    /// It needs me and heads the row at this position in [`Goals::pulled_out`].
+    /// It needs me and heads the row at this position in [`Placement::pulled_out`].
     PulledOut(usize),
     /// It shows under a goal or a pulled-out issue, which places it.
     InsideGoal,
@@ -293,9 +293,21 @@ enum Place {
     NoGoal,
 }
 
-/// The goals among the list's issues, and each issue's signal to show them with.
+/// An issue in a goal that needs me, so it leaves its goal, with the open issues under it, for a
+/// row of its own.
+struct PulledOut {
+    /// The issue and the open issues under it.
+    open: OpenIssue,
+    /// The epic of the goal it sits in.
+    goal: IssueRef,
+}
+
+/// The goals among the list's issues, the issues in them that need me, and each issue's signal to
+/// show them with.
 struct Placement {
     goals: Goals,
+    /// Each issue in a goal that needs me, in its goal's tree order, goal by goal.
+    pulled_out: Vec<PulledOut>,
     places: HashMap<IssueRef, Place>,
     issues: HashMap<IssueRef, StatusItem>,
 }
@@ -308,37 +320,55 @@ impl Placement {
                 StatusItem::Issue(issue) => Some(TrackedIssue {
                     issue: issue.issue_ref(),
                     relations: issue.relations.clone(),
-                    attention: match issue.urgency {
-                        domain::Urgency::Low => Attention::CanWait,
-                        _ => Attention::NeedsMe,
-                    },
                 }),
                 _ => None,
             })
             .collect();
-        let goals = domain::goals::find(&tracked);
-        let mut places = HashMap::new();
-        for (at, goal) in goals.goals.iter().enumerate() {
-            let _ = places.insert(goal.epic.clone(), Place::Epic(at));
-            mark_inside(&goal.sub_issues, &mut places);
-        }
-        for (at, pulled_out) in goals.pulled_out.iter().enumerate() {
-            let _ = places.insert(pulled_out.part.issue().clone(), Place::PulledOut(at));
-            if let Part::Parent { sub_issues, .. } = &pulled_out.part {
-                mark_inside(sub_issues, &mut places);
-            }
-        }
-        let issues = items
+        let issues: HashMap<IssueRef, StatusItem> = items
             .iter()
             .filter_map(|item| match item {
                 StatusItem::Issue(issue) => Some((issue.issue_ref(), item.clone())),
                 _ => None,
             })
             .collect();
-        Self {
-            goals,
-            places,
+        let goals = domain::goals::find(&tracked);
+        let mut placement = Self {
+            goals: Goals::default(),
+            pulled_out: Vec::new(),
+            places: HashMap::new(),
             issues,
+        };
+        for (at, goal) in goals.goals.iter().enumerate() {
+            let _ = placement.places.insert(goal.issue.clone(), Place::Epic(at));
+            placement.place_children(goal, &goal.issue);
+        }
+        placement.goals = goals;
+        placement
+    }
+
+    /// Places each open issue under `open`, at any depth, in the goal whose epic is `goal`: on a
+    /// row of its own when it needs me, and under its parent otherwise.
+    fn place_children(&mut self, open: &OpenIssue, goal: &IssueRef) {
+        for child in &open.children {
+            let place = if self.needs_me(&child.issue) {
+                self.pulled_out.push(PulledOut {
+                    open: child.clone(),
+                    goal: goal.clone(),
+                });
+                Place::PulledOut(self.pulled_out.len() - 1)
+            } else {
+                Place::InsideGoal
+            };
+            let _ = self.places.insert(child.issue.clone(), place);
+            self.place_children(child, goal);
+        }
+    }
+
+    /// Whether `issue` ranks above Low, so it leaves its goal for a row of its own.
+    fn needs_me(&self, issue: &IssueRef) -> bool {
+        match self.issues.get(issue) {
+            Some(StatusItem::Issue(issue)) => issue.urgency != domain::Urgency::Low,
+            _ => unreachable!("goals hold only the issues they were found among"),
         }
     }
 
@@ -357,84 +387,56 @@ impl Placement {
 
     /// `goal` as a group headed by its epic, or as the epic's row alone when every open issue
     /// under it was pulled onto a row of its own, so no group opens onto nothing.
-    fn goal_item(&self, goal: &Goal) -> DisplayItem {
-        let Goal {
-            epic, sub_issues, ..
-        } = goal;
-        let mark = || Some(GoalMark::Epic(Box::new(self.goal_row(goal))));
-        if sub_issues.is_empty() {
-            return DisplayItem::Single(self.row(epic, mark()));
+    fn goal_item(&self, goal: &OpenIssue) -> DisplayItem {
+        let mark = Some(GoalMark::Epic(Box::new(goal.clone())));
+        let children = self.nested_items(goal);
+        if children.is_empty() {
+            return DisplayItem::Single(self.row(&goal.issue, mark));
         }
         DisplayItem::Group {
-            label: goal_key(epic),
-            head: Some(self.row(epic, mark())),
-            children: sub_issues
-                .iter()
-                .map(|part| self.part_item(part, None))
-                .collect(),
+            label: goal_key(&goal.issue),
+            head: Some(self.row(&goal.issue, mark)),
+            children,
         }
     }
 
-    /// `goal` as its row shows it, with the open issues pulled out of it.
-    fn goal_row(&self, goal: &Goal) -> GoalRow {
-        GoalRow {
-            goal: goal.clone(),
-            pulled_out: self
-                .goals
-                .pulled_out
-                .iter()
-                .filter(|pulled_out| pulled_out.goal == goal.epic)
-                .map(|pulled_out| pulled_out.part.clone())
-                .collect(),
-        }
+    /// The open issues under `open` that show under it, which are those that don't need me.
+    fn nested_items(&self, open: &OpenIssue) -> Vec<DisplayItem> {
+        open.children
+            .iter()
+            .filter(|child| !self.needs_me(&child.issue))
+            .map(|child| self.open_item(child, None))
+            .collect()
     }
 
     fn pulled_out_item(&self, pulled_out: &PulledOut) -> DisplayItem {
-        let PulledOut { part, goal } = pulled_out;
+        let PulledOut { open, goal } = pulled_out;
         let title = match self.row(goal, None).item {
             StatusItem::Issue(epic) => epic.title,
             _ => unreachable!("goals hold only issues"),
         };
-        let ready = matches!(part, Part::Step { ready: true, .. });
-        self.part_item(
-            part,
+        self.open_item(
+            open,
             Some(GoalMark::InGoal {
                 goal: goal.clone(),
                 title,
-                ready,
+                ready: open.can_start(),
             }),
         )
     }
 
-    /// `part` as a row, or as a group when it holds open sub-issues, marked `mark`, or as ready
-    /// when it is a ready step and has no other mark. A pulled-out row's mark carries its own
-    /// readiness.
-    fn part_item(&self, part: &Part, mark: Option<GoalMark>) -> DisplayItem {
-        match part {
-            Part::Step { issue, ready } => {
-                let mark = mark.or_else(|| ready.then_some(GoalMark::Ready));
-                DisplayItem::Single(self.row(issue, mark))
-            }
-            Part::Parent { issue, sub_issues } if sub_issues.is_empty() => {
-                DisplayItem::Single(self.row(issue, mark))
-            }
-            Part::Parent { issue, sub_issues } => DisplayItem::Group {
-                label: goal_key(issue),
-                head: Some(self.row(issue, mark)),
-                children: sub_issues
-                    .iter()
-                    .map(|sub| self.part_item(sub, None))
-                    .collect(),
-            },
+    /// `open` as a row, or as a group when open issues show under it, marked `mark`, or as ready
+    /// when it can start and has no other mark. A pulled-out row's mark carries its own readiness.
+    fn open_item(&self, open: &OpenIssue, mark: Option<GoalMark>) -> DisplayItem {
+        let mark = mark.or_else(|| open.can_start().then_some(GoalMark::Ready));
+        let children = self.nested_items(open);
+        if children.is_empty() {
+            return DisplayItem::Single(self.row(&open.issue, mark));
         }
-    }
-}
-
-fn mark_inside(parts: &[Part], places: &mut HashMap<IssueRef, Place>) {
-    for part in parts {
-        let _ = places.insert(part.issue().clone(), Place::InsideGoal);
-        if let Part::Parent { sub_issues, .. } = part {
-            mark_inside(sub_issues, places);
+        DisplayItem::Group {
+            label: goal_key(&open.issue),
+            head: Some(self.row(&open.issue, mark)),
+            children,
         }
     }
 }

@@ -5,7 +5,7 @@ mod security;
 mod types;
 
 #[cfg(test)]
-mod goal_row_tests;
+mod goal_mark_tests;
 #[cfg(test)]
 mod tests;
 
