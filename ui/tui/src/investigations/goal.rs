@@ -49,6 +49,9 @@ fn outline(goal: &GoalRow) -> String {
             listed(pulled_out, 0).join("\n")
         ));
     }
+    // The last sentence is the agent-prompts standard's documented exception: it says what happens
+    // after the session, not how `prioritize` ranks, so the session points to `i` rather than
+    // offering to start a step itself.
     sections.push(format!(
         "A step is ready when nothing open blocks it or any issue between it and {epic}, nor, when \
          hub can't see {epic}'s parent, any open issue above {epic} but the top one. The user starts \
