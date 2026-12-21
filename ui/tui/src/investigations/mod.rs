@@ -3,7 +3,8 @@
 //!
 //! This module handles **investigation sessions** — short-lived, interactive Claude Code
 //! sessions launched from TUI signal items (PRs, issues, CI failures, Loki and GCP alerts,
-//! vulnerable packages, and blocked media).
+//! vulnerable packages, and blocked media), and the session that recommends a goal's next step,
+//! launched from a goal's row.
 //! The human presses `i` on a signal item and a tmux window or Rex tab opens, named after that
 //! signal by `domain::InvestigationWindow`. The TUI keeps its own window, and several
 //! investigations run side by side. In tmux each one joins the TUI's window list, and in Rex

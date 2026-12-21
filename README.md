@@ -19,9 +19,9 @@ prioritized view with agentic capabilities built in:
   tmux window or Rex tab with `hub.toml` context already loaded (endpoint, query, project name). A Rex tab
   opens in the background beside the TUI, labelled with its project and what it holds, such as
   `hub#205: investigate` or `hub security npm/cross-spawn: discuss`, and the status bar names it. `v`
-  on a pull request picks a review skill to run; on a goal's row, `i` starts a session that runs
-  `prioritize` on the epic and recommends its next step; investigation starts immediately, not
-  after setup
+  on a pull request picks a review skill to run; investigation starts immediately, not after
+  setup. On a goal's row, `i` starts a session that runs `prioritize` on the epic and recommends
+  its next step
 - **Automatic reviews** — in a repository whose `github-prs` workflow sets `auto_review = true`,
   the installed TUI starts a `review-code` session in the background for requests for your review
   by name, at most `[prs] auto_review_max_sessions` at once.

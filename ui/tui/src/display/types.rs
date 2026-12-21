@@ -17,8 +17,8 @@ impl std::fmt::Display for GroupKey {
     }
 }
 
-/// A goal as its row shows it: what [`domain::goals::find`] built for its epic, and the open issues
-/// that need me, pulled out of it onto rows of their own.
+/// The goal a goal's row stands for: what [`domain::goals::find`] built for its epic, whatever a
+/// search hides, and the open issues that need me, pulled out of it onto rows of their own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GoalRow {
     /// The goal, with its steps left and the open issues that stay under its epic.

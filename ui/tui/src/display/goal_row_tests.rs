@@ -1,4 +1,4 @@
-//! What a goal's row carries: the goal as the list shows it, which `i` hands to the session that
+//! What a goal's row carries: the goal it stands for, which `i` hands to the session that
 //! recommends the goal's next step.
 
 use std::collections::BTreeSet;

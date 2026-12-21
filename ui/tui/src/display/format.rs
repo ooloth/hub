@@ -35,6 +35,14 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
     }
 }
 
+/// How many steps a goal has left, as a goal's detail pane and the session on a goal say it.
+pub(crate) fn steps_left_note(steps: u32) -> String {
+    match steps {
+        1 => "1 step left".to_string(),
+        steps => format!("{steps} steps left"),
+    }
+}
+
 pub(crate) fn format_age_short(d: chrono::Duration) -> String {
     let secs = d.num_seconds();
 

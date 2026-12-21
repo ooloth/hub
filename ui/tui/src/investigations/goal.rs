@@ -4,13 +4,13 @@ use domain::goals::{Goal, Part};
 use domain::InvestigationPrompt;
 
 use super::LaunchConfig;
-use crate::display::GoalRow;
+use crate::display::{steps_left_note, GoalRow};
 
-/// The session that runs `prioritize` on `goal`'s epic, told what the goal's row shows.
+/// The session that runs `prioritize` on `goal`'s epic, told the goal hub built for it.
 ///
-/// Built from the goal alone, so hub could start the same session without a key. It carries only
-/// issue references, counts and `ready` marks, none of them text a tracker's users wrote, so
-/// nothing in it needs a fence.
+/// Built from the goal alone, so a start without a key (decision 036) can build the same session.
+/// It carries only issue references, counts and `ready` marks, none of them text a tracker's users
+/// wrote, so nothing in it needs a fence.
 pub(crate) fn config(goal: &GoalRow) -> LaunchConfig {
     LaunchConfig {
         system_prompt: outline(goal),
@@ -22,8 +22,8 @@ pub(crate) fn config(goal: &GoalRow) -> LaunchConfig {
     }
 }
 
-/// What the goal's row shows, written out for the session: its steps left, each open issue under
-/// it in the tracker's order with whether it is ready, and the issues pulled onto rows of their own.
+/// The goal written out for the session: its steps left, each open issue under it in the
+/// tracker's order with whether it is ready, and the issues pulled onto rows of their own.
 fn outline(goal: &GoalRow) -> String {
     let GoalRow {
         goal: Goal {
@@ -33,11 +33,10 @@ fn outline(goal: &GoalRow) -> String {
         },
         pulled_out,
     } = goal;
-    let steps = match steps_left {
-        1 => "step",
-        _ => "steps",
-    };
-    let mut sections = vec![format!("Goal: {epic}, with {steps_left} {steps} left.")];
+    let mut sections = vec![format!(
+        "Goal: {epic}, with {}.",
+        steps_left_note(*steps_left)
+    )];
     if !sub_issues.is_empty() {
         sections.push(format!(
             "Its open issues, in the order the tracker shows them:\n{}",
@@ -51,8 +50,9 @@ fn outline(goal: &GoalRow) -> String {
         ));
     }
     sections.push(format!(
-        "A step is ready when nothing open blocks it or any issue between it and {epic}. The user \
-         starts each step themselves, with `i` on its row in hub."
+        "A step is ready when nothing open blocks it or any issue between it and {epic}, nor, when \
+         hub can't see {epic}'s parent, any open issue above {epic} but the top one. The user starts \
+         each step themselves, with `i` on its row in hub."
     ));
     sections.join("\n\n")
 }
@@ -145,8 +145,9 @@ Its open issues, in the order the tracker shows them:
 Its open issues that need the user, each on a row of its own:
 - ooloth/hub#403: ready
 
-A step is ready when nothing open blocks it or any issue between it and ooloth/hub#327. The user \
-starts each step themselves, with `i` on its row in hub."
+A step is ready when nothing open blocks it or any issue between it and ooloth/hub#327, nor, \
+when hub can't see ooloth/hub#327's parent, any open issue above ooloth/hub#327 but the top one. \
+The user starts each step themselves, with `i` on its row in hub."
         );
     }
 

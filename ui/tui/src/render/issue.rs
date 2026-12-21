@@ -1,5 +1,5 @@
 use super::FOCUS_COLOR;
-use crate::display::format_age_short;
+use crate::display::{format_age_short, steps_left_note};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -77,14 +77,6 @@ pub(crate) fn render_issue_detail(
         .scroll((*scroll, 0));
 
     frame.render_widget(paragraph, area);
-}
-
-/// How a goal's detail pane says how many steps are left.
-fn steps_left_note(steps: u32) -> String {
-    match steps {
-        1 => "1 step left".to_string(),
-        steps => format!("{steps} steps left"),
-    }
 }
 
 #[cfg(test)]
