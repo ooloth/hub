@@ -22,7 +22,7 @@ impl std::fmt::Display for GroupKey {
 pub(crate) enum GoalMark {
     /// The row is a goal's epic, which has this many open steps left.
     StepsLeft(u32),
-    /// The row is a step that nothing open blocks, nor any parent between it and its epic.
+    /// The row is a step [`domain::goals::find`] marked ready.
     Ready,
     /// The row needs me and was pulled out of the goal whose epic this is. `ready` says whether it
     /// is a step that can start, as [`GoalMark::Ready`] does for a row inside a goal.
@@ -135,7 +135,8 @@ impl DisplayItem {
         Self::Single(item.into())
     }
 
-    /// A group headed by nothing but `label`, holding `items` as rows of their own.
+    /// A group with no head signal, opened and closed by `label`, holding `items` as rows of
+    /// their own. Its header shows how its first row looks, not `label`.
     pub(crate) fn group(label: GroupKey, items: Vec<StatusItem>) -> Self {
         Self::Group {
             label,

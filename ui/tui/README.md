@@ -322,8 +322,8 @@ live fetch, discarding the stale row. The once-a-minute database read skips a mi
 keeps the signals on screen.
 
 Today both the TUI (its own refresh, when the signals on screen are older than
-`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Decision 022 records the daemon
-as the row's only writer, which is not built yet.
+`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Decision 021 makes the daemon the
+row's only writer; decision 022's status line says how much of that is built.
 
 **Bump `SCHEMA_VERSION` whenever `StatusReport` or any nested type changes in
 a way that would break deserialization of a cached row.** Forgetting to bump
@@ -350,7 +350,7 @@ The list (`UnifiedList`), with an optional split detail pane, and the merge conf
 
 **UnifiedList** — every signal ranked by urgency, with related signals folded into groups that `l` and `h` open and close
 
-A GitHub issue with open sub-issues is a goal. Its row is the epic's own, ending with the usual ` (N)` count of the rows nested under it, and its open sub-issues nest under it at every level, in the order GitHub shows them. A step that nothing open blocks, nor any parent between it and its epic, shows `ready`. An issue ranked above Low leaves its goal, with its open sub-issues, for a row of its own that shows `in #N` and the epic's title. The epic's detail pane says how many steps are left, which counts open steps on rows of their own and leaves out parents, so it can differ from the row's count. Low issues in no goal fold under a `No epic` group for their repository. A search keeps each matching row with the rows above it that lead to it, and a goal whose epic matches keeps everything under it. `domain::goals::find` decides all of this.
+An open GitHub issue whose parent hub doesn't list, with open sub-issues in the repos hub reads, is a goal. Its row is the epic's own, with the usual ` (N)` count of the rows nested under it after its title, and its open sub-issues nest under it at every level, in the order GitHub shows them. A step that nothing open blocks, nor any parent between it and its epic, shows `ready`; when hub doesn't list the epic's own parent (it is closed, or sits where hub doesn't read), the epic's blockers and those of every open issue above it but the top one count too. An issue ranked above Low leaves its goal, with its open sub-issues, for a row of its own that shows `in #N` and the epic's title. A goal whose open issues all left it shows as the epic's plain row. The epic's detail pane says how many steps are left, which counts open steps on rows of their own and leaves out parents, so it can differ from the row's count. `domain::goals::find` decides those. When a repository has more than one Low issue in no goal, they fold under a `No epic` group for it. A search keeps each matching row with the rows above it that lead to it, a goal whose epic matches keeps everything under it, and every other row is filtered before it joins a group, so it keeps its rank. `display::pipeline::build_unified` decides those.
 
 | Key        | Action                                          |
 | ---------- | ----------------------------------------------- |

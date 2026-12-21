@@ -9,9 +9,10 @@ use futures::StreamExt;
 use serde::Deserialize;
 
 use super::super::age;
+use super::super::graphql::MAX_IN_FLIGHT;
 use super::activity::{activity, ActivityNodes, ACTIVITY_FIELDS};
 use super::author_search::{everyone_in, external_searches, SearchScope};
-use super::search::{matching_prs, MAX_IN_FLIGHT};
+use super::search::matching_prs;
 
 const GITHUB_API: &str = "https://api.github.com";
 

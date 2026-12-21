@@ -11,7 +11,8 @@ shows PRs, Loki aggregates logs. Hub's value is in how it combines those insight
 prioritized view with agentic capabilities built in:
 
 - **Urgency-ranked** — items sorted by urgency, then by age, with production errors seen most
-  recently first; the top item is always the most pressing
+  recently first; the top item is always the most pressing, and an epic's open issues sit under
+  it in the order its tracker shows them
 - **Cross-domain triage** — signals from GitHub, Jira, Linear, Loki, home servers, and any other
   source appear in one ranked list; hub is the only place their urgency is compared
 - **Pre-loaded investigation** — `i` on most kinds of signal opens a Claude Code session in its own

@@ -85,6 +85,22 @@ established, so a reader can tell how far to trust it and when to check it again
   `api.github.com` answered a request sent with `Accept-Encoding: gzip` with
   `content-encoding: gzip`.
 
+- **Only GraphQL gives a sub-issue's place among its siblings.** GitHub's REST issue gives
+  `parent_issue_url` and counts but no position, while GraphQL's `subIssues` lists them in the
+  order GitHub shows; for `ooloth/hub#327` it matched the `sub_issues` endpoint (read 2026-12-20,
+  issue #508).
+- **A GraphQL page of 100 open issues with their relations costs 3 of the 5,000 hourly points and
+  about a second.** Three reads of `ooloth/hub` on 2026-12-20 took 1.05 to 1.41 s each, `gh`
+  starting up included, at 3 points each, with or without each issue's chain of parents eight
+  levels deep (184,308 and 185,520 bytes). A repository's pages are read in turn, so this sets how
+  many fit inside a source's time limit.
+- **GraphQL follows a repository's rename.** `repository(owner: "zeit", name: "ms")` answered as
+  `vercel/ms` on 2026-12-20, so the name hub asks by and the name GitHub returns can differ.
+- **The open-issue listing pages by creation time and ID, so a page boundary can't repeat an
+  issue.** Its `endCursor` decodes to the last issue's `createdAt` and `databaseId` (read
+  2026-12-20 on `ooloth/hub`): an issue opened mid-read sorts before the cursor and one closed
+  mid-read drops out.
+
 ## terminal-notifier
 
 Measured on 2026-10-28 with terminal-notifier 3.1.0 on macOS, by posting test cards in a throwaway

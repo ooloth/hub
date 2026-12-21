@@ -952,6 +952,38 @@ mod tests {
         assert_eq!(app.active_list_len(), 1);
     }
 
+    #[test]
+    fn enter_on_a_goal_row_opens_its_epics_detail_pane() {
+        let mut app = a_goal_with_a_task();
+        let _ = app.update(Action::Enter, KeyPress::for_test());
+        assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
+        let shown = app.current_screen().selected_status_item();
+        assert!(
+            matches!(&shown, Some(StatusItem::Issue(issue)) if issue.number == 327),
+            "the pane shows {shown:?}"
+        );
+    }
+
+    #[test]
+    fn open_on_a_goal_row_opens_its_epic() {
+        let mut app = a_goal_with_a_task();
+        let effects = app.update(Action::OpenUrl, KeyPress::for_test());
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::OpenUrl(url)] if url == "https://github.com/ooloth/hub/issues/327"
+        ));
+    }
+
+    #[test]
+    fn investigating_a_goal_row_investigates_its_epic() {
+        let mut app = a_goal_with_a_task();
+        let effects = app.update(Action::Investigate, KeyPress::for_test());
+        let [Effect::Launch(Launch::Issue { number, .. }, _)] = effects.as_slice() else {
+            panic!("expected one Launch::Issue");
+        };
+        assert_eq!(*number, 327);
+    }
+
     // --- Refresh and tick ---
 
     #[rstest]

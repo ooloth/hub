@@ -1,6 +1,7 @@
 {
   "data": {
     "repository": {
+      "nameWithOwner": "ooloth/hub",
       "issues": {
         "pageInfo": {
           "hasNextPage": true,
@@ -30,7 +31,12 @@
               "number": 327,
               "repository": {
                 "nameWithOwner": "ooloth/hub"
-              }
+              },
+              "state": "OPEN",
+              "issueDependenciesSummary": {
+                "blockedBy": 0
+              },
+              "parent": null
             },
             "subIssuesSummary": {
               "total": 0,
@@ -66,7 +72,12 @@
               "number": 327,
               "repository": {
                 "nameWithOwner": "ooloth/hub"
-              }
+              },
+              "state": "OPEN",
+              "issueDependenciesSummary": {
+                "blockedBy": 0
+              },
+              "parent": null
             },
             "subIssuesSummary": {
               "total": 0,
@@ -102,7 +113,12 @@
               "number": 348,
               "repository": {
                 "nameWithOwner": "ooloth/hub"
-              }
+              },
+              "state": "OPEN",
+              "issueDependenciesSummary": {
+                "blockedBy": 0
+              },
+              "parent": null
             },
             "subIssuesSummary": {
               "total": 0,

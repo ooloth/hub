@@ -30,7 +30,11 @@ pub(crate) fn build_unified_list_item(
         0
     };
     let separator_width = match &parts.separator {
-        RowSeparator::Tree { depth, toggle, .. } => tree_prefix(*depth, *toggle).chars().count(),
+        RowSeparator::Tree {
+            depth,
+            last,
+            toggle,
+        } => tree_prefix(*depth, *last, *toggle).chars().count(),
         RowSeparator::Bullet | RowSeparator::Toggle(_) => 3, // " · " / " ▸ " / " ▾ "
     };
     // A subcategory narrows the category, so it shares the label's width, which is never truncated.
@@ -66,14 +70,10 @@ pub(crate) fn build_unified_list_item(
             depth,
             last,
             toggle,
-        } => {
-            let bar = if last { "└" } else { "│" };
-            let prefix = tree_prefix(depth, toggle);
-            Span::styled(
-                prefix.replacen('│', bar, 1),
-                Style::default().fg(bullet_color),
-            )
-        }
+        } => Span::styled(
+            tree_prefix(depth, last, toggle),
+            Style::default().fg(bullet_color),
+        ),
     };
     let mut spans: Vec<Span<'static>> = vec![Span::styled(parts.category, text_style)];
     if let Some(subcategory) = parts.subcategory {
@@ -152,16 +152,17 @@ pub(super) fn wrap_text(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// What sits before a row `depth` groups deep: two spaces for each group above its own, its
-/// branch, the toggle of a group it heads, and a space. A row directly under a top-level header
-/// reads `  │ `.
-fn tree_prefix(depth: usize, toggle: Option<bool>) -> String {
+/// What sits before a row `depth` groups deep: two spaces for each group it is in, its branch
+/// (`└` when it is the `last` row of its group), the toggle of a group it heads, and a space. A row
+/// directly under a top-level header reads `  │ `.
+fn tree_prefix(depth: usize, last: bool, toggle: Option<bool>) -> String {
+    let branch = if last { "└" } else { "│" };
     let arrow = match toggle {
         Some(true) => "▾",
         Some(false) => "▸",
         None => "",
     };
-    format!("  {}│{arrow} ", "  ".repeat(depth.saturating_sub(1)))
+    format!("  {}{branch}{arrow} ", "  ".repeat(depth.saturating_sub(1)))
 }
 
 pub(crate) fn unified_title(filter: &Filter, query_input: Option<&str>) -> String {

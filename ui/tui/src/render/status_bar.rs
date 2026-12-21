@@ -126,14 +126,25 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
     let launch = selected_launch(app);
     match detail_mode {
         DetailMode::Hidden => {
-            let group_hint = match flat_rows.get(*selected) {
+            // `h` on a collapsed group nested in another collapses the one above it.
+            let (expand_hint, collapse_hint) = match flat_rows.get(*selected) {
                 Some(FlatRow::GroupHeader {
-                    expanded: false, ..
-                }) => Some(KeyHint::new("l", "expand")),
+                    expanded: false,
+                    parent_key: Some(_),
+                    ..
+                }) => (
+                    Some(KeyHint::new("l", "expand")),
+                    Some(KeyHint::new("h", "collapse")),
+                ),
+                Some(FlatRow::GroupHeader {
+                    expanded: false,
+                    parent_key: None,
+                    ..
+                }) => (Some(KeyHint::new("l", "expand")), None),
                 Some(FlatRow::GroupHeader { expanded: true, .. } | FlatRow::GroupChild { .. }) => {
-                    Some(KeyHint::new("h", "collapse"))
+                    (None, Some(KeyHint::new("h", "collapse")))
                 }
-                _ => None,
+                _ => (None, None),
             };
             [
                 Some(KeyHint::new("↩", "details")),
@@ -146,7 +157,8 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                     .then(|| KeyHint::new("v", "review")),
                 (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("s", "session")),
-                group_hint,
+                expand_hint,
+                collapse_hint,
             ]
             .into_iter()
             .flatten()

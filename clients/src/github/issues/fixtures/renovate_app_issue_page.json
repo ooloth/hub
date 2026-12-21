@@ -1,6 +1,7 @@
 {
   "data": {
     "repository": {
+      "nameWithOwner": "renovatebot/renovate",
       "issues": {
         "pageInfo": {
           "hasNextPage": false,

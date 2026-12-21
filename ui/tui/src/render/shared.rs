@@ -101,7 +101,7 @@ pub(crate) const KEYBINDS_LIST: &[(&str, &str)] = &[
     ("k / j", "up / down"),
     ("gg / G", "go to top / bottom"),
     ("Ctrl-u / Ctrl-d", "page up / down"),
-    ("h / l", "collapse / expand group"),
+    ("h / l", "collapse / expand group; h in a group closes it"),
     ("Enter", "details"),
     ("i", "investigate"),
     ("v", "review a PR"),

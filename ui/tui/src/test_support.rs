@@ -90,18 +90,23 @@ pub(crate) fn hub_issue(number: u64, title: &str, parent: Option<u64>) -> domain
         labels: vec![],
         body: Some(format!("The body of #{number}.")),
         relations: domain::goals::Relations {
-            parent: parent.map(|number| {
-                domain::goals::Parent::Issue(domain::goals::IssueRef::GitHub {
-                    repo: repo.clone(),
-                    number,
+            ancestors: parent
+                .map(|number| domain::goals::Ancestor {
+                    issue: domain::goals::IssueRef::GitHub {
+                        repo: repo.clone(),
+                        number,
+                    },
+                    state: domain::goals::IssueState::Open,
+                    open_blockers: 0,
                 })
-            }),
+                .into_iter()
+                .collect(),
             ..domain::goals::Relations::default()
         },
     }
 }
 
-/// A goal in `ooloth/hub` beside issues in no goal, as the list receives them: epic #327 holds
+/// A goal in `ooloth/hub` beside issues in no goal, in no particular order: epic #327 holds
 /// #361, which can start, #366, which two open issues block, task #400 with subtasks #401 and
 /// #402, and #403, ranked Medium as an issue assigned to me would be. #9 and #10 are in no goal,
 /// and #11, in no goal, is ranked Medium.
