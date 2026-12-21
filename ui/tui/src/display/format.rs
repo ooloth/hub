@@ -437,9 +437,9 @@ pub(crate) fn shown_row_line(
     with_goal_mark(shown_line(&row.item, review_text), row)
 }
 
-/// `parts` with what `row` shows about its goal: `ready` on a step that can start, and the epic
-/// of the goal an issue that needs me was pulled out of. An epic's steps left show in its detail
-/// pane, not its row.
+/// `parts` with what `row` shows about its goal: `Goal` as the category of a goal's epic, `ready`
+/// on a step that can start, and the epic of the goal an issue that needs me was pulled out of. An
+/// epic's steps left show in its detail pane, not its row.
 fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
     match &row.mark {
         Some(GoalMark::Ready) => parts.secondary.push("ready".to_string().into()),
@@ -451,7 +451,13 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .secondary
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
-        Some(GoalMark::StepsLeft(_)) | None => {}
+        Some(GoalMark::StepsLeft(_)) => {
+            // The word the row would show without its goal still finds it, so `-issue` leaves out
+            // a goal and its steps together.
+            let hidden = std::mem::replace(&mut parts.category, "Goal".to_string());
+            parts.search_only.push(hidden);
+        }
+        None => {}
     }
     parts
 }
@@ -527,7 +533,7 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             ..
         } => LineParts {
             separator: RowSeparator::Toggle(*expanded),
-            primary: texts(vec!["No epic".to_string()]),
+            primary: texts(vec!["No goal".to_string()]),
             secondary: vec![format!(" ({count})").into()],
             ..item_line(&StatusItem::Issue(first.clone()))
         },

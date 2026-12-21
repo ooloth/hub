@@ -1151,6 +1151,25 @@ fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
         panic!("expected the epic as a row of its own, got {:?}", shown[1]);
     };
     assert_eq!(epic_row.mark, Some(GoalMark::StepsLeft(1)));
+    let rows = flatten(&shown, &HashSet::new());
+    let categories: Vec<String> = rows.iter().map(|row| flat_row_line(row).category).collect();
+    assert_eq!(categories, vec!["Issue", "Goal"]);
+}
+
+/// Every issue `goal_and_loose_issues` holds is a GitHub issue, so a search that leaves issues out
+/// leaves out the goal's row too, and with it everything nested under it.
+#[test]
+fn a_search_that_leaves_out_issues_leaves_out_goals() {
+    let filter = Filter {
+        category: None,
+        query: Some("-issue".to_string()),
+    };
+    let shown = build_unified(
+        crate::test_support::goal_and_loose_issues(),
+        &filter,
+        |_| None,
+    );
+    assert_eq!(shape(&shown), Vec::<(usize, u64)>::new());
 }
 
 #[test]
