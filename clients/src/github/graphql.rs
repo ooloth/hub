@@ -1,12 +1,12 @@
-//! What every GraphQL request hub sends to GitHub shares: how it is sent, the shape of GitHub's
-//! answer, and how many such requests one source holds open at once.
+//! How hub sends a GraphQL request to GitHub and reads its answer, and how many requests to GitHub
+//! one source holds open at once.
 
 use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-/// Requests to GitHub's GraphQL API one source holds open at once: the pull request searches and
-/// their patch reads, or the repositories whose issues are read. Each source has its own six, and
+/// Requests to GitHub one source holds open at once: the pull request searches and their patch
+/// reads, or the repositories whose issues are read. Each source has its own six, and
 /// the sources run alongside each other. Six at once answered without refusal against the real
 /// data (read 2026-11-30, issue #437).
 pub(super) const MAX_IN_FLIGHT: usize = 6;

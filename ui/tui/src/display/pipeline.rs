@@ -151,7 +151,7 @@ fn group_units(units: Vec<Unit>) -> Vec<DisplayItem> {
 /// Goals are found among every issue before the filter runs, so a step that matches still shows
 /// under its epic: a goal keeps each row that matches with the rows above it that lead to it, and
 /// everything under an epic that matches. Every other signal is filtered before it joins a group,
-/// so a group ranks by the rows it keeps, as it did before goals.
+/// so a group ranks by the rows it keeps.
 pub(crate) fn build_unified(
     items: Vec<StatusItem>,
     filter: &Filter,

@@ -25,10 +25,9 @@ const GITHUB_API: &str = "https://api.github.com";
 const QUERY: &str = include_str!("open_issues.graphql");
 
 /// Pages read before a repository's issues count as unreadable: 3,000 open issues, so the loop has
-/// a fixed bound that fits inside the source's 60 s limit. A repository's pages are read one after
-/// another, and a page took 1.05 to 1.41 s, `gh` starting up included, and cost 3 of the 5,000
-/// GraphQL points GitHub allows an hour (three reads of `ooloth/hub` on 2026-12-20), so 30 pages
-/// take about 42 s.
+/// a fixed bound. A repository's pages are read one after another, and a page takes about a second
+/// (`docs/constraints.md`), so one repository's 30 pages fit inside the source's 60 s limit. Every
+/// repository shares that limit, six at a time.
 const MAX_PAGES: usize = 30;
 
 // ── GraphQL answer ────────────────────────────────────────────────────────────
@@ -116,7 +115,7 @@ struct WireAncestor {
     state: WireIssueState,
     #[serde(rename = "issueDependenciesSummary")]
     dependencies: WireDependencies,
-    /// The issue above it; the query stops asking at the eighth level, which is GitHub's deepest.
+    /// The issue above it, as far up as the query asks.
     #[serde(default)]
     parent: Option<Box<Self>>,
 }
@@ -176,11 +175,11 @@ pub struct RepoFailure {
 /// The faults a read recovered from. Each kept the rest of its repository's issues.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Recovered {
-    /// Issues GitHub listed more than once, kept once.
+    /// Issues read more than once, such as from a repository `hub.toml` names twice, kept once.
     pub duplicates: u32,
     /// Errors GitHub sent beside a page it still answered, such as for a linked issue the token
     /// can't see.
-    pub unreadable_links: Vec<UnreadableLinks>,
+    pub page_errors: Vec<PageErrors>,
     /// Issues GitHub sent as null in a page it still answered.
     pub unreadable_issues: Vec<UnreadableIssues>,
     /// Repositories GitHub knows by another name than `hub.toml` gives them.
@@ -192,7 +191,7 @@ pub struct Recovered {
 
 /// GitHub's errors beside one page of a repository's issues.
 #[derive(Debug, PartialEq, Eq)]
-pub struct UnreadableLinks {
+pub struct PageErrors {
     /// The repository as `hub.toml` names it.
     pub repo: RepoSlug,
     /// Which page of its issues, counting from 1.
@@ -234,7 +233,7 @@ struct RepoRead {
 ///
 /// Issues assigned to `username` or labelled `status:needs-human-review` receive
 /// `Urgency::Medium`; all others receive `Urgency::Low`. A repo that can't be read, including one
-/// with more than [`MAX_PAGES`] pages of open issues or an answer that contradicts itself, is in
+/// with more than [`MAX_PAGES`] pages of open issues or a next page GitHub gave no cursor for, is in
 /// [`IssueRead::failed`] and the others are still read.
 pub async fn issues(token: &str, repos: &[String], username: &str) -> IssueRead {
     issues_from(GITHUB_API, token, repos, username).await
@@ -286,9 +285,7 @@ async fn issues_from(base: &str, token: &str, repos: &[String], username: &str) 
                 on_github,
             });
         }
-        read.recovered
-            .unreadable_links
-            .extend(recovered.unreadable_links);
+        read.recovered.page_errors.extend(recovered.page_errors);
         read.recovered
             .unreadable_issues
             .extend(recovered.unreadable_issues);
@@ -374,7 +371,7 @@ async fn read_repo(
             );
         };
         if !messages.is_empty() {
-            recovered.unreadable_links.push(UnreadableLinks {
+            recovered.page_errors.push(PageErrors {
                 repo: configured.clone(),
                 page,
                 messages,
@@ -555,8 +552,9 @@ mod tests {
 
     /// Five of `ooloth/hub`'s open issues as GitHub's GraphQL answered on 2026-12-20, bodies cut
     /// short: the goals #327 and #348, #361 and #366 under #327, with #366 blocked by two open
-    /// issues, and #355 under #348. The repository's own `nameWithOwner`, which the query asks
-    /// for since, is added by hand.
+    /// issues, and #355 under #348. The repository's own `nameWithOwner`, and each parent's
+    /// `state`, open blockers and parent, are added by hand from what GitHub answered for #327 and
+    /// #348 on 2026-12-20.
     const HUB_PAGE: &str = include_str!("fixtures/hub_open_issues_page.json");
 
     /// `renovatebot/renovate#41263`, which Renovate's app opened, as GraphQL answered on
@@ -948,8 +946,8 @@ mod tests {
         let read = read(&server, &["o/r"]).await;
         assert_eq!(numbers(&read), vec![1, 2]);
         assert_eq!(
-            read.recovered.unreadable_links,
-            vec![UnreadableLinks {
+            read.recovered.page_errors,
+            vec![PageErrors {
                 repo: RepoSlug::new("o", "r"),
                 page: 1,
                 messages: vec!["Resource protected by organization SAML enforcement.".to_string()],

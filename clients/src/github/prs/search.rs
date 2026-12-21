@@ -11,8 +11,7 @@ use futures::{StreamExt, TryStreamExt};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub(super) use super::super::graphql::MAX_IN_FLIGHT;
-use super::super::graphql::{post, GraphQlAnswer};
+use super::super::graphql::{post, GraphQlAnswer, MAX_IN_FLIGHT};
 
 /// IDs per page of the search. GitHub's `first` and `last` accept at most 100
 /// (<https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api>).

@@ -491,7 +491,7 @@ fn github_issues_answer(repos: &[String], read: clients::github::IssueRead) -> S
 fn github_issue_notes(recovered: &clients::github::Recovered) -> Vec<String> {
     let clients::github::Recovered {
         duplicates,
-        unreadable_links,
+        page_errors,
         unreadable_issues,
         renamed,
         contradictory_counts,
@@ -502,22 +502,28 @@ fn github_issue_notes(recovered: &clients::github::Recovered) -> Vec<String> {
         1 => notes.push("1 issue listed more than once, kept once".to_string()),
         n => notes.push(format!("{n} issues listed more than once, kept once")),
     }
-    for links in unreadable_links {
-        let first = match links.messages.first() {
+    for errors in page_errors {
+        let first = match errors.messages.first() {
             Some(message) => message.as_str(),
             None => "",
         };
+        let count = match errors.messages.len() {
+            1 => "an error".to_string(),
+            n => format!("{n} errors"),
+        };
         notes.push(format!(
-            "GitHub could not read {} linked issues on page {} of {} ({first})",
-            links.messages.len(),
-            links.page,
-            links.repo
+            "GitHub reported {count} beside page {} of {}'s issues ({first})",
+            errors.page, errors.repo
         ));
     }
     for issues in unreadable_issues {
+        let count = match issues.count {
+            1 => "1 issue".to_string(),
+            n => format!("{n} issues"),
+        };
         notes.push(format!(
-            "GitHub sent {} issues in {} it could not read",
-            issues.count, issues.repo
+            "GitHub sent {count} in {} it could not read",
+            issues.repo
         ));
     }
     for rename in renamed {
@@ -662,7 +668,7 @@ mod tests {
         };
         let notes = github_issue_notes(&clients::github::Recovered {
             duplicates: 2,
-            unreadable_links: vec![clients::github::UnreadableLinks {
+            page_errors: vec![clients::github::PageErrors {
                 repo: repo("o/r"),
                 page: 3,
                 messages: vec!["SAML".to_string(), "other".to_string()],
@@ -684,8 +690,8 @@ mod tests {
             notes,
             vec![
                 "2 issues listed more than once, kept once",
-                "GitHub could not read 2 linked issues on page 3 of o/r (SAML)",
-                "GitHub sent 1 issues in o/r it could not read",
+                "GitHub reported 2 errors beside page 3 of o/r's issues (SAML)",
+                "GitHub sent 1 issue in o/r it could not read",
                 "o/old is now o/new on GitHub; hub.toml still names o/old",
                 "o/r#12 reports more completed sub-issues than it has, so it counts as having none open",
             ]

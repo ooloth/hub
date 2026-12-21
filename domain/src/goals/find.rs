@@ -131,8 +131,8 @@ impl Tree {
     /// The parts under `issue`, pulling each issue that needs me into `pulled`.
     ///
     /// `clear` says whether nothing open blocks `issue` or any issue above it up to its epic, or
-    /// above its epic as [`clear_above`] says. Each issue is visited once, recorded in `placed`, so the recursion is at
-    /// most as deep as there are issues. GitHub nests sub-issues at most eight levels deep ("up to
+    /// above its epic as [`clear_above`] says. Each issue is visited once, recorded in `placed`, so
+    /// the recursion is at most as deep as there are issues. GitHub nests sub-issues at most eight levels deep ("up to
     /// eight levels of nested sub-issues",
     /// <https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues>,
     /// read 2026-12-20).
