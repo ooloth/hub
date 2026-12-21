@@ -3,85 +3,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{IssueRef, Parent, Relations};
-
-/// What goals are built from: one open issue, its place among others, and whether it needs me.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TrackedIssue {
-    /// Which issue this is.
-    pub issue: IssueRef,
-    /// What the tracker says about its place among others.
-    pub relations: Relations,
-    /// Whether it ranks above Low, so it gets a row of its own.
-    pub needs_me: bool,
-}
-
-/// Where every open issue goes: into a goal, onto a row of its own, or into no goal.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Goals {
-    /// Each goal, in the order its epic arrived.
-    pub goals: Vec<Goal>,
-    /// Each issue that needs me and sits under a goal, pulled out of it with its open sub-issues.
-    pub needs_me: Vec<NeedsMe>,
-    /// Each issue under no goal, in the order it arrived.
-    pub no_goal: Vec<IssueRef>,
-}
-
-/// An open issue whose open sub-issues hub can see, and that no other issue hub sees holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Goal {
-    /// The issue at the top of the goal.
-    pub epic: IssueRef,
-    /// How many open steps hub can see in the goal, those pulled onto rows of their own included.
-    /// A parent whose open sub-issues all sit where hub doesn't read adds none.
-    pub steps_left: u32,
-    /// The epic's open sub-issues that stay under it, in the tracker's order.
-    pub sub_issues: Vec<Part>,
-}
-
-/// One open issue under a goal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Part {
-    /// An issue with no open sub-issues: a piece of work itself.
-    Step {
-        /// Which issue this is.
-        issue: IssueRef,
-        /// Whether nothing open blocks it or any parent between it and its epic.
-        ready: bool,
-    },
-    /// An issue with open sub-issues. Its work is theirs, so it is never ready itself. Its open
-    /// sub-issues can all sit where hub doesn't read, and then it holds none.
-    Parent {
-        /// Which issue this is.
-        issue: IssueRef,
-        /// Its open sub-issues that stay under it, in the tracker's order.
-        sub_issues: Vec<Self>,
-    },
-}
-
-impl Part {
-    /// Which issue this part is.
-    #[must_use]
-    pub const fn issue(&self) -> &IssueRef {
-        match self {
-            Self::Step { issue, .. } | Self::Parent { issue, .. } => issue,
-        }
-    }
-}
-
-/// An issue that needs me, with its open sub-issues, shown on a row of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NeedsMe {
-    /// The issue and what stays under it.
-    pub part: Part,
-    /// The epic of the goal it was pulled out of.
-    pub goal: IssueRef,
-}
+use super::{Attention, Goal, Goals, IssueRef, IssueState, Part, PulledOut, TrackedIssue};
 
 /// Every goal among `issues`, and where each issue goes.
 ///
 /// An issue's parent counts only when it is among `issues`, so an issue whose parent is closed,
-/// or in a repository hub doesn't read, starts a goal or sits in none. Sub-issues follow their
+/// or in a repository hub doesn't read, starts a goal or sits in none. Such an issue's own open
+/// blockers stop its steps, and so do those of every open issue above it but the top one, because
+/// they are parents between its steps and their true epic. Sub-issues follow their
 /// parent's `sub_issue_order`, and any it doesn't list follow in the order they arrived. An issue
 /// no epic reaches through parent links, such as one in a loop of parents, is in no goal. An issue
 /// listed twice is placed once, where its first listing puts it.
@@ -90,8 +19,7 @@ pub struct NeedsMe {
 /// Panics if the result places an issue twice or leaves one out, which only a bug here can cause.
 #[must_use]
 pub fn find(issues: &[TrackedIssue]) -> Goals {
-    // A tracker read page by page can list an issue twice when issues open or close between
-    // pages, so only the first listing counts.
+    // The contract is that an issue listed twice counts once, whatever the tracker sent.
     let mut listed = HashSet::new();
     let issues: Vec<TrackedIssue> = issues
         .iter()
@@ -113,14 +41,12 @@ pub fn find(issues: &[TrackedIssue]) -> Goals {
         }
         let epic = tracked.issue.clone();
         let mut pulled = Vec::new();
-        // An epic's own blocker doesn't stop its steps, unless the epic has a parent hub can't
-        // see: then it is a parent between its steps and their true epic, and its blocker counts.
-        let clear = tracked.relations.parent.is_none() || tracked.relations.open_blockers == 0;
+        let clear = clear_above(tracked);
         let sub_issues = tree.parts_under(&epic, clear, &mut placed, &mut pulled);
         let steps_left = sub_issues.iter().chain(pulled.iter()).map(steps_in).sum();
         goals
-            .needs_me
-            .extend(pulled.into_iter().map(|part| NeedsMe {
+            .pulled_out
+            .extend(pulled.into_iter().map(|part| PulledOut {
                 part,
                 goal: epic.clone(),
             }));
@@ -160,7 +86,7 @@ impl Tree {
         let mut sub_issues: HashMap<IssueRef, Vec<IssueRef>> = HashMap::new();
         let mut has_parent = HashSet::new();
         for tracked in issues {
-            let Some(Parent::Issue(parent)) = &tracked.relations.parent else {
+            let Some(parent) = tracked.relations.parent() else {
                 continue;
             };
             if parent != &tracked.issue && by_ref.contains_key(parent) {
@@ -204,8 +130,8 @@ impl Tree {
 
     /// The parts under `issue`, pulling each issue that needs me into `pulled`.
     ///
-    /// `clear` says whether nothing open blocks any parent between `issue` and its epic, the epic
-    /// itself excepted. Each issue is visited once, recorded in `placed`, so the recursion is at
+    /// `clear` says whether nothing open blocks `issue` or any issue above it up to its epic, or
+    /// above its epic as [`clear_above`] says. Each issue is visited once, recorded in `placed`, so the recursion is at
     /// most as deep as there are issues. GitHub nests sub-issues at most eight levels deep ("up to
     /// eight levels of nested sub-issues",
     /// <https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues>,
@@ -226,7 +152,7 @@ impl Tree {
                 continue;
             }
             let part = self.part(tracked, clear, placed, pulled);
-            if tracked.needs_me {
+            if tracked.attention == Attention::NeedsMe {
                 pulled.push(part);
             } else {
                 parts.push(part);
@@ -256,6 +182,22 @@ impl Tree {
     }
 }
 
+/// Whether nothing open above `epic` stops the steps under it. A true epic, at the top of its
+/// tracker's tree, stops nothing with its own blockers. An epic with a parent hub can't see is a
+/// parent between its steps and their true epic, so its own blockers count, and so do those of
+/// every open issue above it but the top one.
+fn clear_above(epic: &TrackedIssue) -> bool {
+    match epic.relations.ancestors.split_last() {
+        None => true,
+        Some((_top, below_top)) => {
+            epic.relations.open_blockers == 0
+                && below_top.iter().all(|ancestor| {
+                    ancestor.state == IssueState::Closed || ancestor.open_blockers == 0
+                })
+        }
+    }
+}
+
 /// How many steps `part` is or holds.
 fn steps_in(part: &Part) -> u32 {
     match part {
@@ -271,8 +213,8 @@ fn placed_issues(goals: &Goals) -> Vec<IssueRef> {
         placed.push(goal.epic.clone());
         collect(&goal.sub_issues, &mut placed);
     }
-    for needs_me in &goals.needs_me {
-        collect(std::slice::from_ref(&needs_me.part), &mut placed);
+    for pulled_out in &goals.pulled_out {
+        collect(std::slice::from_ref(&pulled_out.part), &mut placed);
     }
     placed.extend(goals.no_goal.iter().cloned());
     placed
@@ -315,6 +257,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::goals::{Ancestor, Relations};
     use crate::pr::RepoSlug;
 
     fn hub(number: u64) -> IssueRef {
@@ -324,15 +267,36 @@ mod tests {
         }
     }
 
+    /// Open issue `number` with no blocker, as an ancestor.
+    fn open_above(number: u64) -> Ancestor {
+        Ancestor {
+            issue: hub(number),
+            state: IssueState::Open,
+            open_blockers: 0,
+        }
+    }
+
     /// Issue `number`, under `parent` when it has one, with nothing else set.
     fn issue(number: u64, parent: Option<u64>) -> TrackedIssue {
         TrackedIssue {
             issue: hub(number),
             relations: Relations {
-                parent: parent.map(|p| Parent::Issue(hub(p))),
+                ancestors: parent.into_iter().map(open_above).collect(),
                 ..Relations::default()
             },
-            needs_me: false,
+            attention: Attention::CanWait,
+        }
+    }
+
+    /// Issue `number` under `ancestors`, its parent first, which hub doesn't list.
+    fn under(number: u64, ancestors: Vec<Ancestor>) -> TrackedIssue {
+        TrackedIssue {
+            issue: hub(number),
+            relations: Relations {
+                ancestors,
+                ..Relations::default()
+            },
+            attention: Attention::CanWait,
         }
     }
 
@@ -342,7 +306,7 @@ mod tests {
     }
 
     fn mine(mut tracked: TrackedIssue) -> TrackedIssue {
-        tracked.needs_me = true;
+        tracked.attention = Attention::NeedsMe;
         tracked
     }
 
@@ -373,8 +337,8 @@ mod tests {
 
     // ── ready ─────────────────────────────────────────────────────────────────
 
-    /// Epic 1 holds task 2, which holds subtask 3. `blocked` lists which of 1, 2 and 3 have an
-    /// open blocker.
+    /// Epic 1 holds task 2, which holds subtask 3. `blocked_issues` lists which of 1, 2 and 3 have
+    /// an open blocker.
     #[rstest]
     #[case::nothing_blocked(&[], true)]
     #[case::the_step_blocked(&[3], false)]
@@ -398,6 +362,36 @@ mod tests {
             only_goal(&issues).sub_issues,
             vec![parent(2, vec![step(3, ready)])]
         );
+    }
+
+    /// Task 2 holds step 3 in a repository hub reads, under task 1 and epic 0, which it doesn't.
+    #[rstest]
+    #[case::nothing_above_blocked(IssueState::Open, 0, true)]
+    #[case::the_hidden_parent_blocked(IssueState::Open, 1, false)]
+    #[case::the_hidden_parent_blocked_but_closed(IssueState::Closed, 1, true)]
+    fn a_blocker_above_a_parent_hub_cannot_see_stops_the_steps_below_it(
+        #[case] state: IssueState,
+        #[case] open_blockers: u32,
+        #[case] ready: bool,
+    ) {
+        let hidden_parent = Ancestor {
+            issue: hub(1),
+            state,
+            open_blockers,
+        };
+        let task = under(2, vec![hidden_parent, open_above(0)]);
+        let goal = only_goal(&[task, issue(3, Some(2))]);
+        assert_eq!(goal.sub_issues, vec![step(3, ready)]);
+    }
+
+    #[test]
+    fn the_top_issue_above_a_parent_hub_cannot_see_stops_nothing() {
+        let top = Ancestor {
+            open_blockers: 1,
+            ..open_above(1)
+        };
+        let goal = only_goal(&[under(2, vec![top]), issue(3, Some(2))]);
+        assert_eq!(goal.sub_issues, vec![step(3, true)]);
     }
 
     #[test]
@@ -452,8 +446,8 @@ mod tests {
             issue(4, Some(1)),
         ]);
         assert_eq!(
-            goals.needs_me,
-            vec![NeedsMe {
+            goals.pulled_out,
+            vec![PulledOut {
                 part: parent(2, vec![step(3, true)]),
                 goal: hub(1),
             }]
@@ -466,7 +460,7 @@ mod tests {
     fn an_epic_that_needs_me_stays_the_goals_epic() {
         let goals = find(&[mine(issue(1, None)), issue(2, Some(1))]);
         assert_eq!(goals.goals[0].epic, hub(1));
-        assert_eq!(goals.needs_me, vec![]);
+        assert_eq!(goals.pulled_out, vec![]);
     }
 
     #[test]
@@ -505,9 +499,10 @@ mod tests {
 
     // ── any set of issues ─────────────────────────────────────────────────────
 
-    /// Up to 24 issues numbered from 1, each under no parent, an issue among them (itself
-    /// included, so loops arise), or one hub can't see, with a few listed twice. Parents are
-    /// drawn from a small range so trees grow deep.
+    /// Up to 23 issues numbered from 1, each under no parent, an issue among them (itself
+    /// included, so loops arise), or one hub can't see with up to three more above it, some
+    /// blocked or closed, and a few listed more than once. Parents are drawn from a small range so
+    /// trees grow deep.
     fn issue_sets() -> impl Strategy<Value = Vec<TrackedIssue>> {
         (1_u64..24).prop_flat_map(|count| {
             prop::collection::vec(
@@ -521,6 +516,7 @@ mod tests {
                     0_u32..2,
                     any::<bool>(),
                     prop::collection::vec(1..=count, 0..4),
+                    prop::collection::vec((0_u32..2, any::<bool>()), 0..4),
                 ),
                 usize::try_from(count).unwrap(),
             )
@@ -529,15 +525,39 @@ mod tests {
                     .into_iter()
                     .zip(1_u64..)
                     .map(
-                        |((parent, blockers, hidden, needs_me, order), number)| TrackedIssue {
-                            issue: hub(number),
-                            relations: Relations {
-                                parent: parent.map(|p| Parent::Issue(hub(p))),
-                                open_sub_issues: hidden,
-                                open_blockers: blockers,
-                                sub_issue_order: order.into_iter().map(hub).collect(),
-                            },
-                            needs_me,
+                        |((parent, blockers, hidden, needs_me, order, above), number)| {
+                            let ancestors = match parent {
+                                None => vec![],
+                                // A parent hub can't see, with more it can't see above it.
+                                Some(99) => std::iter::once(open_above(99))
+                                    .chain(above.into_iter().zip(100_u64..).map(
+                                        |((blockers, closed), number)| Ancestor {
+                                            issue: hub(number),
+                                            state: if closed {
+                                                IssueState::Closed
+                                            } else {
+                                                IssueState::Open
+                                            },
+                                            open_blockers: blockers,
+                                        },
+                                    ))
+                                    .collect(),
+                                Some(p) => vec![open_above(p)],
+                            };
+                            TrackedIssue {
+                                issue: hub(number),
+                                relations: Relations {
+                                    ancestors,
+                                    open_sub_issues: hidden,
+                                    open_blockers: blockers,
+                                    sub_issue_order: order.into_iter().map(hub).collect(),
+                                },
+                                attention: if needs_me {
+                                    Attention::NeedsMe
+                                } else {
+                                    Attention::CanWait
+                                },
+                            }
                         },
                     )
                     .collect();
@@ -554,7 +574,7 @@ mod tests {
     }
 
     /// The epic of `number`'s goal, found by following parents through the issues by hand, or
-    /// `None` when it is in a loop or its top issue holds nothing.
+    /// `None` when it is in a loop or is itself a top issue.
     fn epic_by_hand(issues: &[TrackedIssue], number: &IssueRef) -> Option<IssueRef> {
         let first = |wanted: &IssueRef| issues.iter().find(|t| &t.issue == wanted);
         let mut at = number.clone();
@@ -563,13 +583,22 @@ mod tests {
             if !seen.insert(at.clone()) {
                 return None;
             }
-            let parent = match &first(&at)?.relations.parent {
-                Some(Parent::Issue(parent)) if parent != &at && first(parent).is_some() => {
-                    parent.clone()
-                }
+            let parent = match first(&at)?.relations.parent() {
+                Some(parent) if parent != &at && first(parent).is_some() => parent.clone(),
                 _ => return (&at != number).then_some(at),
             };
             at = parent;
+        }
+    }
+
+    /// Each step in `parts` marked ready, with `epic`, the goal it is in.
+    fn ready_steps(parts: &[Part], epic: &IssueRef, ready: &mut Vec<(IssueRef, IssueRef)>) {
+        for part in parts {
+            match part {
+                Part::Step { issue, ready: true } => ready.push((epic.clone(), issue.clone())),
+                Part::Step { ready: false, .. } => {}
+                Part::Parent { sub_issues, .. } => ready_steps(sub_issues, epic, ready),
+            }
         }
     }
 
@@ -589,8 +618,7 @@ mod tests {
             for goal in &goals.goals {
                 let has_sub_issue = |candidate: &IssueRef| {
                     issues.iter().any(|t| {
-                        t.issue != *candidate
-                            && t.relations.parent == Some(Parent::Issue(candidate.clone()))
+                        t.issue != *candidate && t.relations.parent() == Some(candidate)
                     })
                 };
                 let unique: HashSet<IssueRef> = issues.iter().map(|t| t.issue.clone()).collect();
@@ -606,6 +634,36 @@ mod tests {
                     })
                     .count();
                 prop_assert_eq!(goal.steps_left as usize, by_hand, "{:?}", goal);
+            }
+        }
+
+        #[test]
+        fn a_ready_step_has_no_open_blocker_on_it_or_above_it_below_the_top(issues in issue_sets()) {
+            let goals = find(&issues);
+            let first = |wanted: &IssueRef| issues.iter().find(|t| &t.issue == wanted).unwrap();
+            let mut ready = Vec::new();
+            for goal in &goals.goals {
+                ready_steps(&goal.sub_issues, &goal.epic, &mut ready);
+            }
+            for pulled_out in &goals.pulled_out {
+                ready_steps(std::slice::from_ref(&pulled_out.part), &pulled_out.goal, &mut ready);
+            }
+            for (epic, step) in ready {
+                let mut at = step.clone();
+                while at != epic {
+                    let tracked = first(&at);
+                    prop_assert_eq!(tracked.relations.open_blockers, 0, "{:?} under {:?}", step, at);
+                    at = tracked.relations.parent().unwrap().clone();
+                }
+                let epic = first(&epic);
+                if let Some((_top, below_top)) = epic.relations.ancestors.split_last() {
+                    prop_assert_eq!(epic.relations.open_blockers, 0, "{:?}", step);
+                    for ancestor in below_top {
+                        if ancestor.state == IssueState::Open {
+                            prop_assert_eq!(ancestor.open_blockers, 0, "{:?}", step);
+                        }
+                    }
+                }
             }
         }
     }

@@ -135,16 +135,20 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
           ],
           "number": 8,
           "relations": {
+            "ancestors": [
+              {
+                "issue": {
+                  "GitHub": {
+                    "number": 3,
+                    "repo": "owner/repo"
+                  }
+                },
+                "open_blockers": 1,
+                "state": "Open"
+              }
+            ],
             "open_blockers": 2,
             "open_sub_issues": 1,
-            "parent": {
-              "Issue": {
-                "GitHub": {
-                  "number": 3,
-                  "repo": "owner/repo"
-                }
-              }
-            },
             "sub_issue_order": [
               {
                 "GitHub": {
@@ -303,5 +307,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 34
+  "schema_version": 35
 }

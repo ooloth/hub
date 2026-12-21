@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use anyhow::{bail, Context, Result};
-use domain::goals::{IssueRef, Parent, Relations};
+use domain::goals::{Ancestor, IssueRef, IssueState, Relations};
 use domain::{Issue, RepoSlug, Urgency, NEEDS_HUMAN_REVIEW_LABEL};
 use futures::StreamExt;
 use serde::Deserialize;
@@ -77,7 +77,8 @@ struct WireIssue {
     author: Option<WireLogin>,
     labels: WireNodes<WireLabel>,
     assignees: WireNodes<WireLogin>,
-    parent: Option<WireIssueRef>,
+    /// Its parent, holding the parent above it and so on, as far as GitHub nests them.
+    parent: Option<WireAncestor>,
     #[serde(rename = "subIssuesSummary")]
     sub_issues_summary: WireSubIssuesSummary,
     /// `None` for a sub-issue GitHub could not resolve, beside an error saying why.
@@ -106,6 +107,26 @@ struct WireLabel {
 struct WireIssueRef {
     number: u64,
     repository: WireRepositoryName,
+}
+
+#[derive(Deserialize)]
+struct WireAncestor {
+    number: u64,
+    repository: WireRepositoryName,
+    state: WireIssueState,
+    #[serde(rename = "issueDependenciesSummary")]
+    dependencies: WireDependencies,
+    /// The issue above it; the query stops asking at the eighth level, which is GitHub's deepest.
+    #[serde(default)]
+    parent: Option<Box<Self>>,
+}
+
+#[derive(Deserialize)]
+enum WireIssueState {
+    #[serde(rename = "OPEN")]
+    Open,
+    #[serde(rename = "CLOSED")]
+    Closed,
 }
 
 #[derive(Deserialize)]
@@ -304,9 +325,14 @@ fn by_configured_name(relations: Relations, configured: &HashMap<RepoSlug, RepoS
         },
     };
     Relations {
-        parent: relations
-            .parent
-            .map(|Parent::Issue(issue)| Parent::Issue(rename(issue))),
+        ancestors: relations
+            .ancestors
+            .into_iter()
+            .map(|ancestor| Ancestor {
+                issue: rename(ancestor.issue),
+                ..ancestor
+            })
+            .collect(),
         sub_issue_order: relations.sub_issue_order.into_iter().map(rename).collect(),
         ..relations
     }
@@ -417,12 +443,7 @@ fn to_domain_issue(
         }
     };
     let relations = Relations {
-        parent: item
-            .parent
-            .as_ref()
-            .map(issue_ref)
-            .transpose()?
-            .map(Parent::Issue),
+        ancestors: ancestors(item.parent)?,
         open_sub_issues,
         open_blockers: item.dependencies.blocked_by,
         sub_issue_order: item
@@ -449,6 +470,34 @@ fn to_domain_issue(
         body: item.body,
         relations,
     })
+}
+
+/// `parent` and every issue above it, nearest first.
+fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
+    let mut ancestors = Vec::new();
+    let mut next = parent.map(Box::new);
+    while let Some(wire) = next {
+        let WireAncestor {
+            number,
+            repository,
+            state,
+            dependencies,
+            parent,
+        } = *wire;
+        ancestors.push(Ancestor {
+            issue: IssueRef::GitHub {
+                repo: repo_slug(&repository.name_with_owner)?,
+                number,
+            },
+            state: match state {
+                WireIssueState::Open => IssueState::Open,
+                WireIssueState::Closed => IssueState::Closed,
+            },
+            open_blockers: dependencies.blocked_by,
+        });
+        next = parent;
+    }
+    Ok(ancestors)
 }
 
 fn repo_slug(name_with_owner: &str) -> Result<RepoSlug> {
@@ -598,16 +647,53 @@ mod tests {
     }
 
     #[test]
-    fn a_sub_issue_names_its_parent() {
+    fn a_sub_issue_names_the_issues_above_it_with_their_state_and_blockers() {
         assert_eq!(
-            hub_issue(366).relations.parent,
-            Some(Parent::Issue(hub(327)))
+            hub_issue(366).relations.ancestors,
+            vec![Ancestor {
+                issue: hub(327),
+                state: IssueState::Open,
+                open_blockers: 0,
+            }]
         );
     }
 
     #[test]
     fn an_issue_with_no_parent_names_none() {
-        assert_eq!(hub_issue(327).relations.parent, None);
+        assert_eq!(hub_issue(327).relations.ancestors, vec![]);
+    }
+
+    #[test]
+    fn a_chain_of_parents_is_read_nearest_first() {
+        let mut answer: Value = serde_json::from_str(HUB_PAGE).unwrap();
+        answer["data"]["repository"]["issues"]["nodes"][0]["parent"]["parent"] = json!({
+            "number": 7,
+            "repository": { "nameWithOwner": "o/elsewhere" },
+            "state": "CLOSED",
+            "issueDependenciesSummary": { "blockedBy": 2 },
+            "parent": null
+        });
+        let issue = read_page(&answer.to_string(), "ooloth", "hub").remove(0);
+        let above: Vec<(IssueRef, IssueState, u32)> = issue
+            .relations
+            .ancestors
+            .into_iter()
+            .map(|a| (a.issue, a.state, a.open_blockers))
+            .collect();
+        assert_eq!(
+            above,
+            vec![
+                (hub(327), IssueState::Open, 0),
+                (
+                    IssueRef::GitHub {
+                        repo: RepoSlug::new("o", "elsewhere"),
+                        number: 7
+                    },
+                    IssueState::Closed,
+                    2
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -663,6 +749,13 @@ mod tests {
             let (repo, number) = name.split_once('#').unwrap();
             json!({ "number": number.parse::<u64>().unwrap(), "repository": { "nameWithOwner": repo } })
         };
+        let ancestor = |name: &str| {
+            let mut above = issue_ref(name);
+            above["state"] = json!("OPEN");
+            above["issueDependenciesSummary"] = json!({ "blockedBy": 0 });
+            above["parent"] = Value::Null;
+            above
+        };
         json!({
             "number": number,
             "title": "t",
@@ -672,7 +765,7 @@ mod tests {
             "author": { "login": "bob" },
             "labels": { "nodes": [] },
             "assignees": { "nodes": [] },
-            "parent": parent.map(issue_ref),
+            "parent": parent.map(ancestor),
             "subIssuesSummary": { "total": sub_issues.len(), "completed": 0 },
             "subIssues": { "nodes": sub_issues.iter().map(|name| issue_ref(name)).collect::<Vec<_>>() },
             "issueDependenciesSummary": { "blockedBy": 0 }
@@ -924,7 +1017,7 @@ mod tests {
             number,
         };
         assert_eq!(read.issues[0].repo, RepoSlug::new("o", "old"));
-        assert_eq!(read.issues[0].relations.parent, Some(Parent::Issue(old(1))));
+        assert_eq!(read.issues[0].relations.parent(), Some(&old(1)));
         assert_eq!(read.issues[1].relations.sub_issue_order, vec![old(2)]);
         assert_eq!(
             read.recovered.renamed,

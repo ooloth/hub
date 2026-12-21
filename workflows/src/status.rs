@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 34;
+pub const SCHEMA_VERSION: i32 = 35;
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1199,12 +1199,14 @@ mod tests {
                 labels: vec!["bug".to_string()],
                 body: Some("the issue body".to_string()),
                 relations: domain::goals::Relations {
-                    parent: Some(domain::goals::Parent::Issue(
-                        domain::goals::IssueRef::GitHub {
+                    ancestors: vec![domain::goals::Ancestor {
+                        issue: domain::goals::IssueRef::GitHub {
                             repo: repo.clone(),
                             number: 3,
                         },
-                    )),
+                        state: domain::goals::IssueState::Open,
+                        open_blockers: 1,
+                    }],
                     open_sub_issues: 1,
                     open_blockers: 2,
                     sub_issue_order: vec![domain::goals::IssueRef::GitHub {

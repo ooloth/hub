@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use domain::goals::{Goal, Goals, IssueRef, NeedsMe, Part, TrackedIssue};
+use domain::goals::{Attention, Goal, Goals, IssueRef, Part, PulledOut, TrackedIssue};
 use workflows::status::StatusItem;
 
 use super::format::{group_key, item_category, item_urgency, shown_row_line};
@@ -191,11 +191,11 @@ fn units(items: Vec<StatusItem>) -> Vec<Unit> {
                     };
                     Some(Unit::Built(placement.goal_item(goal)))
                 }
-                Place::NeedsMe(at) => {
-                    let Some(needs_me) = placement.goals.needs_me.get(*at) else {
+                Place::PulledOut(at) => {
+                    let Some(pulled_out) = placement.goals.pulled_out.get(*at) else {
                         unreachable!("a pulled-out issue's place is its position among them");
                     };
-                    Some(Unit::Built(placement.needs_me_item(needs_me)))
+                    Some(Unit::Built(placement.pulled_out_item(pulled_out)))
                 }
                 Place::InsideGoal => None,
                 Place::NoGoal => {
@@ -274,8 +274,8 @@ fn prune(item: DisplayItem, matches: &impl Fn(&ListRow) -> bool) -> Option<Displ
 enum Place {
     /// It heads the goal at this position in [`Goals::goals`].
     Epic(usize),
-    /// It needs me and heads the row at this position in [`Goals::needs_me`].
-    NeedsMe(usize),
+    /// It needs me and heads the row at this position in [`Goals::pulled_out`].
+    PulledOut(usize),
     /// It shows under a goal or a pulled-out issue, which places it.
     InsideGoal,
     /// It is in no goal.
@@ -297,7 +297,10 @@ impl Placement {
                 StatusItem::Issue(issue) => Some(TrackedIssue {
                     issue: issue.issue_ref(),
                     relations: issue.relations.clone(),
-                    needs_me: issue.urgency != domain::Urgency::Low,
+                    attention: match issue.urgency {
+                        domain::Urgency::Low => Attention::CanWait,
+                        _ => Attention::NeedsMe,
+                    },
                 }),
                 _ => None,
             })
@@ -308,9 +311,9 @@ impl Placement {
             let _ = places.insert(goal.epic.clone(), Place::Epic(at));
             mark_inside(&goal.sub_issues, &mut places);
         }
-        for (at, needs_me) in goals.needs_me.iter().enumerate() {
-            let _ = places.insert(needs_me.part.issue().clone(), Place::NeedsMe(at));
-            if let Part::Parent { sub_issues, .. } = &needs_me.part {
+        for (at, pulled_out) in goals.pulled_out.iter().enumerate() {
+            let _ = places.insert(pulled_out.part.issue().clone(), Place::PulledOut(at));
+            if let Part::Parent { sub_issues, .. } = &pulled_out.part {
                 mark_inside(sub_issues, &mut places);
             }
         }
@@ -362,8 +365,8 @@ impl Placement {
         }
     }
 
-    fn needs_me_item(&self, needs_me: &NeedsMe) -> DisplayItem {
-        let NeedsMe { part, goal } = needs_me;
+    fn pulled_out_item(&self, pulled_out: &PulledOut) -> DisplayItem {
+        let PulledOut { part, goal } = pulled_out;
         let title = match self.row(goal, None).item {
             StatusItem::Issue(epic) => epic.title,
             _ => unreachable!("goals hold only issues"),

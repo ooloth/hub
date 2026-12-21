@@ -90,12 +90,17 @@ pub(crate) fn hub_issue(number: u64, title: &str, parent: Option<u64>) -> domain
         labels: vec![],
         body: Some(format!("The body of #{number}.")),
         relations: domain::goals::Relations {
-            parent: parent.map(|number| {
-                domain::goals::Parent::Issue(domain::goals::IssueRef::GitHub {
-                    repo: repo.clone(),
-                    number,
+            ancestors: parent
+                .map(|number| domain::goals::Ancestor {
+                    issue: domain::goals::IssueRef::GitHub {
+                        repo: repo.clone(),
+                        number,
+                    },
+                    state: domain::goals::IssueState::Open,
+                    open_blockers: 0,
                 })
-            }),
+                .into_iter()
+                .collect(),
             ..domain::goals::Relations::default()
         },
     }
