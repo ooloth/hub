@@ -14,6 +14,8 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
+A GitHub issue with open sub-issues shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start.
+
 Its three binaries serve three distinct audiences:
 
 - **`hub-tui`** (Ratatui dashboard) — the **human-facing surface**. Read signals and launch investigation sessions.

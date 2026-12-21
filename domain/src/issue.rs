@@ -69,8 +69,7 @@ pub struct Issue {
     /// Issue body text.
     #[serde(default)]
     pub body: Option<String>,
-    /// The issue's place among others: its parent, open sub-issues, open blockers and the order
-    /// of its sub-issues.
+    /// The issue's place among others, as [`crate::goals::Relations`] holds it.
     pub relations: crate::goals::Relations,
 }
 

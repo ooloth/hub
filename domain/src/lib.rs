@@ -32,7 +32,7 @@ pub mod dependabot_alert;
 pub mod file_patch;
 /// A GitHub login: the shape of the name GitHub gives an account.
 pub mod github_login;
-/// Goals: issues with open sub-issues, and which of the issues under them can start.
+/// Goals, and which of the issues in them can start.
 pub mod goals;
 /// The program every investigation starts in place of `claude`, chosen per device.
 pub mod investigation_launcher;

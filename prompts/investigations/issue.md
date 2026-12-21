@@ -23,10 +23,10 @@ Launched from the hub TUI with:
 
 ```bash
 gh issue view <number> --repo <repo> \
-  --json number,title,body,labels,comments,createdAt,updatedAt,state,author
+  --json number,title,body,labels,comments,createdAt,updatedAt,state,author,parent,subIssues,blockedBy
 ```
 
-Read the title, body, and comments in full. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
+Read the title, body, and comments in full. If it has open sub-issues, it is an epic: its work is its sub-issues', so judge the plan as a whole. Recommend **Split** only for work no open sub-issue covers yet, and never **Ready for agent** for the epic itself. If an open issue blocks it, name the blocker and recommend no path that starts it first. Note the labels — if `status:ready-for-agent` is already present, say so and stop.
 
 ### 2. Understand the codebase context
 
@@ -62,6 +62,7 @@ Produce a brief, honest estimate: S/M/L effort, Low/Medium/High ROI.
 ### 5. Recommend a path
 
 **Ready for agent** if:
+- It has no open sub-issues and nothing open blocks it
 - The scope is bounded and acceptance criteria are clear from the issue body alone
 - No design decisions are left open (the *how* is as obvious as the *what*)
 - An agent could identify the files to change and make the fix without human guidance
