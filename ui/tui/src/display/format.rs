@@ -437,9 +437,8 @@ pub(crate) fn shown_row_line(
     with_goal_mark(shown_line(&row.item, review_text), row)
 }
 
-/// `parts` with what `row` shows about its goal: `Goal` as the category of a goal's epic, `ready`
-/// on a step that can start, and the epic of the goal an issue that needs me was pulled out of. An
-/// epic's steps left show in its detail pane, not its row.
+/// `parts` with what `row` shows about its goal. An epic's steps left show in its detail pane, not
+/// its row.
 fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
     match &row.mark {
         Some(GoalMark::Ready) => parts.secondary.push("ready".to_string().into()),
@@ -452,8 +451,7 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
         Some(GoalMark::StepsLeft(_)) => {
-            // The category `Goal` replaces stays searchable, so `-issue` leaves out a goal and its
-            // steps together.
+            // Kept searchable so `-issue` leaves out a goal and its steps together.
             let replaced = std::mem::replace(&mut parts.category, "Goal".to_string());
             parts.search_only.push(replaced);
         }

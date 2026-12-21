@@ -1136,21 +1136,31 @@ fn a_ready_step_on_a_row_of_its_own_still_shows_ready() {
     assert!(text.contains("in #1 Epic"), "{text}");
 }
 
-#[test]
-fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
+/// The list for epic #429, whose only open issue, #430, needs me.
+fn goal_whose_only_open_issue_needs_me() -> Vec<DisplayItem> {
     let epic = crate::test_support::hub_issue(429, "Every key works", None);
     let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
     mine.urgency = domain::Urgency::Medium;
-    let shown = build_unified(
+    build_unified(
         vec![StatusItem::Issue(mine), StatusItem::Issue(epic)],
         &Filter::default(),
         |_| None,
-    );
+    )
+}
+
+#[test]
+fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
+    let shown = goal_whose_only_open_issue_needs_me();
     assert_eq!(shape(&shown), vec![(0, 430), (0, 429)]);
     let DisplayItem::Single(epic_row) = &shown[1] else {
         panic!("expected the epic as a row of its own, got {:?}", shown[1]);
     };
     assert_eq!(epic_row.mark, Some(GoalMark::StepsLeft(1)));
+}
+
+#[test]
+fn a_goal_with_no_nested_rows_is_still_labelled_goal() {
+    let shown = goal_whose_only_open_issue_needs_me();
     let rows = flatten(&shown, &HashSet::new());
     let categories: Vec<String> = rows.iter().map(|row| flat_row_line(row).category).collect();
     assert_eq!(categories, vec!["Issue", "Goal"]);
