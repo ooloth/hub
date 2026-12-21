@@ -1,7 +1,8 @@
 # Goals
 
-A goal is an open issue with open sub-issues, together with the open issues under it, built by
-`domain::goals::find` from the issues of every tracker hub reads.
+A goal is an open issue whose parent hub doesn't read, together with the open issues under it that
+hub does read, built by `domain::goals::find` from what each tracker's client puts in
+`domain::goals::Relations`.
 
 ## Should
 
