@@ -262,8 +262,8 @@ tmux -L "$QA" capture-pane -t qa:tui -p | tail -1          # the status bar: not
 ```
 
 Then clean up every time: `tmux -L "$QA" kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue, goal,
-security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+`qa` ends the investigation before its own cleanup runs, so a launch whose window opened in a new
+`investigation-*` worktree always leaves that worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `target/debug/hub-tui
 remove-worktree-if-unused ~/.hub/repos/<repo> <path>`, which removes it only when nothing in it
 would be lost, and report a worktree it keeps. When

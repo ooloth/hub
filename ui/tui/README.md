@@ -246,7 +246,7 @@ work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Any session in a repository: an investigation can end in a fix, and a goal's session reads the code its steps touch | CI, Issue, Goal, Security, Loki, GCP |
+| `EphemeralFresh`| Any session in a repository: an investigation can end in a fix, and a goal's session reads the code its steps touch | every launch but a pull request's and a media row's |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
