@@ -6,11 +6,13 @@ use domain::InvestigationPrompt;
 use super::LaunchConfig;
 use crate::display::steps_left_note;
 
-/// How many open issues the goal session's prompt lists before it says how many more there are.
-/// The prompt reaches tmux as one argument, and tmux 3.8a refuses a command over about 16 KB
-/// (16,200 bytes accepted, 16,300 refused, measured 2026-12-21). A line here is at most about 60
-/// bytes, so 200 of them stay near 12 KB, beside the 2.4 KB the rest of the launch command takes.
-const MOST_ISSUES_LISTED: usize = 200;
+/// The most bytes the goal session's listing of open issues takes before it says how many more
+/// there are. The prompt reaches the terminal as one argument, and tmux 3.8a refuses a command
+/// over about 16 KB (16,200 bytes accepted, 16,300 refused, measured 2026-12-21), beside the
+/// 2.4 KB the rest of the launch command takes. Rex and the operating system allow more, but the
+/// prompt is built before the terminal is chosen, and the session reads the goal's issues from
+/// the tracker itself.
+const MOST_LISTING_BYTES: usize = 10_000;
 
 /// The session that runs `prioritize` on `goal`'s epic, told the goal hub built for it.
 ///
@@ -35,31 +37,33 @@ enum Line {
 
 fn goal_prompt(goal: &OpenIssue) -> String {
     let epic = &goal.issue;
-    let mut lines = listed(goal, 0);
+    let lines = listed(goal, 0);
     let issues = lines
         .iter()
         .filter(|line| matches!(line, Line::Issue(_)))
         .count();
-    if issues > MOST_ISSUES_LISTED {
-        let mut kept = 0;
-        lines.retain(|line| match line {
-            Line::Issue(_) => {
-                kept += 1;
-                kept <= MOST_ISSUES_LISTED
-            }
-            Line::Unlisted(_) => kept < MOST_ISSUES_LISTED,
-        });
-        lines.push(Line::Unlisted(format!(
-            "- and {} more open issues under {epic} that this list leaves out",
-            issues - MOST_ISSUES_LISTED
-        )));
+    let mut shown = Vec::new();
+    let mut bytes = 0;
+    let mut issues_shown = 0;
+    for line in lines {
+        let (text, is_issue) = match line {
+            Line::Issue(text) => (text, true),
+            Line::Unlisted(text) => (text, false),
+        };
+        if bytes + text.len() + 1 > MOST_LISTING_BYTES {
+            shown.push(match issues - issues_shown {
+                0 => "- and more that this list leaves out".to_string(),
+                left => {
+                    format!("- and {left} more open issues under {epic} that this list leaves out")
+                }
+            });
+            break;
+        }
+        bytes += text.len() + 1;
+        issues_shown += usize::from(is_issue);
+        shown.push(text);
     }
-    let lines: Vec<String> = lines
-        .into_iter()
-        .map(|line| match line {
-            Line::Issue(text) | Line::Unlisted(text) => text,
-        })
-        .collect();
+    let lines = shown;
     // The last sentence is the exception `docs/standards/agent-prompts.md` records for a goal
     // session's prompt.
     [
@@ -207,24 +211,65 @@ on its row in hub."
         );
     }
 
-    #[test]
-    fn a_goal_too_large_to_list_says_how_many_issues_it_leaves_out() {
-        let children = (1..=250)
-            .map(|number| open(1000 + number, Readiness::Ready, vec![]))
-            .collect();
-        let prompt = config(&open(327, Readiness::Ready, children)).system_prompt;
+    /// The listing of a goal of 1,000 open issues in `repo`, and the line saying how many it left
+    /// out.
+    fn listing_of_a_large_goal(repo: &str) -> (Vec<String>, String) {
+        let issue = |number| OpenIssue {
+            issue: IssueRef::GitHub {
+                repo: domain::RepoSlug::new("ooloth", repo),
+                number,
+            },
+            readiness: Readiness::Ready,
+            children: vec![],
+            unread_children: 0,
+        };
+        let goal = OpenIssue {
+            children: (1001..=2000).map(issue).collect(),
+            ..issue(327)
+        };
+        let prompt = config(&goal).system_prompt;
         let listed = prompt
             .lines()
             .filter(|line| line.ends_with(": ready"))
-            .count();
-        assert_eq!(listed, 200, "{prompt}");
-        assert!(prompt.contains("ooloth/hub#1200: ready"), "{prompt}");
-        assert!(!prompt.contains("ooloth/hub#1201"), "{prompt}");
-        assert!(
-            prompt.contains(
-                "- and 50 more open issues under ooloth/hub#327 that this list leaves out"
-            ),
-            "{prompt}"
+            .map(str::to_string)
+            .collect();
+        let left_out = prompt
+            .lines()
+            .find(|line| line.contains("that this list leaves out"))
+            .unwrap_or_else(|| panic!("no line about what was left out in {prompt}"))
+            .to_string();
+        (listed, left_out)
+    }
+
+    /// Each line of `- ooloth/hub#1001: ready` takes 25 bytes with its newline, so 400 fit.
+    #[test]
+    fn a_goal_too_large_to_list_lists_what_fits_and_says_how_many_it_leaves_out() {
+        let (listed, left_out) = listing_of_a_large_goal("hub");
+        assert_eq!(listed.len(), 400);
+        assert_eq!(
+            listed.last().map(String::as_str),
+            Some("- ooloth/hub#1400: ready")
+        );
+        assert_eq!(
+            left_out,
+            "- and 600 more open issues under ooloth/hub#327 that this list leaves out"
+        );
+    }
+
+    /// A repository name GitHub allows, 100 characters long, makes each line about five times
+    /// longer, and the listing still stays within its budget.
+    #[test]
+    fn a_goal_in_a_long_named_repository_stays_within_the_listings_budget() {
+        let (listed, left_out) = listing_of_a_large_goal(&"r".repeat(100));
+        let bytes: usize = listed.iter().map(|line| line.len() + 1).sum();
+        assert!(bytes <= 10_000, "{bytes} bytes listed");
+        assert_eq!(
+            left_out,
+            format!(
+                "- and {} more open issues under ooloth/{}#327 that this list leaves out",
+                1000 - listed.len(),
+                "r".repeat(100)
+            )
         );
     }
 
