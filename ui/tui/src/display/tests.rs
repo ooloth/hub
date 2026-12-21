@@ -1180,6 +1180,59 @@ fn a_search_that_leaves_out_issues_leaves_out_goals() {
     assert_eq!(shape(&shown), Vec::<(usize, u64)>::new());
 }
 
+/// The rows a search for `query` keeps from a goal with nested rows, #327, labelled `feature`, a
+/// goal with none, #429, whose only open issue, #430, needs me, and issues in no goal.
+fn rows_kept_from_two_goals(query: &str) -> Vec<(usize, u64)> {
+    let mut items: Vec<StatusItem> = crate::test_support::goal_and_loose_issues()
+        .into_iter()
+        .map(|item| match item {
+            StatusItem::Issue(mut issue) if issue.number == 327 => {
+                issue.labels = vec!["feature".to_string()];
+                StatusItem::Issue(issue)
+            }
+            other => other,
+        })
+        .collect();
+    let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
+    mine.urgency = domain::Urgency::Medium;
+    items.push(StatusItem::Issue(crate::test_support::hub_issue(
+        429,
+        "Every key works",
+        None,
+    )));
+    items.push(StatusItem::Issue(mine));
+    let filter = Filter {
+        category: None,
+        query: Some(query.to_string()),
+    };
+    shape(&build_unified(items, &filter, |_| None))
+}
+
+#[test]
+fn a_search_that_leaves_out_goals_leaves_out_their_nested_rows() {
+    assert_eq!(
+        rows_kept_from_two_goals("-goal"),
+        // #403 and #430 need me, so each is on a row of its own rather than in its goal.
+        vec![(0, 11), (0, 403), (0, 430), (0, 10), (0, 9)]
+    );
+}
+
+#[test]
+fn a_search_for_ready_steps_in_goals_shows_them_under_their_epic() {
+    assert_eq!(
+        rows_kept_from_two_goals("goal ready"),
+        vec![(0, 327), (1, 361), (1, 400), (2, 402), (2, 401)]
+    );
+}
+
+#[test]
+fn a_search_that_leaves_out_an_epics_label_keeps_its_steps() {
+    let kept = rows_kept_from_two_goals("-feature");
+    for step in [(1, 361), (1, 366), (1, 400), (2, 402), (2, 401)] {
+        assert!(kept.contains(&step), "{step:?} is missing from {kept:?}");
+    }
+}
+
 #[test]
 fn a_goal_rows_keys_act_on_its_epic() {
     let shown = build_unified(

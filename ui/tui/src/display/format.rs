@@ -3,7 +3,7 @@ use domain::MergeBlocker;
 use workflows::status::StatusItem;
 
 use super::types::{
-    Category, FlatRow, GoalMark, GroupKey, InlinePiece, InlineSegment, LineParts, ListRow,
+    Category, FlatRow, GoalMark, GroupKey, InlinePiece, InlineSegment, LineParts, ListRow, Nesting,
     RowSeparator,
 };
 
@@ -429,8 +429,26 @@ pub(crate) fn shown_line(
     }
 }
 
+/// The category a goal's row shows.
+const GOAL: &str = "Goal";
+
+/// The text a search reads for `row`. `Goal` counts for every row under a goal, so a search keeps
+/// or leaves out a goal as a whole. No other word on an epic counts for its steps, or leaving out
+/// its label would hide steps that don't have it.
+pub(crate) fn searched_text(
+    row: &ListRow,
+    nesting: Nesting,
+    review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
+) -> String {
+    let text = shown_row_line(row, review_text).all_text();
+    match nesting {
+        Nesting::UnderGoal => format!("{text} {GOAL}"),
+        Nesting::NotUnderGoal => text,
+    }
+}
+
 /// The words `row` shows, for search: [`shown_line`] with what it shows about its goal.
-pub(crate) fn shown_row_line(
+fn shown_row_line(
     row: &ListRow,
     review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> LineParts {
@@ -452,7 +470,7 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
         }
         Some(GoalMark::StepsLeft(_)) => {
             // Kept searchable so `-issue` leaves out a goal and its steps together.
-            let replaced = std::mem::replace(&mut parts.category, "Goal".to_string());
+            let replaced = std::mem::replace(&mut parts.category, GOAL.to_string());
             parts.search_only.push(replaced);
         }
         None => {}

@@ -3,8 +3,10 @@ use std::collections::{HashMap, HashSet};
 use domain::goals::{Attention, Goal, Goals, IssueRef, Part, PulledOut, TrackedIssue};
 use workflows::status::StatusItem;
 
-use super::format::{group_key, item_category, item_urgency, shown_row_line};
-use super::types::{DisplayItem, Filter, FlatRow, GoalMark, GroupKey, ListRow, QueryTerms};
+use super::format::{group_key, item_category, item_urgency, searched_text};
+use super::types::{
+    DisplayItem, Filter, FlatRow, GoalMark, GroupKey, ListRow, Nesting, QueryTerms,
+};
 
 pub(crate) fn flatten(items: &[DisplayItem], expanded: &HashSet<GroupKey>) -> Vec<FlatRow> {
     let mut rows = Vec::new();
@@ -157,14 +159,14 @@ pub(crate) fn build_unified(
     filter: &Filter,
     review_text: impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> Vec<DisplayItem> {
-    let matches = |row: &ListRow| row_matches(filter, row, &review_text);
+    let matches = |row: &ListRow, nesting: Nesting| row_matches(filter, row, nesting, &review_text);
     let units = units(items)
         .into_iter()
         .filter_map(|unit| match unit {
-            Unit::Built(item) => prune(item, &matches).map(Unit::Built),
+            Unit::Built(item) => prune(item, Nesting::NotUnderGoal, &matches).map(Unit::Built),
             Unit::Item(item, key) => {
                 let row = ListRow { item, mark: None };
-                matches(&row).then_some(Unit::Item(row.item, key))
+                matches(&row, Nesting::NotUnderGoal).then_some(Unit::Item(row.item, key))
             }
         })
         .collect();
@@ -216,6 +218,7 @@ fn units(items: Vec<StatusItem>) -> Vec<Unit> {
 fn row_matches(
     filter: &Filter,
     row: &ListRow,
+    nesting: Nesting,
     review_text: &impl Fn(&domain::PullRequest) -> Option<String>,
 ) -> bool {
     if let Some(cat) = filter.category {
@@ -225,7 +228,7 @@ fn row_matches(
     }
     if let Some(q) = &filter.query {
         let terms = QueryTerms::parse(q);
-        let text = shown_row_line(row, review_text).all_text().to_lowercase();
+        let text = searched_text(row, nesting, review_text).to_lowercase();
         if !terms.matches(&text) {
             return false;
         }
@@ -236,14 +239,18 @@ fn row_matches(
 /// `item` with only the rows `matches` keeps, and the rows above them, or `None` when it keeps
 /// none. A group whose head matches keeps everything under it. A group with no head left holding
 /// one row shows that row on its own.
-fn prune(item: DisplayItem, matches: &impl Fn(&ListRow) -> bool) -> Option<DisplayItem> {
+fn prune(
+    item: DisplayItem,
+    nesting: Nesting,
+    matches: &impl Fn(&ListRow, Nesting) -> bool,
+) -> Option<DisplayItem> {
     match item {
-        DisplayItem::Single(row) => matches(&row).then_some(DisplayItem::Single(row)),
+        DisplayItem::Single(row) => matches(&row, nesting).then_some(DisplayItem::Single(row)),
         DisplayItem::Group {
             label,
             head: Some(head),
             children,
-        } if matches(&head) => Some(DisplayItem::Group {
+        } if matches(&head, nesting) => Some(DisplayItem::Group {
             label,
             head: Some(head),
             children,
@@ -253,9 +260,13 @@ fn prune(item: DisplayItem, matches: &impl Fn(&ListRow) -> bool) -> Option<Displ
             head,
             children,
         } => {
+            let below = match head.as_ref().and_then(|head| head.mark.as_ref()) {
+                Some(GoalMark::StepsLeft(_)) => Nesting::UnderGoal,
+                Some(GoalMark::Ready | GoalMark::InGoal { .. }) | None => nesting,
+            };
             let mut kept: Vec<DisplayItem> = children
                 .into_iter()
-                .filter_map(|child| prune(child, matches))
+                .filter_map(|child| prune(child, below, matches))
                 .collect();
             match (kept.len(), &head) {
                 (0, _) => None,
