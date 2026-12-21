@@ -467,6 +467,23 @@ pub(crate) enum Launch {
     },
 }
 
+impl Launch {
+    /// What the key hint beside `i` says this launch does.
+    pub(crate) const fn hint(&self) -> &'static str {
+        match self {
+            Self::Goal { .. } => "next step",
+            Self::Ci { .. }
+            | Self::Issue { .. }
+            | Self::LogError { .. }
+            | Self::Pr { .. }
+            | Self::Review { .. }
+            | Self::Security { .. } => "investigate",
+            #[cfg(feature = "private")]
+            Self::MediaBlocked { .. } => "investigate",
+        }
+    }
+}
+
 pub(crate) enum Msg {
     /// What a key asked for, with the proof that a key asked for it.
     Action(Action, crate::input::KeyPress),

@@ -463,4 +463,16 @@ mod tests {
             })
         );
     }
+
+    /// The hint beside `i` names what `i` starts on each kind of issue row.
+    #[rstest]
+    #[case::a_goal_row(327, "next step")]
+    #[case::a_step_in_a_goal(361, "investigate")]
+    #[case::a_parent_inside_a_goal(400, "investigate")]
+    #[case::an_issue_pulled_out_of_its_goal(403, "investigate")]
+    #[case::an_issue_in_no_goal(10, "investigate")]
+    fn the_i_hint_names_what_i_starts(#[case] number: u64, #[case] hint: &str) {
+        let row = row_of(crate::test_support::goal_and_loose_issues(), number);
+        assert_eq!(launch_for(&row).map(|launch| launch.hint()), Some(hint));
+    }
 }
