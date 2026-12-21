@@ -233,19 +233,45 @@ struct RepoRead {
 ///
 /// Issues assigned to `username` or labelled `status:needs-human-review` receive
 /// `Urgency::Medium`; all others receive `Urgency::Low`. A repo that can't be read, including one
-/// with more than [`MAX_PAGES`] pages of open issues or a next page GitHub gave no cursor for, is in
-/// [`IssueRead::failed`] and the others are still read.
-pub async fn issues(token: &str, repos: &[String], username: &str) -> IssueRead {
-    issues_from(GITHUB_API, token, repos, username).await
+/// with more than [`MAX_PAGES`] pages of open issues, a next page GitHub gave no cursor for, or a
+/// read not finished `within` the time given for every repo, is in [`IssueRead::failed`] and the
+/// others are still read.
+pub async fn issues(
+    token: &str,
+    repos: &[String],
+    username: &str,
+    within: std::time::Duration,
+) -> IssueRead {
+    issues_from(GITHUB_API, token, repos, username, within).await
 }
 
-async fn issues_from(base: &str, token: &str, repos: &[String], username: &str) -> IssueRead {
+async fn issues_from(
+    base: &str,
+    token: &str,
+    repos: &[String],
+    username: &str,
+    within: std::time::Duration,
+) -> IssueRead {
     let client = reqwest::Client::new();
+    // One instant for every repository, so one still queued behind slower ones runs out of time
+    // as one still reading does, and the caller's own limit is never reached unnamed.
+    let deadline = tokio::time::Instant::now() + within;
     // Each read owns its repo's name, because a stream of futures that borrow from its items
     // can't be sent to the source's task.
     let reads = repos.iter().cloned().enumerate().map(|(at, repo)| {
         let client = &client;
-        async move { (at, read_repo(client, base, token, &repo, username).await) }
+        async move {
+            let read =
+                tokio::time::timeout_at(deadline, read_repo(client, base, token, &repo, username))
+                    .await;
+            let read = match read {
+                Ok(read) => read,
+                Err(_elapsed) => Err(anyhow::anyhow!(
+                    "{repo}'s issues did not finish within {within:?}"
+                )),
+            };
+            (at, read)
+        }
     });
     // Reads finish in any order, so each is put back where its repo was given.
     let mut finished: Vec<(usize, Result<RepoRead>)> = futures::stream::iter(reads)
@@ -850,8 +876,16 @@ mod tests {
     }
 
     async fn read(server: &MockServer, repos: &[&str]) -> IssueRead {
+        read_within(server, repos, std::time::Duration::from_secs(30)).await
+    }
+
+    async fn read_within(
+        server: &MockServer,
+        repos: &[&str],
+        within: std::time::Duration,
+    ) -> IssueRead {
         let repos: Vec<String> = repos.iter().map(|repo| (*repo).to_string()).collect();
-        issues_from(&server.uri(), "t", &repos, "alice").await
+        issues_from(&server.uri(), "t", &repos, "alice", within).await
     }
 
     fn numbers(read: &IssueRead) -> Vec<u64> {
@@ -1092,5 +1126,53 @@ mod tests {
         let failed: Vec<&str> = read.failed.iter().map(|f| f.repo.as_str()).collect();
         assert_eq!(failed, vec!["nodash"]);
         assert_eq!(request_bodies(&server).await.len(), 0);
+    }
+
+    // ── a deadline ────────────────────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn a_repository_still_reading_at_the_deadline_fails_alone_and_the_read_returns() {
+        let answers = HashMap::from([
+            (
+                "o/slow".to_string(),
+                (
+                    std::time::Duration::from_secs(5),
+                    ResponseTemplate::new(200).set_body_json(page(
+                        "o/slow",
+                        &[node(1, None, &[])],
+                        None,
+                    )),
+                ),
+            ),
+            (
+                "o/fast".to_string(),
+                (
+                    std::time::Duration::ZERO,
+                    ResponseTemplate::new(200).set_body_json(page(
+                        "o/fast",
+                        &[node(2, None, &[])],
+                        None,
+                    )),
+                ),
+            ),
+        ]);
+        let server = serve(ByRepo { answers }).await;
+        let started = std::time::Instant::now();
+        let read = read_within(
+            &server,
+            &["o/slow", "o/fast"],
+            std::time::Duration::from_millis(300),
+        )
+        .await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(4),
+            "the read waited {:?} for the slow repository",
+            started.elapsed()
+        );
+        assert_eq!(numbers(&read), vec![2]);
+        assert_eq!(
+            failures(&read),
+            vec!["o/slow: o/slow's issues did not finish within 300ms"]
+        );
     }
 }

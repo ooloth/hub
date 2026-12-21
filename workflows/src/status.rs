@@ -37,6 +37,15 @@ pub const PR_AUTHORS: &str = "github pr authors";
 /// changes, and `ui/tui/README.md` says which changes need a bump.
 pub const SCHEMA_VERSION: i32 = 35;
 
+/// How long every repository's GitHub issues have to be read: inside [`SOURCE_TIMEOUT`], so the
+/// source always answers in time to name each repository that ran out of time.
+const ISSUE_READ_DEADLINE: Duration = Duration::from_secs(50);
+
+const _: () = assert!(
+    ISSUE_READ_DEADLINE.as_secs() < SOURCE_TIMEOUT.as_secs(),
+    "a repository runs out of time before the source does, so the source can name it"
+);
+
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum StatusItem {
@@ -282,7 +291,9 @@ fn sources(params: StatusParams) -> Vec<Source> {
 
     let (token, repos, user) = (github_token.clone(), issue_repos, github_username.clone());
     sources.push(Source::new("github issues", async move {
-        let read = clients::github::issues(token.expose_secret(), &repos, &user).await;
+        let read =
+            clients::github::issues(token.expose_secret(), &repos, &user, ISSUE_READ_DEADLINE)
+                .await;
         Ok(github_issues_answer(&repos, read))
     }));
 
