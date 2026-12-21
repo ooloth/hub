@@ -36,10 +36,7 @@ pub(crate) fn render_issue_detail(
         .right_aligned();
 
     // Bottom-left title: a goal's steps left, then labels
-    let steps = steps_left.map(|steps| match steps {
-        1 => "1 step left".to_string(),
-        steps => format!("{steps} steps left"),
-    });
+    let steps = steps_left.map(steps_left_note);
     let notes: Vec<String> = steps
         .into_iter()
         .chain(issue.labels.iter().cloned())
@@ -80,4 +77,25 @@ pub(crate) fn render_issue_detail(
         .scroll((*scroll, 0));
 
     frame.render_widget(paragraph, area);
+}
+
+/// How a goal's detail pane says how many steps are left.
+fn steps_left_note(steps: u32) -> String {
+    match steps {
+        1 => "1 step left".to_string(),
+        steps => format!("{steps} steps left"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::none(0, "0 steps left")]
+    #[case::one(1, "1 step left")]
+    #[case::several(5, "5 steps left")]
+    fn a_goal_says_how_many_steps_are_left(#[case] steps: u32, #[case] note: &str) {
+        assert_eq!(super::steps_left_note(steps), note);
+    }
 }

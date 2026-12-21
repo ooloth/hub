@@ -518,8 +518,8 @@ pub(crate) fn flat_row_line(row: &FlatRow) -> LineParts {
             first_item: StatusItem::Jira(first),
             ..
         } => super::jira::jira_group_line(first, *count, *expanded),
-        // A repository's issues in no goal, folded together: named for what they share, since
-        // no one issue stands for the rest.
+        // A repository's Low issues in no goal, folded together: named for what they share,
+        // since no one issue stands for the rest.
         FlatRow::GroupHeader {
             count,
             expanded,

@@ -1041,8 +1041,8 @@ fn a_pull_request_in_a_group_shows_its_agent_status() {
 
 // ── goals ─────────────────────────────────────────────────────────────────────
 
-/// Each row of `items` as its depth and the number of the issue it shows, in order, with every
-/// group expanded.
+/// Each row of `items` as its depth below the heads above it and the number of the issue it shows,
+/// in order, with every group expanded. A headless group's rows sit at its own depth.
 fn shape(items: &[DisplayItem]) -> Vec<(usize, u64)> {
     fn number(row: &ListRow) -> u64 {
         match &row.item {
@@ -1308,4 +1308,47 @@ proptest::proptest! {
             ranked_shape(&aggregate(expected)),
         );
     }
+}
+
+/// Low issues in no goal fold into one group per repository, and a repository with only one keeps
+/// it as a row of its own.
+#[test]
+fn low_issues_in_no_goal_fold_per_repository_and_a_lone_one_stays_a_row() {
+    let low_in = |owner: &str, name: &str, number: u64| {
+        StatusItem::Issue(domain::Issue {
+            repo: domain::RepoSlug::new(owner, name),
+            ..crate::test_support::hub_issue(number, "t", None)
+        })
+    };
+    let shown = build_unified(
+        vec![
+            low_in("o", "one", 1),
+            low_in("o", "two", 2),
+            low_in("o", "one", 3),
+            low_in("o", "two", 4),
+            low_in("o", "three", 5),
+        ],
+        &Filter::default(),
+        |_| None,
+    );
+    let shape: Vec<String> = shown
+        .iter()
+        .map(|item| match item {
+            DisplayItem::Group {
+                label, children, ..
+            } => format!("{label:?} ×{}", children.len()),
+            DisplayItem::Single(row) => match &row.item {
+                StatusItem::Issue(issue) => format!("#{}", issue.number),
+                _ => "other".to_string(),
+            },
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            format!("{:?} ×2", GroupKey::new("Issues · o/one".to_string())),
+            format!("{:?} ×2", GroupKey::new("Issues · o/two".to_string())),
+            "#5".to_string(),
+        ]
+    );
 }

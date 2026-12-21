@@ -521,9 +521,10 @@ mod tests {
         ))
     }
 
-    /// A goal shows as its epic's row with its count, its open sub-issues nested under it in the
-    /// tracker's order, the step that can start marked ready, an issue ranked above Low on its own
-    /// row naming its epic, and the issues in no goal folded under their repo.
+    /// A goal shows as its epic's row with its count, its open sub-issues nested under it (#327's
+    /// in the tracker's order, #400's in the order they arrived), the steps that can start marked
+    /// ready, an issue ranked above Low on its own row naming its epic, and the Low issues in no
+    /// goal folded under their repo.
     #[test]
     fn full_screen_unified_list_goal_with_nested_steps() {
         let mut app = goal_app(0, DetailMode::Hidden);
@@ -537,6 +538,36 @@ mod tests {
         let mut app = goal_app(5, DetailMode::Visible { detail_scroll: 0 });
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// With the goal expanded and its task #400 collapsed and selected, the status bar offers `l`
+    /// to open #400 and `h` to close the goal above it.
+    #[test]
+    fn a_collapsed_group_inside_another_offers_h_beside_l() {
+        let items = crate::display::build_unified(
+            crate::test_support::goal_and_loose_issues(),
+            &Filter::default(),
+            |_| None,
+        );
+        let expanded = HashSet::from([GroupKey::new("goal · ooloth/hub#327".to_string())]);
+        let task = crate::display::flatten(&items, &expanded)
+            .iter()
+            .position(|row| {
+                matches!(row, FlatRow::GroupHeader { key, .. } if *key == GroupKey::new("goal · ooloth/hub#400".to_string()))
+            })
+            .unwrap();
+        let mut app = app_on(list_screen(
+            items,
+            task,
+            Filter::default(),
+            expanded,
+            DetailMode::Hidden,
+        ));
+        let buf = draw(&mut app, 120, 20);
+        let text = screen_text(&buf);
+        let status = text.lines().last().unwrap();
+        assert!(status.contains("l expand"), "{status}");
+        assert!(status.contains("h collapse"), "{status}");
     }
 
     fn expanded_group_app(group_items: Vec<StatusItem>, selected: usize) -> App {

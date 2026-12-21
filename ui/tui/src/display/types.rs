@@ -135,7 +135,8 @@ impl DisplayItem {
         Self::Single(item.into())
     }
 
-    /// A group headed by nothing but `label`, holding `items` as rows of their own.
+    /// A group with no head signal, opened and closed by `label`, holding `items` as rows of
+    /// their own. Its header shows how its first row looks, not `label`.
     pub(crate) fn group(label: GroupKey, items: Vec<StatusItem>) -> Self {
         Self::Group {
             label,
