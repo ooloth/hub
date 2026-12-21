@@ -165,15 +165,18 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
             .collect()
         }
         DetailMode::Visible { .. } => match app.current_screen().selected_item_kind() {
-            crate::display::SelectedItemKind::Pr => vec![
-                KeyHint::new("o", "open"),
-                KeyHint::new("d", "diff"),
-                KeyHint::new("v", "review"),
-                KeyHint::new("m", "merge"),
-                KeyHint::new("i", "ask"),
-                KeyHint::new("s", "session"),
-                KeyHint::new("Esc", "back"),
-            ],
+            crate::display::SelectedItemKind::Pr => [
+                Some(KeyHint::new("o", "open")),
+                Some(KeyHint::new("d", "diff")),
+                Some(KeyHint::new("v", "review")),
+                Some(KeyHint::new("m", "merge")),
+                launch.as_ref().map(launch_hint),
+                Some(KeyHint::new("s", "session")),
+                Some(KeyHint::new("Esc", "back")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             crate::display::SelectedItemKind::Issue => [
                 Some(KeyHint::new("o", "open")),
                 Some(KeyHint::new("a", "approve")),

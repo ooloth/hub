@@ -472,11 +472,11 @@ impl Launch {
     pub(crate) const fn hint(&self) -> &'static str {
         match self {
             Self::Goal { .. } => "next step",
+            Self::Pr { .. } => "ask",
+            Self::Review { .. } => "review",
             Self::Ci { .. }
             | Self::Issue { .. }
             | Self::LogError { .. }
-            | Self::Pr { .. }
-            | Self::Review { .. }
             | Self::Security { .. } => "investigate",
             #[cfg(feature = "private")]
             Self::MediaBlocked { .. } => "investigate",

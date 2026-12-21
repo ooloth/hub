@@ -103,7 +103,10 @@ pub(crate) const KEYBINDS_LIST: &[(&str, &str)] = &[
     ("Ctrl-u / Ctrl-d", "page up / down"),
     ("h / l", "collapse / expand group; h in a group closes it"),
     ("Enter", "details"),
-    ("i", "investigate, or on a goal, recommend its next step"),
+    (
+        "i",
+        "investigate; ask about a PR; recommend a goal's next step",
+    ),
     ("v", "review a PR"),
     ("s", "show the PR's agent session"),
     ("p / e / O", "filter PRs / Errors / Issues & security"),

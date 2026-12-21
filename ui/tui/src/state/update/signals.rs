@@ -463,4 +463,10 @@ mod tests {
         let row = row_of(crate::test_support::goal_and_loose_issues(), number);
         assert_eq!(launch_for(&row).map(|launch| launch.hint()), Some(hint));
     }
+
+    #[test]
+    fn the_i_hint_on_a_pull_request_says_ask() {
+        let launch = super::investigation_for(&StatusItem::Pr(crate::test_support::pull_request()));
+        assert_eq!(launch.map(|launch| launch.hint()), Some("ask"));
+    }
 }
