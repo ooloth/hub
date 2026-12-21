@@ -452,10 +452,10 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
         Some(GoalMark::StepsLeft(_)) => {
-            // The word the row would show without its goal still finds it, so `-issue` leaves out
-            // a goal and its steps together.
-            let hidden = std::mem::replace(&mut parts.category, "Goal".to_string());
-            parts.search_only.push(hidden);
+            // The category `Goal` replaces stays searchable, so `-issue` leaves out a goal and its
+            // steps together.
+            let replaced = std::mem::replace(&mut parts.category, "Goal".to_string());
+            parts.search_only.push(replaced);
         }
         None => {}
     }

@@ -1156,8 +1156,6 @@ fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
     assert_eq!(categories, vec!["Issue", "Goal"]);
 }
 
-/// Every issue `goal_and_loose_issues` holds is a GitHub issue, so a search that leaves issues out
-/// leaves out the goal's row too, and with it everything nested under it.
 #[test]
 fn a_search_that_leaves_out_issues_leaves_out_goals() {
     let filter = Filter {
