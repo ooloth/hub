@@ -12,5 +12,4 @@ blockers into `domain::goals::Relations`, and `domain::goals::find` decides ever
 alone. A rule that reads a tracker's own field, such as a Jira status or a GitHub label, holds for
 one tracker and not the other, so "ready" and "steps left" would mean different things for two rows
 in the same list, with nothing to show it. `find` takes only `TrackedIssue`, which holds an issue's
-reference and the `Relations` its tracker's client filled in, and that is what keeps this true
-today.
+reference and the `Relations` its tracker's client filled in, and that is what keeps this true.
