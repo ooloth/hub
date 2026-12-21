@@ -6,19 +6,7 @@ use domain::goals::{IssueRef, OpenIssue, Readiness};
 use workflows::status::StatusItem;
 
 use super::*;
-
-/// Every row `items` shows, heads of groups included, at any depth.
-fn rows(items: &[DisplayItem]) -> Vec<ListRow> {
-    items
-        .iter()
-        .flat_map(|item| match item {
-            DisplayItem::Single(row) => vec![row.clone()],
-            DisplayItem::Group { head, children, .. } => {
-                head.iter().cloned().chain(rows(children)).collect()
-            }
-        })
-        .collect()
-}
+use crate::test_support::rows;
 
 /// The goal each goal row in `items` carries.
 fn goals(items: &[DisplayItem]) -> Vec<OpenIssue> {

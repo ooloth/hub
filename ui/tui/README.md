@@ -224,14 +224,14 @@ just test-update
 ## Investigations
 
 Investigation types live in `investigations/`, one file per kind of signal; `log_error.rs`
-serves both GCP and Loki, and `goal.rs` holds the session `i` starts on a goal's row. Each exposes
+serves both GCP and Loki. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
 `include_str!` from `prompts/`, except a pull request's, a vulnerable package's and a goal's,
 which `pr.rs`, `security.rs` and `goal.rs` write themselves. `goal.rs` starts the session `i`
-opens on a goal's row: it runs `prioritize` on the epic, told the steps left and each open
-issue's `ready` mark, from the goal its row stands for. `launch.rs` holds the shared launch function,
+opens on a goal's row: it runs `prioritize` on the epic, told every open issue under it as a
+tree, from the goal its row stands for. `launch.rs` holds the shared launch function,
 `command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
 automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
@@ -246,7 +246,7 @@ work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Any session in a repository: an investigation can end in a fix, and a goal's session reads the code its steps touch | every launch but a pull request's and a media row's |
+| `EphemeralFresh`| Any session in a repository that is not about one pull request: an investigation can end in a fix, and a goal's session reads the code its steps touch | every launch but a pull request's and a media row's |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 

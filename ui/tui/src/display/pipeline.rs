@@ -332,44 +332,23 @@ impl Placement {
             })
             .collect();
         let goals = domain::goals::find(&tracked);
-        let mut placement = Self {
-            goals: Goals::default(),
-            pulled_out: Vec::new(),
-            places: HashMap::new(),
-            issues,
-        };
+        let mut pulled_out = Vec::new();
+        let mut places = HashMap::new();
         for (at, goal) in goals.goals.iter().enumerate() {
-            let _ = placement.places.insert(goal.issue.clone(), Place::Epic(at));
-            placement.place_children(goal, &goal.issue);
+            let _ = places.insert(goal.issue.clone(), Place::Epic(at));
+            place_children(goal, &goal.issue, &issues, &mut pulled_out, &mut places);
         }
-        placement.goals = goals;
-        placement
-    }
-
-    /// Places each open issue under `open`, at any depth, in the goal whose epic is `goal`: on a
-    /// row of its own when it needs me, and under its parent otherwise.
-    fn place_children(&mut self, open: &OpenIssue, goal: &IssueRef) {
-        for child in &open.children {
-            let place = if self.needs_me(&child.issue) {
-                self.pulled_out.push(PulledOut {
-                    open: child.clone(),
-                    goal: goal.clone(),
-                });
-                Place::PulledOut(self.pulled_out.len() - 1)
-            } else {
-                Place::InsideGoal
-            };
-            let _ = self.places.insert(child.issue.clone(), place);
-            self.place_children(child, goal);
+        Self {
+            goals,
+            pulled_out,
+            places,
+            issues,
         }
     }
 
     /// Whether `issue` ranks above Low, so it leaves its goal for a row of its own.
     fn needs_me(&self, issue: &IssueRef) -> bool {
-        match self.issues.get(issue) {
-            Some(StatusItem::Issue(issue)) => issue.urgency != domain::Urgency::Low,
-            _ => unreachable!("goals hold only the issues they were found among"),
-        }
+        needs_me(&self.issues, issue)
     }
 
     fn of_issue(&self, issue: &IssueRef) -> &Place {
@@ -438,6 +417,38 @@ impl Placement {
             head: Some(self.row(&open.issue, mark)),
             children,
         }
+    }
+}
+
+/// Places each open issue under `open`, at any depth, in the goal whose epic is `goal`: on a row
+/// of its own in `pulled_out` when it needs me, and under its parent otherwise.
+fn place_children(
+    open: &OpenIssue,
+    goal: &IssueRef,
+    issues: &HashMap<IssueRef, StatusItem>,
+    pulled_out: &mut Vec<PulledOut>,
+    places: &mut HashMap<IssueRef, Place>,
+) {
+    for child in &open.children {
+        let place = if needs_me(issues, &child.issue) {
+            pulled_out.push(PulledOut {
+                open: child.clone(),
+                goal: goal.clone(),
+            });
+            Place::PulledOut(pulled_out.len() - 1)
+        } else {
+            Place::InsideGoal
+        };
+        let _ = places.insert(child.issue.clone(), place);
+        place_children(child, goal, issues, pulled_out, places);
+    }
+}
+
+/// Whether `issue` ranks above Low, so it leaves its goal for a row of its own.
+fn needs_me(issues: &HashMap<IssueRef, StatusItem>, issue: &IssueRef) -> bool {
+    match issues.get(issue) {
+        Some(StatusItem::Issue(issue)) => issue.urgency != domain::Urgency::Low,
+        _ => unreachable!("goals hold only the issues they were found among"),
     }
 }
 

@@ -14,7 +14,8 @@ const MOST_ISSUES_LISTED: usize = 200;
 
 /// The session that runs `prioritize` on `goal`'s epic, told the goal hub built for it.
 ///
-/// Takes only the goal, so a start without a keypress (decision 036) can build the same session.
+/// Takes only the goal, so hub could build the same session without a keypress, as decision 036 does
+/// for reviews.
 pub(crate) fn config(goal: &OpenIssue) -> LaunchConfig {
     LaunchConfig {
         system_prompt: goal_prompt(goal),
@@ -158,7 +159,7 @@ mod tests {
     /// #327 with a ready issue, a blocked one, a task whose two subtasks hub lists, a task one of
     /// whose children hub lists and one it doesn't, a task whose two open children hub doesn't
     /// list, and one more open child of its own that hub doesn't list.
-    fn goal_327() -> OpenIssue {
+    fn a_goal_of_every_shape() -> OpenIssue {
         let ready = Readiness::Ready;
         unread(
             open(
@@ -183,7 +184,7 @@ mod tests {
     #[test]
     fn a_goal_sessions_system_prompt_lists_the_goal_hub_built() {
         assert_eq!(
-            config(&goal_327()).system_prompt,
+            config(&a_goal_of_every_shape()).system_prompt,
             "\
 Goal: ooloth/hub#327, with 5 steps left that hub can see.
 
@@ -230,7 +231,7 @@ on its row in hub."
     #[test]
     fn a_goal_session_runs_prioritize_on_its_epic() {
         assert_eq!(
-            config(&goal_327()).prompt.render(None),
+            config(&a_goal_of_every_shape()).prompt.render(None),
             "/prioritize ooloth/hub#327"
         );
     }

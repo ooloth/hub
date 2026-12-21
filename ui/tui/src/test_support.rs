@@ -391,3 +391,16 @@ pub(crate) fn loki_error_kind_saying(text: &str) -> domain::monitoring::error_ki
         );
     kind
 }
+
+/// Every row `items` shows, heads of groups included, at any depth.
+pub(crate) fn rows(items: &[crate::display::DisplayItem]) -> Vec<crate::display::ListRow> {
+    items
+        .iter()
+        .flat_map(|item| match item {
+            crate::display::DisplayItem::Single(row) => vec![row.clone()],
+            crate::display::DisplayItem::Group { head, children, .. } => {
+                head.iter().cloned().chain(rows(children)).collect()
+            }
+        })
+        .collect()
+}

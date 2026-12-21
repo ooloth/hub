@@ -392,21 +392,9 @@ mod tests {
     use workflows::status::StatusItem;
 
     use super::launch_for;
-    use crate::display::{build_unified, DisplayItem, Filter, GoalMark, ListRow};
+    use crate::display::{build_unified, Filter, GoalMark, ListRow};
     use crate::state::Launch;
-
-    /// Every row `items` shows, heads of groups included, at any depth.
-    fn rows(items: &[DisplayItem]) -> Vec<ListRow> {
-        items
-            .iter()
-            .flat_map(|item| match item {
-                DisplayItem::Single(row) => vec![row.clone()],
-                DisplayItem::Group { head, children, .. } => {
-                    head.iter().cloned().chain(rows(children)).collect()
-                }
-            })
-            .collect()
-    }
+    use crate::test_support::rows;
 
     /// The row the list shows for issue `number` among `items`.
     fn row_of(items: Vec<StatusItem>, number: u64) -> ListRow {

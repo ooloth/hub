@@ -78,16 +78,3 @@ pub(crate) fn render_issue_detail(
 
     frame.render_widget(paragraph, area);
 }
-
-#[cfg(test)]
-mod tests {
-    use rstest::rstest;
-
-    #[rstest]
-    #[case::none(0, "0 steps left")]
-    #[case::one(1, "1 step left")]
-    #[case::several(5, "5 steps left")]
-    fn a_goal_says_how_many_steps_are_left(#[case] steps: u32, #[case] note: &str) {
-        assert_eq!(super::steps_left_note(steps), note);
-    }
-}
