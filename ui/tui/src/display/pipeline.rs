@@ -5,7 +5,7 @@ use workflows::status::StatusItem;
 
 use super::format::{group_key, item_category, item_urgency, searched_text};
 use super::types::{
-    DisplayItem, Filter, FlatRow, GoalMark, GroupKey, ListRow, Nesting, QueryTerms,
+    DisplayItem, Filter, FlatRow, GoalMark, GoalRow, GroupKey, ListRow, Nesting, QueryTerms,
 };
 
 pub(crate) fn flatten(items: &[DisplayItem], expanded: &HashSet<GroupKey>) -> Vec<FlatRow> {
@@ -261,7 +261,7 @@ fn prune(
             children,
         } => {
             let below = match head.as_ref().and_then(|head| head.mark.as_ref()) {
-                Some(GoalMark::StepsLeft(_)) => Nesting::UnderGoal,
+                Some(GoalMark::Epic(_)) => Nesting::UnderGoal,
                 Some(GoalMark::Ready | GoalMark::InGoal { .. }) | None => nesting,
             };
             let mut kept: Vec<DisplayItem> = children
@@ -359,19 +359,32 @@ impl Placement {
     /// under it was pulled onto a row of its own, so no group opens onto nothing.
     fn goal_item(&self, goal: &Goal) -> DisplayItem {
         let Goal {
-            epic,
-            steps_left,
-            sub_issues,
+            epic, sub_issues, ..
         } = goal;
+        let mark = || Some(GoalMark::Epic(Box::new(self.goal_row(goal))));
         if sub_issues.is_empty() {
-            return DisplayItem::Single(self.row(epic, Some(GoalMark::StepsLeft(*steps_left))));
+            return DisplayItem::Single(self.row(epic, mark()));
         }
         DisplayItem::Group {
             label: goal_key(epic),
-            head: Some(self.row(epic, Some(GoalMark::StepsLeft(*steps_left)))),
+            head: Some(self.row(epic, mark())),
             children: sub_issues
                 .iter()
                 .map(|part| self.part_item(part, None))
+                .collect(),
+        }
+    }
+
+    /// `goal` as its row shows it, with the open issues pulled out of it.
+    fn goal_row(&self, goal: &Goal) -> GoalRow {
+        GoalRow {
+            goal: goal.clone(),
+            pulled_out: self
+                .goals
+                .pulled_out
+                .iter()
+                .filter(|pulled_out| pulled_out.goal == goal.epic)
+                .map(|pulled_out| pulled_out.part.clone())
                 .collect(),
         }
     }

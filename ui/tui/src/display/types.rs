@@ -17,11 +17,21 @@ impl std::fmt::Display for GroupKey {
     }
 }
 
+/// A goal as its row shows it: what [`domain::goals::find`] built for its epic, and the open issues
+/// that need me, pulled out of it onto rows of their own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GoalRow {
+    /// The goal, with its steps left and the open issues that stay under its epic.
+    pub(crate) goal: domain::goals::Goal,
+    /// The open issues pulled out of this goal, in the order `find` placed them.
+    pub(crate) pulled_out: Vec<domain::goals::Part>,
+}
+
 /// What a row shows about the goal its issue belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum GoalMark {
-    /// The row is a goal's epic, which has this many open steps left.
-    StepsLeft(u32),
+    /// The row is a goal's epic, and stands for the whole goal.
+    Epic(Box<GoalRow>),
     /// The row is a step [`domain::goals::find`] marked ready.
     Ready,
     /// The row needs me and was pulled out of the goal whose epic this is. `ready` says whether it

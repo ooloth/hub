@@ -301,16 +301,18 @@ impl Screen {
     }
 
     pub(crate) fn selected_status_item(&self) -> Option<StatusItem> {
+        self.selected_row().map(|row| row.item)
+    }
+
+    /// The selected signal as its row shows it, with what the row shows about its goal.
+    pub(crate) fn selected_row(&self) -> Option<crate::display::ListRow> {
         match self {
             Self::UnifiedList {
                 flat_rows,
                 selected,
                 ..
-            } => flat_rows
-                .get(*selected)?
-                .signal()
-                .map(|row| row.item.clone()),
-            Self::MergingPr { pr, .. } => Some(StatusItem::Pr(pr.clone())),
+            } => flat_rows.get(*selected)?.signal().cloned(),
+            Self::MergingPr { pr, .. } => Some(StatusItem::Pr(pr.clone()).into()),
         }
     }
 
@@ -428,6 +430,12 @@ pub(crate) enum Launch {
         repo: String,
         workflow: String,
         run_url: String,
+    },
+    /// A session that recommends a goal's next step, from the goal as its row shows it.
+    Goal {
+        goal: crate::display::GoalRow,
+        /// Who opened the goal's epic.
+        author: String,
     },
     Issue {
         repo: String,

@@ -5,6 +5,8 @@ mod security;
 mod types;
 
 #[cfg(test)]
+mod goal_row_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use format::*;

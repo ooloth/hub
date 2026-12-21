@@ -12,6 +12,8 @@
 
 pub(crate) mod ci;
 pub(crate) mod command;
+/// The session that recommends a goal's next step.
+pub(crate) mod goal;
 pub(crate) mod issue;
 pub(crate) mod launch;
 /// The investigation of one kind of error a GCP or Loki log query found.
