@@ -301,16 +301,18 @@ impl Screen {
     }
 
     pub(crate) fn selected_status_item(&self) -> Option<StatusItem> {
+        self.selected_row().map(|row| row.item)
+    }
+
+    /// The selected signal as its row shows it, with what the row shows about its goal.
+    pub(crate) fn selected_row(&self) -> Option<crate::display::ListRow> {
         match self {
             Self::UnifiedList {
                 flat_rows,
                 selected,
                 ..
-            } => match flat_rows.get(*selected)? {
-                FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => Some(item.clone()),
-                FlatRow::GroupHeader { .. } => None,
-            },
-            Self::MergingPr { pr, .. } => Some(StatusItem::Pr(pr.clone())),
+            } => flat_rows.get(*selected)?.signal().cloned(),
+            Self::MergingPr { pr, .. } => Some(StatusItem::Pr(pr.clone()).into()),
         }
     }
 
@@ -429,6 +431,12 @@ pub(crate) enum Launch {
         workflow: String,
         run_url: String,
     },
+    /// A session that recommends a goal's next step.
+    Goal {
+        epic: domain::goals::IssueRef,
+        /// Who opened the goal's epic.
+        author: String,
+    },
     Issue {
         repo: String,
         number: u64,
@@ -457,6 +465,23 @@ pub(crate) enum Launch {
         title: domain::UntrustedText,
         error: domain::UntrustedText,
     },
+}
+
+impl Launch {
+    /// What the key hint beside `i` says this launch does.
+    pub(crate) const fn hint(&self) -> &'static str {
+        match self {
+            Self::Goal { .. } => "next step",
+            Self::Pr { .. } => "ask",
+            Self::Review { .. } => "review",
+            Self::Ci { .. }
+            | Self::Issue { .. }
+            | Self::LogError { .. }
+            | Self::Security { .. } => "investigate",
+            #[cfg(feature = "private")]
+            Self::MediaBlocked { .. } => "investigate",
+        }
+    }
 }
 
 pub(crate) enum Msg {

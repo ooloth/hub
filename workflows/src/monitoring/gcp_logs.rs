@@ -1,8 +1,9 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
+use domain::monitoring::logs::cut_off::cut_off_by_the_read;
 use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
-use domain::monitoring::logs::occurrences::assemble;
+use domain::monitoring::logs::occurrences::{assemble, Occurrence};
 use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::gcp::{GcpEnv, GcpQuery};
 use domain::{UntrustedText, Urgency};
@@ -17,17 +18,28 @@ use super::gcp_detached_lines;
 /// one environment fit and three do not.
 pub const READ_CAP: usize = 10_000;
 
-/// The most entries the read for detached lines takes. One example's few milliseconds hold about
-/// 80 entries across every log of its container (counted on one hourly run, 2026-12-17), so this
-/// covers every window that read can ask for.
+/// The most entries the read for detached lines takes. One occurrence's few milliseconds hold
+/// about 80 entries across every log of its container (counted on one hourly run, 2026-12-17), so
+/// the most windows a read asks for, `gcp_detached_lines::MAX_WINDOWS`, hold about 3,200.
 const DETACHED_READ_CAP: usize = 5_000;
+
+/// What an environment's GCP queries found.
+#[derive(Debug, Default)]
+pub struct GcpFindings {
+    /// Each kind of error the queries found.
+    pub kinds: Vec<LogErrorKind>,
+    /// Faults the queries recovered from, such as a failed read for exception lines, each in a
+    /// few words. They quote outside text, so they are redacted before anything writes them.
+    pub notes: Vec<String>,
+}
 
 /// Queries GCP Logging for each configured query and returns each kind of error it found.
 ///
 /// # Errors
-/// Returns an error if `gcloud` exits non-zero or its output cannot be parsed.
-pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
-    let mut results = Vec::new();
+/// Returns an error if a query's own `gcloud` read fails or its output cannot be parsed; a failed
+/// read for exception lines is a note instead, and the examples it affects say so.
+pub async fn run(env: &GcpEnv) -> Result<GcpFindings> {
+    let mut findings = GcpFindings::default();
 
     for query in &env.queries {
         let read =
@@ -40,52 +52,67 @@ pub async fn run(env: &GcpEnv) -> Result<Vec<LogErrorKind>> {
             &query.lookback,
         );
 
-        let kinds = kinds_found(env, query, &read, &url, Utc::now());
+        // Detached lines are fetched before occurrences are named, so each is named and counted
+        // by its own exception. A failed read leaves each occurrence and only says what is missing.
+        let occurrences = occurrences_in(query, &read);
         let lookups = gcp_detached_lines::lookups(
-            &kinds,
+            &occurrences,
             &gcp_detached_lines::containers_by_stream(&read.entries),
         );
-        let kinds = match gcp_detached_lines::filter(&lookups) {
-            None => kinds,
+        let occurrences = match gcp_detached_lines::filter(&lookups) {
+            None => occurrences,
             Some(filter) => {
-                // A failed read leaves each kind and its count; only its examples say what is missing.
                 let fetched = clients::gcp::read(
                     &env.gcp_project,
                     &filter,
                     &query.lookback,
                     DETACHED_READ_CAP,
                 )
-                .await
-                .map_err(|error| format!("{error:#}"));
-                gcp_detached_lines::with_detached_lines(kinds, lookups, &fetched, |entry| {
-                    line_for_entry(entry, &query.message_field)
-                })
+                .await;
+                if let Err(error) = &fetched {
+                    findings.notes.push(format!(
+                        "the read for exception lines of \"{}\" failed: {error:#}",
+                        query.title
+                    ));
+                }
+                gcp_detached_lines::with_detached_lines(
+                    occurrences,
+                    lookups,
+                    fetched.as_ref().ok(),
+                    |entry| line_for_entry(entry, &query.message_field),
+                )
             }
         };
-        results.extend(kinds);
+        let kinds = kinds_from(env, query, occurrences, read.coverage, &url, Utc::now());
+        findings.kinds.extend(kinds);
     }
 
-    Ok(results)
+    Ok(findings)
 }
 
-/// Each kind of error one query's read found, under the environment and query that found it.
-fn kinds_found(
-    env: &GcpEnv,
-    query: &GcpQuery,
-    read: &clients::gcp::GcpRead,
-    url: &str,
-    now: DateTime<Utc>,
-) -> Vec<LogErrorKind> {
+/// The occurrences one query's read holds, without those its cap cut through.
+fn occurrences_in(query: &GcpQuery, read: &clients::gcp::GcpRead) -> Vec<Occurrence> {
     let lines: Vec<LogLine> = read
         .entries
         .iter()
         .map(|entry| line_for_entry(entry, &query.message_field))
         .collect();
-    let occurrences = assemble(lines)
+    assemble(lines)
         .into_iter()
-        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
-        .collect();
-    tally(occurrences, read.coverage)
+        .filter(|o| !cut_off_by_the_read(o, read.coverage))
+        .collect()
+}
+
+/// Each kind of error among `occurrences`, under the environment and query that found them.
+fn kinds_from(
+    env: &GcpEnv,
+    query: &GcpQuery,
+    occurrences: Vec<Occurrence>,
+    coverage: Coverage,
+    url: &str,
+    now: DateTime<Utc>,
+) -> Vec<LogErrorKind> {
+    tally(occurrences, coverage)
         .into_iter()
         .map(|kind| LogErrorKind {
             origin: LogOrigin::Gcp {
@@ -100,23 +127,9 @@ fn kinds_found(
             urgency: Urgency::High,
             age: (now - kind.last_occurred_at).max(chrono::Duration::zero()),
             tally: kind,
-            coverage: read.coverage,
+            coverage,
         })
         .collect()
-}
-
-/// Whether `occurrence` is the end of an error whose start was older than the oldest entry a
-/// capped read reached. Named from a stray source line, it would be a kind of its own.
-fn cut_off_by_the_cap(
-    occurrence: &domain::monitoring::logs::occurrences::Occurrence,
-    coverage: Coverage,
-) -> bool {
-    match coverage {
-        Coverage::Complete => false,
-        Coverage::Capped { oldest_read } => {
-            occurrence.first_at == oldest_read && occurrence.starts_partway()
-        }
-    }
 }
 
 /// An entry as a line occurrences are assembled from.
@@ -216,7 +229,26 @@ fn percent_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The kinds a read holds when no detached lines are fetched.
+    fn kinds_found(
+        env: &GcpEnv,
+        query: &GcpQuery,
+        read: &clients::gcp::GcpRead,
+        url: &str,
+        now: DateTime<Utc>,
+    ) -> Vec<LogErrorKind> {
+        kinds_from(
+            env,
+            query,
+            occurrences_in(query, read),
+            read.coverage,
+            url,
+            now,
+        )
+    }
     use clients::gcp::{GcpRead, LogEntry};
+    use domain::monitoring::logs::entries::Coverage;
     use domain::monitoring::logs::tally::OccurrenceCount;
     use rstest::rstest;
     use std::collections::HashMap;

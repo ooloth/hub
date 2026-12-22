@@ -12,5 +12,7 @@ own source: the refresh names that repository in the status bar, the daemon log 
 record, and every other repository's signals still arrive. A source that asks every repository at
 once fails them all when one refuses, and its failure names no repository.
 `github dependabot alerts (owner/repo)` in `workflows/src/status.rs` is built this way.
-`github issues` and `github ci failures` ask every repository at once, so one refusal hides every
-repository's issues or CI failures.
+`github ci failures` asks every repository at once, so one refusal hides every repository's CI
+failures. `github issues` answers for each repository inside one source, as
+`github issues (owner/repo)`, so a refusal names its repository, though its repositories share one
+time limit.

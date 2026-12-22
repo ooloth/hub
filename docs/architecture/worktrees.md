@@ -15,7 +15,8 @@ counts as pushed, so a squash-merged PR's worktree is still removed. See
 `workflows/src/fetch/merged_worktrees.rs` for that rule, and
 `workflows/src/worktree_cleanup.rs` for the checks.
 
-CI, issue, security, Loki and GCP investigations run in detached worktrees instead, at
+Every session hub starts in a repository, other than a pull request's, runs in a detached worktree
+instead (`WorktreeSpec::EphemeralFresh`), at
 `~/.hub/repos/<repo name>/investigation-<timestamp>/`. That cleanup skips them,
 because they have no branch. The investigation's window removes its worktree
 once the agent exits, through `hub-tui remove-worktree-if-unused`, unless the same checks find

@@ -59,22 +59,20 @@ pub struct LokiRead {
     pub coverage: Coverage,
 }
 
-/// The most lines Loki returns for one request, which its server refuses to raise
-/// (`max_entries_limit_per_query`, seen refusing 6,000 on 2026-12-17).
+/// The most lines hub asks Loki for in one request: Loki's default `max_entries_limit_per_query`,
+/// which the server hub reads was seen refusing to exceed (6,000 refused on 2026-12-17).
 pub const PAGE_LIMIT: usize = 5_000;
 
 /// Reads at most `cap` of the newest entries `query` matches in `lookback`, a page at a time.
 ///
-/// Each page after the first ends at the oldest time the one before it reached. Loki includes
-/// that time again, so the lines at it that were already read are dropped.
+/// Loki returns lines older than a request's `end`, not at it, so each page after the first ends
+/// one nanosecond after the oldest line read so far, and the lines at that instant that were
+/// already read are dropped. `logcli` pages the same way.
 ///
 /// # Errors
 /// Returns an error if the Loki API is unreachable, returns a non-2xx response,
 /// if `lookback` is not a valid duration string (e.g. "1h", "30m"), or if the
 /// response contains unparseable timestamps.
-///
-/// # Panics
-/// Panics if the read asks for more pages than its cap needs, which only a bug here can cause.
 pub async fn read(
     endpoint: &str,
     token: Option<&str>,
@@ -90,24 +88,18 @@ pub async fn read(
     let lookback_ns = i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX);
     let start_ns = now_ns.saturating_sub(lookback_ns);
 
-    let max_pages = cap / PAGE_LIMIT + 2;
-    let mut pages = 0;
-    let mut paging = Paging::new(now_ns, cap);
+    let mut paging = Paging::new(now_ns, cap, PAGE_LIMIT);
+    // Bounded: `Paging::add` stops once its page budget is spent.
     loop {
-        pages += 1;
-        assert!(
-            pages <= max_pages,
-            "a read of {cap} lines takes at most {max_pages} pages"
-        );
         let page = page(endpoint, token, query, start_ns, paging.end_ns).await?;
         match paging.add(page) {
             Next::Page => {}
-            Next::Done => return Ok(paging.into_read()),
+            Next::Stop(stopped) => return Ok(paging.into_read(stopped)),
         }
     }
 }
 
-/// One request for the newest `PAGE_LIMIT` lines between `start_ns` and `end_ns`, both included.
+/// One request for the newest `PAGE_LIMIT` lines at or after `start_ns` and before `end_ns`.
 async fn page(
     endpoint: &str,
     token: Option<&str>,
@@ -148,43 +140,63 @@ async fn page(
 enum Next {
     /// Ask for the page before it.
     Page,
-    /// Stop: the read reached its cap or everything the query matched.
-    Done,
+    /// Stop reading.
+    Stop(Stopped),
+}
+
+/// Why a read stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stopped {
+    /// A page came back short, so every line the query matched has been read.
+    ReadEverything,
+    /// Lines the query matched were left unread: the read passed its cap, a full page held only
+    /// lines already read, or it spent its page budget.
+    ShortOfEverything,
 }
 
 /// A read part way through its pages.
 #[derive(Debug)]
 struct Paging {
     cap: usize,
+    page_limit: usize,
+    pages_left: usize,
+    /// Where the next request ends, which Loki excludes.
     end_ns: i64,
+    /// Newest first.
     entries: Vec<LogEntry>,
-    matched_more: bool,
 }
 
 impl Paging {
-    const fn new(now_ns: i64, cap: usize) -> Self {
+    /// A read of at most `cap` lines, `page_limit` a request. Its budget allows two pages beyond
+    /// those the cap needs, for lines repeated at the instants where pages meet.
+    fn new(now_ns: i64, cap: usize, page_limit: usize) -> Self {
+        assert!(cap > 0, "a read keeps at least one line");
+        assert!(page_limit > 0, "a page holds at least one line");
         Self {
             cap,
+            page_limit,
+            pages_left: cap.div_ceil(page_limit) + 2,
             end_ns: now_ns,
             entries: Vec::new(),
-            matched_more: false,
         }
     }
 
     /// Adds a page, newest first, and says whether to ask for another.
     fn add(&mut self, page: Vec<LogEntry>) -> Next {
-        let full = page.len() >= PAGE_LIMIT;
+        self.pages_left -= 1;
+        let full = page.len() >= self.page_limit;
         let mut page = page;
         page.sort_by_key(|e| std::cmp::Reverse(e.timestamp_ns));
+        let oldest_read_ns = self.entries.last().map(|e| e.timestamp_ns);
         let new: Vec<LogEntry> = page
             .into_iter()
             .filter(|e| {
-                e.timestamp_ns != self.end_ns
+                Some(e.timestamp_ns) != oldest_read_ns
                     || !self
                         .entries
                         .iter()
                         .rev()
-                        .take_while(|seen| seen.timestamp_ns == self.end_ns)
+                        .take_while(|seen| seen.timestamp_ns == e.timestamp_ns)
                         .any(|seen| seen == e)
             })
             .collect();
@@ -192,33 +204,36 @@ impl Paging {
         self.entries.extend(new);
         if self.entries.len() > self.cap {
             self.entries.truncate(self.cap);
-            self.matched_more = true;
-            return Next::Done;
+            return Next::Stop(Stopped::ShortOfEverything);
         }
-        match (full, made_progress) {
-            (true, true) => {
+        match (full, made_progress, self.pages_left) {
+            (false, _, _) => Next::Stop(Stopped::ReadEverything),
+            // A full page of lines already read: more than a page share one instant, and paging
+            // by time cannot get past them.
+            (true, false, _) | (true, true, 0) => Next::Stop(Stopped::ShortOfEverything),
+            (true, true, _) => {
                 if let Some(oldest) = self.entries.last() {
-                    self.end_ns = oldest.timestamp_ns;
+                    self.end_ns = oldest.timestamp_ns.saturating_add(1);
                 }
                 Next::Page
             }
-            // A full page of lines already read: more than a page share one time, and paging by
-            // time cannot get past them.
-            (true, false) => {
-                self.matched_more = true;
-                Next::Done
-            }
-            (false, _) => Next::Done,
         }
     }
 
-    fn into_read(self) -> LokiRead {
-        let oldest = self.entries.last().map(|e| e.timestamp_ns);
-        let coverage = match (self.matched_more, oldest) {
-            (true, Some(ns)) => Coverage::Capped {
-                oldest_read: DateTime::from_timestamp_nanos(ns),
-            },
-            (true, None) | (false, _) => Coverage::Complete,
+    /// # Panics
+    /// Panics if a read that stopped short holds no lines, which only a bug here can cause: it
+    /// stops short only after reading past its cap or a full page.
+    fn into_read(self, stopped: Stopped) -> LokiRead {
+        let coverage = match stopped {
+            Stopped::ReadEverything => Coverage::Complete,
+            Stopped::ShortOfEverything => {
+                let Some(oldest) = self.entries.last() else {
+                    unreachable!("a read that stopped short has read lines");
+                };
+                Coverage::Capped {
+                    oldest_read: DateTime::from_timestamp_nanos(oldest.timestamp_ns),
+                }
+            }
         };
         LokiRead {
             entries: self.entries,
@@ -418,50 +433,70 @@ mod tests {
             .collect()
     }
 
+    /// A read of at most `cap` lines, a page of `PAGE_LIMIT` lines at a time.
+    fn paging(cap: usize) -> Paging {
+        Paging::new(100_000, cap, PAGE_LIMIT)
+    }
+
+    /// The read `paging` makes, once it stops after `pages`.
+    fn read_of(mut paging: Paging, pages: Vec<Vec<LogEntry>>) -> (Vec<Next>, LokiRead) {
+        let mut answers = Vec::new();
+        for page in pages {
+            let next = paging.add(page);
+            let stopped = match &next {
+                Next::Page => None,
+                Next::Stop(stopped) => Some(*stopped),
+            };
+            answers.push(next);
+            if let Some(stopped) = stopped {
+                return (answers, paging.into_read(stopped));
+            }
+        }
+        panic!("the read asked for more pages than the test gave it: {answers:?}");
+    }
+
     #[test]
     fn a_short_page_is_everything_the_query_matched() {
-        let mut paging = Paging::new(100, 10_000);
+        let (_, read) = read_of(paging(10_000), vec![vec![entry(9, "a"), entry(8, "b")]]);
 
-        assert_eq!(paging.add(vec![entry(9, "a"), entry(8, "b")]), Next::Done);
-        assert_eq!(paging.into_read().coverage, Coverage::Complete);
+        assert_eq!(read.coverage, Coverage::Complete);
     }
 
     #[test]
-    fn a_full_page_asks_for_the_one_before_it_ending_at_its_oldest_line() {
-        let mut paging = Paging::new(100_000, 10_000);
+    fn a_full_page_asks_for_the_one_before_it_ending_just_after_its_oldest_line() {
+        let mut paging = paging(10_000);
 
         assert_eq!(paging.add(full_page(99_999)), Next::Page);
-        assert_eq!(
-            paging.end_ns,
-            99_999 - i64::try_from(PAGE_LIMIT).unwrap() + 1
-        );
+        let oldest = 99_999 - i64::try_from(PAGE_LIMIT).unwrap() + 1;
+        assert_eq!(paging.end_ns, oldest + 1);
     }
 
-    /// Loki includes the time a page ends at, so the next page repeats the lines at it.
     #[test]
-    fn lines_repeated_at_a_pages_boundary_are_read_once() {
-        let mut paging = Paging::new(100_000, 10_000);
-        let _ = paging.add(full_page(99_999));
-        let boundary = paging.end_ns;
+    fn a_line_at_the_boundary_instant_is_kept_and_a_repeat_of_one_already_read_is_dropped() {
+        let first = full_page(99_999);
+        let boundary = first.last().unwrap().timestamp_ns;
+        let repeat = entry(boundary, &format!("line {}", PAGE_LIMIT - 1));
 
-        assert_eq!(
-            paging.add(vec![
-                entry(boundary, &format!("line {}", PAGE_LIMIT - 1)),
-                entry(boundary - 1, "older")
-            ]),
-            Next::Done
+        let (_, read) = read_of(
+            paging(10_000),
+            vec![
+                first,
+                vec![
+                    repeat,
+                    entry(boundary, "new at the boundary"),
+                    entry(boundary - 1, "older"),
+                ],
+            ],
         );
-        let read = paging.into_read();
-        assert_eq!(read.entries.len(), PAGE_LIMIT + 1);
+
+        assert_eq!(read.entries.len(), PAGE_LIMIT + 2);
         assert_eq!(read.coverage, Coverage::Complete);
     }
 
     #[test]
     fn a_read_stops_at_its_cap_and_says_how_far_back_it_reached() {
-        let mut paging = Paging::new(100_000, PAGE_LIMIT - 1);
+        let (_, read) = read_of(paging(PAGE_LIMIT - 1), vec![full_page(99_999)]);
 
-        assert_eq!(paging.add(full_page(99_999)), Next::Done);
-        let read = paging.into_read();
         assert_eq!(read.entries.len(), PAGE_LIMIT - 1);
         assert_eq!(
             read.coverage,
@@ -475,69 +510,191 @@ mod tests {
 
     #[test]
     fn a_full_page_of_lines_already_read_stops_as_capped() {
-        let mut paging = Paging::new(100_000, 20_000);
-        let same_time: Vec<LogEntry> = (0..PAGE_LIMIT)
-            .map(|i| entry(7, &format!("l{i}")))
-            .collect();
-        let _ = paging.add(same_time);
-        let again: Vec<LogEntry> = (0..PAGE_LIMIT)
-            .map(|i| entry(7, &format!("l{i}")))
-            .collect();
+        let same_time = || -> Vec<LogEntry> {
+            (0..PAGE_LIMIT)
+                .map(|i| entry(7, &format!("l{i}")))
+                .collect()
+        };
 
-        assert_eq!(paging.add(again), Next::Done);
-        assert!(matches!(
-            paging.into_read().coverage,
-            Coverage::Capped { .. }
-        ));
+        let (answers, read) = read_of(paging(20_000), vec![same_time(), same_time()]);
+
+        assert_eq!(
+            answers.last(),
+            Some(&Next::Stop(Stopped::ShortOfEverything))
+        );
+        assert!(matches!(read.coverage, Coverage::Capped { .. }));
     }
 
-    /// A Loki holding one full page and one line more: the read asks for the page before the
-    /// first, ending at the first page's oldest line, and reads that line once.
-    #[tokio::test]
-    async fn a_read_pages_back_from_the_oldest_line_it_reached() {
-        const NEWEST: i64 = 1_700_000_000_000_000_000;
-        let oldest_of_first = NEWEST - i64::try_from(PAGE_LIMIT).unwrap() + 1;
+    #[test]
+    fn a_read_that_spends_its_page_budget_keeps_what_it_read_as_capped() {
+        // Each full page repeats the lines at one instant and adds one more, so every page makes
+        // progress and the read only stops when its budget runs out: two pages past the cap's.
+        let cap = 10 * PAGE_LIMIT;
+        let budget = cap.div_ceil(PAGE_LIMIT) + 2;
+        let page = |n: usize| -> Vec<LogEntry> {
+            (0..PAGE_LIMIT)
+                .map(|i| entry(7, &format!("l{}", i + n)))
+                .collect()
+        };
+
+        let (answers, read) = read_of(paging(cap), (0..budget).map(page).collect());
+
+        assert_eq!(answers.len(), budget);
+        assert_eq!(read.entries.len(), PAGE_LIMIT + budget - 1);
+        assert_eq!(
+            read.coverage,
+            Coverage::Capped {
+                oldest_read: DateTime::from_timestamp_nanos(7)
+            }
+        );
+    }
+
+    /// Lines with `start <= t < end`, newest first, at most `limit`, as Loki answers.
+    fn loki_answer(lines: &[LogEntry], end_ns: i64, limit: usize) -> Vec<LogEntry> {
+        let mut matched: Vec<LogEntry> = lines
+            .iter()
+            .filter(|e| e.timestamp_ns < end_ns)
+            .map(|e| entry(e.timestamp_ns, &e.line))
+            .collect();
+        matched.sort_by_key(|e| std::cmp::Reverse(e.timestamp_ns));
+        matched.truncate(limit);
+        matched
+    }
+
+    proptest::proptest! {
+        /// Timestamps are drawn from a small range so many lines share an instant, and pages hold
+        /// a few lines, so ties fall across page boundaries.
+        #[test]
+        fn a_read_never_skips_or_repeats_a_line_and_says_when_it_stopped_short(
+            times in proptest::collection::vec(0_i64..12, 0..60),
+            cap in 1_usize..40,
+            page_limit in 1_usize..8,
+        ) {
+            let lines: Vec<LogEntry> = times
+                .iter()
+                .enumerate()
+                .map(|(i, ns)| entry(*ns, &format!("line {i}")))
+                .collect();
+            let mut paging = Paging::new(100, cap, page_limit);
+            let read = loop {
+                let page = loki_answer(&lines, paging.end_ns, page_limit);
+                if let Next::Stop(stopped) = paging.add(page) {
+                    break paging.into_read(stopped);
+                }
+            };
+
+            let read_lines: std::collections::HashSet<&str> =
+                read.entries.iter().map(|e| e.line.as_str()).collect();
+            proptest::prop_assert_eq!(read_lines.len(), read.entries.len(), "a line read twice");
+            proptest::prop_assert!(read.entries.len() <= cap);
+            match read.coverage {
+                Coverage::Complete => {
+                    proptest::prop_assert_eq!(read.entries.len(), lines.len(), "complete, yet lines unread");
+                }
+                Coverage::Capped { oldest_read } => {
+                    let oldest = oldest_read.timestamp_nanos_opt().unwrap();
+                    for line in lines.iter().filter(|e| e.timestamp_ns > oldest) {
+                        proptest::prop_assert!(
+                            read_lines.contains(line.line.as_str()),
+                            "skipped {:?}, newer than the oldest line read", line
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A Loki holding `lines`, each `(timestamp_ns, text)` in one stream. It answers a range
+    /// query as Loki's API does: lines with `start <= t < end`, newest first, at most `limit`.
+    async fn fake_loki(lines: Vec<(i64, String)>) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(matchers::method("GET"))
             .and(matchers::path("/loki/api/v1/query_range"))
             .respond_with(move |request: &wiremock::Request| {
-                let end: i64 = request
-                    .url
-                    .query_pairs()
-                    .find(|(k, _)| k == "end")
-                    .and_then(|(_, v)| v.parse().ok())
-                    .unwrap();
-                let values: Vec<(String, String)> = if end > oldest_of_first {
-                    (0..PAGE_LIMIT)
-                        .map(|i| {
-                            (
-                                format!("{}", NEWEST - i64::try_from(i).unwrap()),
-                                format!("line {i}"),
-                            )
-                        })
-                        .collect()
-                } else {
-                    vec![
-                        (
-                            format!("{oldest_of_first}"),
-                            format!("line {}", PAGE_LIMIT - 1),
-                        ),
-                        (format!("{}", oldest_of_first - 1), "older".to_string()),
-                    ]
+                let param = |name: &str| -> i64 {
+                    request
+                        .url
+                        .query_pairs()
+                        .find(|(k, _)| k == name)
+                        .and_then(|(_, v)| v.parse().ok())
+                        .unwrap()
                 };
+                let (start, end) = (param("start"), param("end"));
+                let limit = usize::try_from(param("limit")).unwrap();
+                let mut matched: Vec<&(i64, String)> = lines
+                    .iter()
+                    .filter(|(ns, _)| start <= *ns && *ns < end)
+                    .collect();
+                matched.sort_by_key(|(ns, _)| std::cmp::Reverse(*ns));
+                let values: Vec<(String, String)> = matched
+                    .into_iter()
+                    .take(limit)
+                    .map(|(ns, text)| (ns.to_string(), text.clone()))
+                    .collect();
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({
                     "data": { "result": [{ "stream": {"app": "myapp"}, "values": values }] }
                 }))
             })
-            .expect(2)
             .mount(&server)
             .await;
+        server
+    }
 
-        let found = read(&server.uri(), None, r#"{app="myapp"}"#, "36500d", 10_000)
+    const NEWEST: i64 = 1_700_000_000_000_000_000;
+
+    /// `count` lines one nanosecond apart, the newest at `NEWEST`.
+    fn spaced_lines(count: usize) -> Vec<(i64, String)> {
+        (0..count)
+            .map(|i| (NEWEST - i64::try_from(i).unwrap(), format!("line {i}")))
+            .collect()
+    }
+
+    async fn read_from(server: &MockServer, cap: usize) -> LokiRead {
+        read(&server.uri(), None, r#"{app="myapp"}"#, "36500d", cap)
             .await
-            .unwrap();
+            .unwrap()
+    }
 
-        assert_eq!(found.entries.len(), PAGE_LIMIT + 1);
+    #[tokio::test]
+    async fn lines_at_a_pages_oldest_instant_that_did_not_fit_are_read_on_the_next_page() {
+        // The first page's last line shares its instant with two lines it had no room for.
+        let mut lines = spaced_lines(PAGE_LIMIT);
+        let boundary = lines.last().unwrap().0;
+        lines.push((boundary, "also at the boundary".to_string()));
+        lines.push((boundary, "and this one".to_string()));
+        lines.push((boundary - 1, "older".to_string()));
+        let server = fake_loki(lines).await;
+
+        let found = read_from(&server, 10_000).await;
+
+        assert_eq!(found.entries.len(), PAGE_LIMIT + 3);
         assert_eq!(found.coverage, Coverage::Complete);
+    }
+
+    #[tokio::test]
+    async fn a_query_matching_exactly_the_cap_reads_every_line_and_says_so() {
+        let server = fake_loki(spaced_lines(2 * PAGE_LIMIT)).await;
+
+        let found = read_from(&server, 2 * PAGE_LIMIT).await;
+
+        assert_eq!(found.entries.len(), 2 * PAGE_LIMIT);
+        assert_eq!(found.coverage, Coverage::Complete);
+    }
+
+    #[tokio::test]
+    async fn a_query_matching_one_more_than_the_cap_keeps_the_newest_and_says_how_far_back() {
+        let server = fake_loki(spaced_lines(2 * PAGE_LIMIT + 1)).await;
+
+        let found = read_from(&server, 2 * PAGE_LIMIT).await;
+
+        assert_eq!(found.entries.len(), 2 * PAGE_LIMIT);
+        assert_eq!(
+            found.coverage,
+            Coverage::Capped {
+                oldest_read: DateTime::from_timestamp_nanos(
+                    NEWEST - i64::try_from(2 * PAGE_LIMIT).unwrap() + 1
+                )
+            }
+        );
     }
 }

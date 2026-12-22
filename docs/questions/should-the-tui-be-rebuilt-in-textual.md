@@ -42,9 +42,9 @@ Two observations decide it:
    spike is where that stops being a guess.
 
 Sequencing matters more than the spike's result. Decisions 021 and 022 are not fully built: the
-daemon exists and writes the cache, but the TUI still fetches and writes its own cache until
-Phase 5 of [#327](https://github.com/ooloth/hub/issues/327). A spike run before that lands measures
-code whose shape is about to change, and a port started before it lands ports it twice.
+daemon exists and writes the cache, but the TUI still fetches and writes its own cache. A spike
+run before the TUI stops fetching measures code whose shape is about to change, and a port started
+before then ports it twice.
 
 ## Resolves into
 

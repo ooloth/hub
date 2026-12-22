@@ -17,21 +17,79 @@ impl std::fmt::Display for GroupKey {
     }
 }
 
+/// What a row shows about the goal its issue belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GoalMark {
+    /// The row is a goal's epic.
+    Epic { steps_left: u32 },
+    /// The row is an issue with no open children that can start.
+    Ready,
+    /// The row needs me and was pulled out of the goal whose epic this is. `ready` says whether it
+    /// is a step that can start, as [`GoalMark::Ready`] does for a row inside a goal.
+    InGoal {
+        goal: domain::goals::IssueRef,
+        title: String,
+        ready: bool,
+    },
+}
+
+/// Whether a row shows under a goal's epic, at any depth. An issue pulled out of its goal does not.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Nesting {
+    UnderGoal,
+    NotUnderGoal,
+}
+
+/// One signal as a row shows it, with what it shows about its goal.
+#[derive(Clone, Debug)]
+pub(crate) struct ListRow {
+    pub(crate) item: StatusItem,
+    pub(crate) mark: Option<GoalMark>,
+}
+
+impl From<StatusItem> for ListRow {
+    fn from(item: StatusItem) -> Self {
+        Self { item, mark: None }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum FlatRow {
-    Single(StatusItem),
+    Single(ListRow),
     GroupHeader {
         key: GroupKey,
+        /// The header of the group this one sits in, if it is nested.
+        parent_key: Option<GroupKey>,
+        /// How many groups it sits in: 0 at the top of the list.
+        depth: usize,
+        /// Whether it is the last row in the group it sits in.
+        is_last: bool,
+        /// Every row nested under it, at any depth.
         count: usize,
         urgency: domain::Urgency,
         expanded: bool,
         first_item: StatusItem,
+        /// The signal the header stands for, such as a goal's epic, which keys act on. A header
+        /// without one stands only for its rows.
+        head: Option<ListRow>,
     },
     GroupChild {
         parent_key: GroupKey,
-        item: StatusItem,
+        /// How many groups it sits in: 1 directly under a top-level header.
+        depth: usize,
+        item: ListRow,
         is_last: bool,
     },
+}
+
+impl FlatRow {
+    /// The signal keys act on in this row: its own, or the one a header stands for.
+    pub(crate) const fn signal(&self) -> Option<&ListRow> {
+        match self {
+            Self::Single(row) | Self::GroupChild { item: row, .. } => Some(row),
+            Self::GroupHeader { head, .. } => head.as_ref(),
+        }
+    }
 }
 
 /// A single log line, parsed once at construction.
@@ -69,11 +127,44 @@ impl Category {
 
 #[derive(Clone, Debug)]
 pub(crate) enum DisplayItem {
-    Single(StatusItem),
+    Single(ListRow),
     Group {
         label: GroupKey,
-        items: Vec<StatusItem>,
+        /// The signal the group stands for, such as a goal's epic, shown as its header.
+        head: Option<ListRow>,
+        children: Vec<Self>,
     },
+}
+
+impl DisplayItem {
+    /// `item` as a row of its own with no goal mark.
+    pub(crate) fn single(item: StatusItem) -> Self {
+        Self::Single(item.into())
+    }
+
+    /// A group with no head signal, opened and closed by `label`, holding `items` as rows of
+    /// their own. Its header shows how its first row looks, not `label`.
+    pub(crate) fn group(label: GroupKey, items: Vec<StatusItem>) -> Self {
+        Self::Group {
+            label,
+            head: None,
+            children: items.into_iter().map(Self::single).collect(),
+        }
+    }
+
+    /// Every signal row under this item at any depth, its head excluded.
+    pub(crate) fn nested_rows(&self) -> usize {
+        match self {
+            Self::Single(_) => 0,
+            Self::Group { children, .. } => children
+                .iter()
+                .map(|child| match child {
+                    Self::Single(_) => 1,
+                    Self::Group { head, .. } => usize::from(head.is_some()) + child.nested_rows(),
+                })
+                .sum(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -91,7 +182,13 @@ pub(crate) struct ListSnapshot {
 pub(crate) enum RowSeparator {
     Bullet,
     Toggle(bool),
-    TreeChild(bool), // true = last child (renders └), false = non-last (renders │)
+    /// A row inside a group: indented by its depth, with `└` when it is the last in its group and
+    /// `│` otherwise, and with `▸` or `▾` after it when it heads a nested group of its own.
+    Tree {
+        depth: usize,
+        last: bool,
+        toggle: Option<bool>,
+    },
 }
 
 /// One part of a row, such as its title, `#42` or the review counts, which ` · ` separates from the
@@ -191,9 +288,9 @@ impl SelectedItemKind {
     }
 
     pub(crate) const fn from_row(row: &FlatRow) -> Self {
-        match row {
-            FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => Self::from_item(item),
-            FlatRow::GroupHeader { .. } => Self::Other,
+        match row.signal() {
+            Some(row) => Self::from_item(&row.item),
+            None => Self::Other,
         }
     }
 }

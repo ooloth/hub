@@ -111,11 +111,12 @@ impl HooksDir {
         Ok(Self(PathBuf::from(path.trim())))
     }
 
-    /// Each hook in `declared` that is not installed, and why.
-    fn readiness(&self, declared: &DeclaredHooks) -> Vec<UninstalledHook> {
+    /// Each hook in `declared` that is not installed in the repository at `repo`, and why.
+    fn readiness(&self, repo: &Path, declared: &DeclaredHooks) -> Vec<UninstalledHook> {
         declared
             .0
             .iter()
+            .filter(|hook| !registered_in_config(repo, hook))
             .filter_map(|hook| {
                 self.why_not_installed(hook).map(|because| UninstalledHook {
                     hook: hook.clone(),
@@ -143,6 +144,27 @@ impl HooksDir {
     }
 }
 
+/// Whether git runs a hook prek registered in git's config for `hook` in the repository at
+/// `repo`.
+///
+/// prek 0.6 registers some hook types as `hook.prek-managed-<type>` entries in git's config rather
+/// than as files (seen with commit-msg on prek 0.6.1, 2026-12-20). `git hook list` names every hook
+/// git would run for a type, from files and config alike, so a git too old to run config hooks, or
+/// to have `git hook list`, reports none, and the file check decides instead.
+fn registered_in_config(repo: &Path, hook: &HookType) -> bool {
+    let prek_name = format!("prek-managed-{hook}");
+    Command::new("git")
+        .args(["hook", "list", &hook.0])
+        .current_dir(repo)
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|line| line.trim() == prek_name)
+        })
+}
+
 /// Every declared hook not installed in the repository at `repo`, and the directory read.
 ///
 /// # Errors
@@ -154,7 +176,7 @@ pub(crate) fn check(repo: &Path) -> Result<(HooksDir, Vec<UninstalledHook>)> {
     let declared = DeclaredHooks::parse(&text)
         .with_context(|| format!("failed to read {}", path.display()))?;
     let dir = HooksDir::of(repo)?;
-    let uninstalled = dir.readiness(&declared);
+    let uninstalled = dir.readiness(repo, &declared);
     Ok((dir, uninstalled))
 }
 
@@ -255,7 +277,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_hook(dir.path(), "pre-push", PREK_HOOK, 0o755);
 
-        let uninstalled = HooksDir(dir.path().to_path_buf()).readiness(&hooks(&["pre-push"]));
+        let uninstalled =
+            HooksDir(dir.path().to_path_buf()).readiness(dir.path(), &hooks(&["pre-push"]));
 
         assert_eq!(uninstalled, vec![]);
     }
@@ -274,8 +297,8 @@ mod tests {
             write_hook(dir.path(), "pre-push", contents, mode);
         }
 
-        let uninstalled =
-            HooksDir(dir.path().to_path_buf()).readiness(&hooks(&["pre-commit", "pre-push"]));
+        let uninstalled = HooksDir(dir.path().to_path_buf())
+            .readiness(dir.path(), &hooks(&["pre-commit", "pre-push"]));
 
         assert_eq!(
             reasons(&uninstalled),
@@ -349,5 +372,42 @@ mod tests {
 
         assert_eq!(uninstalled, vec![]);
         assert!(dir.0.ends_with("custom-hooks"), "{}", dir.0.display());
+    }
+
+    /// prek 0.6 registers some hook types in git's config (`hook.<name>.event`) rather than as a
+    /// file, and a git that supports config hooks runs them. The check agrees with git: such a
+    /// hook counts as installed exactly when `git hook list` shows it.
+    #[test]
+    fn a_hook_prek_registered_in_git_config_counts_when_git_runs_it() {
+        let repo = repo_missing_pre_push();
+        git(
+            repo.path(),
+            &["config", "hook.prek-managed-pre-push.event", "pre-push"],
+        );
+        git(
+            repo.path(),
+            &["config", "hook.prek-managed-pre-push.command", "true"],
+        );
+        let git_runs_it = Command::new("git")
+            .args(["hook", "list", "pre-push"])
+            .current_dir(repo.path())
+            .output()
+            .is_ok_and(|out| {
+                out.status.success()
+                    && String::from_utf8_lossy(&out.stdout).contains("prek-managed-pre-push")
+            });
+
+        let (_, uninstalled) = check(repo.path()).unwrap();
+
+        let expected = if git_runs_it {
+            vec![]
+        } else {
+            vec![("pre-push".to_string(), NotInstalled::Missing)]
+        };
+        assert_eq!(
+            reasons(&uninstalled),
+            expected,
+            "git runs it: {git_runs_it}"
+        );
     }
 }

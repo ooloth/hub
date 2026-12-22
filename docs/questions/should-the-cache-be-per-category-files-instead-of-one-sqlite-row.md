@@ -44,9 +44,8 @@ Two things can make the single-row shape wrong, and each is settled on its own.
 
 The first is per-category cadence. It cannot be answered before the cadence question in
 [should-refresh-run-on-a-per-category-schedule.md](should-refresh-run-on-a-per-category-schedule.md)
-is answered, and that question waits on milestone #327 shipping and being used, so it cannot be
-settled inside that milestone. If refresh stays on one global clock, cadence gives no reason to
-change the shape.
+is answered, and that question waits on evidence from the daemon's refreshes in use. If refresh
+stays on one global clock, cadence gives no reason to change the shape.
 
 The second does not wait on cadence. A partial pass replaces the row without the failed sources'
 items (see the 2026-10-05 findings). Two things settle whether that forces a new shape:
@@ -140,8 +139,8 @@ into a decision record._
   That is the accepted cost of not deciding the shape on an inference about cadence.
 - *Measured* (2026-10-03, read from the source): the 2026-09-19 inference is now fact. The daemon
   writes through `store::status_cache::upsert` unchanged (`write` in `daemon/src/cache.rs`), and
-  `ui/tui/src/main.rs` still calls `upsert` as well, so the single row has two writers until Phase 5
-  of [#327](https://github.com/ooloth/hub/issues/327). The table is still one row keyed `id = 1`.
+  `ui/tui/src/main.rs` still calls `upsert` as well, so the single row has two writers. The table is
+  still one row keyed `id = 1`.
 - *Measured* (2026-10-05, read from the source): a pass where some sources fail still replaces the
   whole row, without the failed sources' items. `classify` in `workflows/src/freshness.rs` returns
   `Refreshed` whenever any item came back, and `write` in `daemon/src/cache.rs` upserts that report

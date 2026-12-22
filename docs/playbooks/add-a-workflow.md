@@ -71,11 +71,11 @@ Workflows that surface items plug into the unified status pipeline in
    `item_line`, `item_urgency` and `item_category` in `format.rs`, plus `item_url` where the item
    has a link, and `render_split_detail_pane` in `ui/tui/src/render/detail.rs` where it has a
    detail pane. When `i` should open an
-   investigation for it, also add an arm to `launch_for` in `ui/tui/src/state/update/signals.rs`
+   investigation for it, also add an arm to `investigation_for` in `ui/tui/src/state/update/signals.rs`
 
 The compiler reports the matches that lack an arm, except where a `_` arm hides them.
-`SelectedItemKind::from_item` in `display/types.rs` is one. `launch_for` names every variant, so a
-new signal fails the build there until it gets an arm, `None` when `i` has nothing to launch.
+`SelectedItemKind::from_item` in `display/types.rs` is one. `investigation_for` names every variant, so
+a new signal fails the build there until it gets an arm, `None` when `i` has nothing to launch.
 
 ## 5. Register in the Rust config
 

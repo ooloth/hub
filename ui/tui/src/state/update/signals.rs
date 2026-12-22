@@ -1,7 +1,9 @@
 use domain::agent_ready_labels;
 use workflows::status::StatusItem;
 
-use crate::display::{build_unified, flatten, item_url, Filter, FlatRow, ListSnapshot};
+use crate::display::{
+    build_unified, flatten, item_url, Filter, FlatRow, GoalMark, ListRow, ListSnapshot,
+};
 use crate::state::{
     Action, App, DetailMode, Effect, Launch, PrOwnership, PrReviewTarget, Screen, SubmenuState,
 };
@@ -185,11 +187,14 @@ impl App {
                     expanded: true,
                     ..
                 }) => Some((key.clone(), false)),
-                Some(FlatRow::GroupChild { parent_key, .. })
-                    if expanded_groups.contains(parent_key) =>
-                {
-                    Some((parent_key.clone(), true))
-                }
+                Some(
+                    FlatRow::GroupChild { parent_key, .. }
+                    | FlatRow::GroupHeader {
+                        parent_key: Some(parent_key),
+                        expanded: false,
+                        ..
+                    },
+                ) if expanded_groups.contains(parent_key) => Some((parent_key.clone(), true)),
                 _ => None,
             }
         };
@@ -314,22 +319,31 @@ impl App {
                 flat_rows,
                 selected,
                 ..
-            } => match flat_rows.get(*selected)? {
-                FlatRow::Single(item) | FlatRow::GroupChild { item, .. } => item_url(item),
-                FlatRow::GroupHeader { .. } => None,
-            },
+            } => item_url(&flat_rows.get(*selected)?.signal()?.item),
             Screen::MergingPr { pr, .. } => Some(&pr.url),
         }
     }
 }
 
-/// What `i` would launch for the selected signal, or `None` when it has no investigation.
+/// What `i` would launch for the selected row, or `None` when it has no investigation.
 pub(crate) fn selected_launch(app: &App) -> Option<Launch> {
-    launch_for(&app.ui.screen.selected_status_item()?)
+    launch_for(&app.ui.screen.selected_row()?)
+}
+
+/// The session `i` launches for a row, or `None` for a row it doesn't cover: on a goal's row, the
+/// session that recommends the goal's next step, and on any other row, its signal's investigation.
+fn launch_for(row: &ListRow) -> Option<Launch> {
+    match (&row.item, &row.mark) {
+        (StatusItem::Issue(issue), Some(GoalMark::Epic { .. })) => Some(Launch::Goal {
+            epic: issue.issue_ref(),
+            author: issue.author.clone(),
+        }),
+        (item, _) => investigation_for(item),
+    }
 }
 
 /// The investigation `i` launches for a signal, or `None` for a signal it doesn't cover.
-fn launch_for(item: &StatusItem) -> Option<Launch> {
+fn investigation_for(item: &StatusItem) -> Option<Launch> {
     match item {
         StatusItem::Ci(c) => Some(Launch::Ci {
             repo: c.repo.to_string(),
@@ -362,5 +376,93 @@ fn launch_for(item: &StatusItem) -> Option<Launch> {
         StatusItem::MediaMissing(_)
         | StatusItem::MediaHealth(_)
         | StatusItem::MediaBacklog { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use workflows::status::StatusItem;
+
+    use super::launch_for;
+    use crate::display::{build_unified, Filter, ListRow};
+    use crate::state::Launch;
+    use crate::test_support::rows;
+
+    /// The row the list shows for issue `number` among `items`.
+    fn row_of(items: Vec<StatusItem>, number: u64) -> ListRow {
+        rows(&build_unified(items, &Filter::default(), |_| None))
+            .into_iter()
+            .find(|row| matches!(&row.item, StatusItem::Issue(issue) if issue.number == number))
+            .unwrap_or_else(|| panic!("no row for #{number}"))
+    }
+
+    /// #429, which alice opened, whose one open issue needs me, so its row has nothing nested
+    /// under it.
+    fn goal_with_everything_pulled_out() -> Vec<StatusItem> {
+        let mut epic = crate::test_support::hub_issue(429, "Every key works", None);
+        epic.author = "alice".to_string();
+        let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
+        mine.urgency = domain::Urgency::Medium;
+        vec![StatusItem::Issue(mine), StatusItem::Issue(epic)]
+    }
+
+    #[rstest]
+    #[case::a_goal_row(crate::test_support::goal_and_loose_issues(), 327, "ooloth")]
+    #[case::a_goal_row_with_every_issue_pulled_out(goal_with_everything_pulled_out(), 429, "alice")]
+    fn i_on_a_goal_row_starts_the_session_that_recommends_its_next_step(
+        #[case] items: Vec<StatusItem>,
+        #[case] epic: u64,
+        #[case] author: &str,
+    ) {
+        let row = row_of(items, epic);
+        assert_eq!(
+            launch_for(&row),
+            Some(Launch::Goal {
+                epic: domain::goals::IssueRef::GitHub {
+                    repo: domain::RepoSlug::new("ooloth", "hub"),
+                    number: epic,
+                },
+                author: author.to_string(),
+            })
+        );
+    }
+
+    #[rstest]
+    #[case::a_ready_step(361)]
+    #[case::a_blocked_step(366)]
+    #[case::a_parent_inside_a_goal(400)]
+    #[case::a_step_under_a_parent(402)]
+    #[case::an_issue_pulled_out_of_its_goal(403)]
+    #[case::a_low_issue_in_no_goal(10)]
+    #[case::an_issue_in_no_goal_that_needs_me(11)]
+    fn i_on_any_other_issue_row_starts_its_issue_investigation(#[case] number: u64) {
+        let row = row_of(crate::test_support::goal_and_loose_issues(), number);
+        assert_eq!(
+            launch_for(&row),
+            Some(Launch::Issue {
+                repo: "ooloth/hub".to_string(),
+                number,
+                author: "ooloth".to_string(),
+            })
+        );
+    }
+
+    /// The hint beside `i` names what `i` starts on each kind of issue row.
+    #[rstest]
+    #[case::a_goal_row(327, "next step")]
+    #[case::a_step_in_a_goal(361, "investigate")]
+    #[case::a_parent_inside_a_goal(400, "investigate")]
+    #[case::an_issue_pulled_out_of_its_goal(403, "investigate")]
+    #[case::an_issue_in_no_goal(10, "investigate")]
+    fn the_i_hint_names_what_i_starts(#[case] number: u64, #[case] hint: &str) {
+        let row = row_of(crate::test_support::goal_and_loose_issues(), number);
+        assert_eq!(launch_for(&row).map(|launch| launch.hint()), Some(hint));
+    }
+
+    #[test]
+    fn the_i_hint_on_a_pull_request_says_ask() {
+        let launch = super::investigation_for(&StatusItem::Pr(crate::test_support::pull_request()));
+        assert_eq!(launch.map(|launch| launch.hint()), Some("ask"));
     }
 }

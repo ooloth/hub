@@ -201,6 +201,7 @@ mod tests {
             line_count: 1,
             record_message: None,
             exception_lines: crate::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            final_exception_line: None,
         }
     }
 

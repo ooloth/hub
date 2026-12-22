@@ -1,5 +1,5 @@
 use super::FOCUS_COLOR;
-use crate::display::format_age_short;
+use crate::display::{format_age_short, steps_left_note};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -7,9 +7,11 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 
+/// `issue`'s detail, with how many steps its goal has left when it is a goal's epic.
 pub(crate) fn render_issue_detail(
     frame: &mut ratatui::Frame,
     issue: &domain::Issue,
+    steps_left: Option<u32>,
     scroll: &mut u16,
     area: Rect,
 ) {
@@ -33,14 +35,16 @@ pub(crate) fn render_issue_detail(
         .style(bold)
         .right_aligned();
 
-    // Bottom-left title: labels
-    let bottom_left = if issue.labels.is_empty() {
+    // Bottom-left title: a goal's steps left, then labels
+    let steps = steps_left.map(steps_left_note);
+    let notes: Vec<String> = steps
+        .into_iter()
+        .chain(issue.labels.iter().cloned())
+        .collect();
+    let bottom_left = if notes.is_empty() {
         None
     } else {
-        let mut s = String::from(" ");
-        s.push_str(&issue.labels.join(" · "));
-        s.push(' ');
-        Some(Line::from(s).style(bold))
+        Some(Line::from(format!(" {} ", notes.join(" · "))).style(bold))
     };
 
     // Bottom-right title: author + age

@@ -12,8 +12,8 @@ watching — and pre-approve the tools each kind needs (`--allowedTools`).
 Each file covers one signal kind: `ci.md`, `gcp.md`, `issue.md`, `loki.md`,
 `media.md`.
 
-`investigations/media.md` is a symlink into hub-private
-(`prompts/media-investigate.md`), so it does not resolve without hub-private checked out beside hub.
+`investigations/media.md` is not in git: `just setup-private` links it to hub-private's
+`prompts/media-investigate.md` on the device that has the media investigation.
 
 ## These prompts are the tuning surface
 

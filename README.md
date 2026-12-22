@@ -11,7 +11,8 @@ shows PRs, Loki aggregates logs. Hub's value is in how it combines those insight
 prioritized view with agentic capabilities built in:
 
 - **Urgency-ranked** — items sorted by urgency, then by age, with production errors seen most
-  recently first; the top item is always the most pressing
+  recently first; the top item is always the most pressing, and an epic's open issues sit under
+  it in the order its tracker shows them
 - **Cross-domain triage** — signals from GitHub, Jira, Linear, Loki, home servers, and any other
   source appear in one ranked list; hub is the only place their urgency is compared
 - **Pre-loaded investigation** — `i` on most kinds of signal opens a Claude Code session in its own
@@ -19,7 +20,8 @@ prioritized view with agentic capabilities built in:
   opens in the background beside the TUI, labelled with its project and what it holds, such as
   `hub#205: investigate` or `hub security npm/cross-spawn: discuss`, and the status bar names it. `v`
   on a pull request picks a review skill to run; investigation starts immediately, not after
-  setup
+  setup. On a goal's row, `i` starts a session that runs `prioritize` on the epic and recommends
+  its next step
 - **Automatic reviews** — in a repository whose `github-prs` workflow sets `auto_review = true`,
   the installed TUI starts a `review-code` session in the background for requests for your review
   by name, at most `[prs] auto_review_max_sessions` at once.

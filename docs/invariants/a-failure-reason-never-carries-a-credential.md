@@ -23,7 +23,7 @@ error is free of the same text.
 ## What it forbids
 
 - Formatting a source's error or a pass's error for the log or the database anywhere except through
-  `SourceFailure::new` or `PassFailure::new`, which are the only ways to make a `FailureReason`.
+  `SourceFailure::new`, `PassFailure::new` or a note redacted by `SourceNote::redacted`.
 - A source that builds its own reason string, or hands back text instead of its error. The private
   workflows push a `SourceError` holding the error itself, so their failures are redacted like
   hub's own.
@@ -43,6 +43,9 @@ error is free of the same text.
   record stores no failure text that did not come through one of those constructors, which the
   compiler checks.
 - The shared constructor asserts its result holds no known secret, and halts the pass if it does.
+- A note a source writes while still answering, such as why an extra read failed, is redacted by
+  `SourceNote::redacted` in `refresh_from`, with the same `KnownSecrets`, before the daemon writes
+  it to its log.
 - `no_known_secret_survives_into_a_reason` and `no_known_secret_survives_into_a_pass_failure` are
   property tests that hide generated secrets throughout a multi-line error chain, including one
   secret inside another and secrets made of regex metacharacters, and check none survives.
@@ -63,5 +66,4 @@ What these do not cover:
   error chain inserts `: `, so either could complete such a credential after redaction ran. The
   assertion would then halt the pass rather than write it.
 - An error raised before the daemon has its credentials, such as `Config::load` failing at startup.
-  Nothing records it in the database yet; Phase 3.6 of
-  [#327](https://github.com/ooloth/hub/issues/327) does.
+  Nothing records it in the database.

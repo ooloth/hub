@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::entries::{LineBody, LogLine};
-use super::occurrences::{LineShape, Occurrence, MAX_OCCURRENCE_LINES};
+use super::occurrences::{final_exception_line, LineShape, Occurrence, MAX_OCCURRENCE_LINES};
 use crate::untrusted::UntrustedText;
 
 /// Whether an occurrence holds the lines naming its exception.
@@ -19,13 +19,60 @@ pub enum ExceptionLines {
     /// its exception line, or it came from a service that does not log such lines apart, such as
     /// Loki.
     InRead,
-    /// They were logged apart from the traceback, and hub fetched them and put them back.
+    /// Hub fetched the line naming its exception from apart from the traceback and put it back.
     Fetched,
-    /// They were logged apart from the traceback, and hub could not fetch them.
+    /// It lacks the line naming its exception, and hub could not put it back.
     Unavailable {
-        /// Why not, as the detail pane says it.
-        reason: String,
+        /// Why not.
+        reason: MissingReason,
     },
+}
+
+/// Why hub could not put back the line naming an occurrence's exception.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MissingReason {
+    /// It was written by something other than a GKE container, where hub does not look.
+    NotGkeContainer,
+    /// More occurrences in the read needed one than hub reads them for in a pass.
+    OverWindowLimit {
+        /// The most occurrences a query reads them for.
+        max: usize,
+    },
+    /// The read for them failed.
+    ReadFailed,
+    /// The read for them stopped at its cap without reaching this occurrence.
+    ReadCapped,
+    /// The read for them returned none of this occurrence's own lines.
+    OwnLinesNotInRead,
+    /// The read for them returned no line naming the exception.
+    ExceptionNotInRead,
+}
+
+impl std::fmt::Display for MissingReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotGkeContainer => {
+                write!(f, "hub looks for these lines only in GKE container logs.")
+            }
+            Self::OverWindowLimit { max } => write!(
+                f,
+                "hub looks for these lines for at most {max} occurrences a query each pass."
+            ),
+            Self::ReadFailed => write!(f, "the read for these lines failed."),
+            Self::ReadCapped => write!(
+                f,
+                "the read for these lines reached its cap without reaching this occurrence."
+            ),
+            Self::OwnLinesNotInRead => write!(
+                f,
+                "the read for these lines did not return this occurrence."
+            ),
+            Self::ExceptionNotInRead => write!(
+                f,
+                "the read for these lines found no line naming the exception."
+            ),
+        }
+    }
 }
 
 impl Occurrence {
@@ -33,24 +80,13 @@ impl Occurrence {
     /// section: the shape a severity filter leaves when the rest was logged apart.
     #[must_use]
     pub fn lacks_exception_line(&self) -> bool {
-        if self.record_message.is_some() {
+        if self.record_message.is_some() || self.final_exception_line.is_some() {
             return false;
         }
-        let shapes: Vec<LineShape> = self
-            .lines
+        self.lines
             .iter()
-            .flat_map(|text| text.expose().lines().map(LineShape::of).collect::<Vec<_>>())
-            .collect();
-        match shapes
-            .iter()
-            .rposition(|shape| *shape == LineShape::TracebackStart)
-        {
-            Some(last_start) => !shapes
-                .iter()
-                .skip(last_start + 1)
-                .any(|shape| *shape == LineShape::Plain),
-            None => false,
-        }
+            .flat_map(|text| text.expose().lines())
+            .any(|line| LineShape::of(line) == LineShape::TracebackStart)
     }
 }
 
@@ -111,11 +147,13 @@ pub fn rejoin(occurrence: &Occurrence, own: Vec<LogLine>, detached: Vec<LogLine>
     );
 
     let line_count = lines.len();
+    let final_exception_line = final_exception_line(&lines);
     lines.truncate(MAX_OCCURRENCE_LINES);
     Occurrence {
         lines,
         line_count,
         exception_lines: ExceptionLines::Fetched,
+        final_exception_line,
         ..occurrence.clone()
     }
 }
@@ -129,6 +167,32 @@ fn text_of(body: LineBody) -> UntrustedText {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[rstest::rstest]
+    #[case::not_gke(
+        MissingReason::NotGkeContainer,
+        "hub looks for these lines only in GKE container logs."
+    )]
+    #[case::over_limit(
+        MissingReason::OverWindowLimit { max: 40 },
+        "hub looks for these lines for at most 40 occurrences a query each pass."
+    )]
+    #[case::read_failed(MissingReason::ReadFailed, "the read for these lines failed.")]
+    #[case::read_capped(
+        MissingReason::ReadCapped,
+        "the read for these lines reached its cap without reaching this occurrence."
+    )]
+    #[case::own_lines(
+        MissingReason::OwnLinesNotInRead,
+        "the read for these lines did not return this occurrence."
+    )]
+    #[case::exception(
+        MissingReason::ExceptionNotInRead,
+        "the read for these lines found no line naming the exception."
+    )]
+    fn each_reason_reads_as_one_sentence(#[case] reason: MissingReason, #[case] expected: &str) {
+        assert_eq!(reason.to_string(), expected);
+    }
     use crate::monitoring::logs::entries::StreamKey;
 
     fn at(micros: i64) -> DateTime<Utc> {
@@ -152,6 +216,12 @@ mod tests {
             line_count: lines.len(),
             record_message: None,
             exception_lines: ExceptionLines::InRead,
+            final_exception_line: crate::monitoring::logs::occurrences::final_exception_line(
+                &lines
+                    .iter()
+                    .map(|l| UntrustedText::new(*l))
+                    .collect::<Vec<_>>(),
+            ),
         }
     }
 

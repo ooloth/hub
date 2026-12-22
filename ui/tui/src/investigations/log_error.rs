@@ -136,7 +136,9 @@ fn example(occurrence: &Occurrence) -> serde_json::Value {
             ExceptionLines::Fetched => {
                 serde_json::json!("fetched from the log GKE writes them to apart from the traceback")
             }
-            ExceptionLines::Unavailable { reason } => serde_json::json!({ "missing": reason }),
+            ExceptionLines::Unavailable { reason } => {
+                serde_json::json!({ "missing": reason.to_string() })
+            }
         },
         "lines": lines,
     })

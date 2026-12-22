@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::sources::{gather, Gathered, Source, SourceAnswer};
+use crate::sources::{gather, Gathered, Source, SourceAnswer, SourceError};
 use domain::known_secrets::KnownSecrets;
 use domain::source_failure::SourceFailure;
 use domain::source_outcomes::SourceOutcomes;
@@ -35,7 +35,16 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 33;
+pub const SCHEMA_VERSION: i32 = 36;
+
+/// How long every repository's GitHub issues have to be read: inside [`SOURCE_TIMEOUT`], so the
+/// source always answers in time to name each repository that ran out of time.
+const ISSUE_READ_DEADLINE: Duration = Duration::from_secs(50);
+
+const _: () = assert!(
+    ISSUE_READ_DEADLINE.as_secs() < SOURCE_TIMEOUT.as_secs(),
+    "a repository runs out of time before the source does, so the source can name it"
+);
 
 /// A single signal from any source, as stored in the unified status list.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -257,8 +266,25 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
             errors,
             unknown_authors,
         },
-        sources: SourceOutcomes::new(answered, failures).with_notes(notes),
+        sources: SourceOutcomes::new(answered, failures).with_notes(
+            notes
+                .into_iter()
+                .map(|note| note.redacted(secrets))
+                .collect(),
+        ),
     }
+}
+
+/// The source that runs one environment's GCP log queries, with the notes of what it recovered from.
+fn gcp_source(env: domain::monitoring::queries::gcp::GcpEnv) -> Source {
+    let name = format!("gcp ({} · {})", env.project, env.env);
+    Source::new(name, async move {
+        let found = crate::monitoring::gcp_logs::run(&env).await?;
+        Ok(SourceAnswer::Own {
+            items: found.kinds.into_iter().map(StatusItem::LogError).collect(),
+            notes: found.notes,
+        })
+    })
 }
 
 /// Every source a refresh asks, named as its failure would be reported, in report order.
@@ -282,8 +308,10 @@ fn sources(params: StatusParams) -> Vec<Source> {
 
     let (token, repos, user) = (github_token.clone(), issue_repos, github_username.clone());
     sources.push(Source::new("github issues", async move {
-        let issues = clients::github::issues(token.expose_secret(), &repos, &user).await?;
-        Ok(answer(issues.into_iter().map(StatusItem::Issue)))
+        let read =
+            clients::github::issues(token.expose_secret(), &repos, &user, ISSUE_READ_DEADLINE)
+                .await;
+        Ok(github_issues_answer(&repos, read))
     }));
 
     let (token, repos, user) = (
@@ -354,13 +382,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         }));
     }
 
-    for env in gcp_envs {
-        let name = format!("gcp ({} · {})", env.project, env.env);
-        sources.push(Source::new(name, async move {
-            let entries = crate::monitoring::gcp_logs::run(&env).await?;
-            Ok(answer(entries.into_iter().map(StatusItem::LogError)))
-        }));
-    }
+    sources.extend(gcp_envs.into_iter().map(gcp_source));
 
     // Source names inside the private workflows come from their own results, not hub's code.
     #[cfg(feature = "private")]
@@ -370,6 +392,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
             items: result.items,
             answered: result.answered,
             failed: result.failures,
+            notes: vec![],
         })
     }));
     #[cfg(not(feature = "private"))]
@@ -462,6 +485,82 @@ fn jira_notes(recovered: &clients::jira::Recovered) -> Vec<String> {
         format!("{count} {noun} {what}")
     })
     .collect()
+}
+
+/// The `github issues` source's answer: one source inside it per repository, named
+/// `github issues (owner/repo)`, so one repository that fails is named and the others still show.
+fn github_issues_answer(repos: &[String], read: clients::github::IssueRead) -> SourceAnswer {
+    let name = |repo: &str| format!("github issues ({repo})");
+    let failed: Vec<SourceError> = read
+        .failed
+        .into_iter()
+        .map(|failure| SourceError::new(name(&failure.repo), failure.error))
+        .collect();
+    let answered = repos
+        .iter()
+        .map(|repo| name(repo))
+        .filter(|repo| !failed.iter().any(|failure| &failure.source == repo))
+        .collect();
+    SourceAnswer::Several {
+        notes: github_issue_notes(&read.recovered),
+        items: read.issues.into_iter().map(StatusItem::Issue).collect(),
+        answered,
+        failed,
+    }
+}
+
+/// What the GitHub issue read recovered from, one note per fault.
+fn github_issue_notes(recovered: &clients::github::Recovered) -> Vec<String> {
+    let clients::github::Recovered {
+        duplicates,
+        page_errors,
+        unreadable_issues,
+        renamed,
+        contradictory_counts,
+    } = recovered;
+    let mut notes = Vec::new();
+    match duplicates {
+        0 => {}
+        1 => notes.push("1 issue listed more than once, kept once".to_string()),
+        n => notes.push(format!("{n} issues listed more than once, kept once")),
+    }
+    for errors in page_errors {
+        let first = match errors.messages.first() {
+            Some(message) => message.as_str(),
+            None => "",
+        };
+        let count = match errors.messages.len() {
+            1 => "an error".to_string(),
+            n => format!("{n} errors"),
+        };
+        notes.push(format!(
+            "GitHub reported {count} beside page {} of {}'s issues ({first})",
+            errors.page, errors.repo
+        ));
+    }
+    for issues in unreadable_issues {
+        let count = match issues.count {
+            1 => "1 issue".to_string(),
+            n => format!("{n} issues"),
+        };
+        notes.push(format!(
+            "GitHub sent {count} in {} it could not read",
+            issues.repo
+        ));
+    }
+    for rename in renamed {
+        notes.push(format!(
+            "{old} is now {new} on GitHub; hub.toml still names {old}",
+            old = rename.configured,
+            new = rename.on_github
+        ));
+    }
+    for issue in contradictory_counts {
+        notes.push(format!(
+            "{issue} reports more completed sub-issues than it has, so it counts as having none open"
+        ));
+    }
+    notes
 }
 
 /// A source's own answer, holding `items`.
@@ -576,6 +675,75 @@ mod tests {
     }
 
     #[test]
+    fn a_github_issue_read_that_recovered_from_nothing_leaves_no_note() {
+        assert_eq!(
+            github_issue_notes(&clients::github::Recovered::default()),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn each_fault_a_github_issue_read_recovered_from_is_a_note_naming_where() {
+        let repo = |name: &str| {
+            let (owner, name) = name.split_once('/').unwrap();
+            domain::RepoSlug::new(owner, name)
+        };
+        let notes = github_issue_notes(&clients::github::Recovered {
+            duplicates: 2,
+            page_errors: vec![clients::github::PageErrors {
+                repo: repo("o/r"),
+                page: 3,
+                messages: vec!["SAML".to_string(), "other".to_string()],
+            }],
+            unreadable_issues: vec![clients::github::UnreadableIssues {
+                repo: repo("o/r"),
+                count: 1,
+            }],
+            renamed: vec![clients::github::Renamed {
+                configured: repo("o/old"),
+                on_github: repo("o/new"),
+            }],
+            contradictory_counts: vec![domain::goals::IssueRef::GitHub {
+                repo: repo("o/r"),
+                number: 12,
+            }],
+        });
+        assert_eq!(
+            notes,
+            vec![
+                "2 issues listed more than once, kept once",
+                "GitHub reported 2 errors beside page 3 of o/r's issues (SAML)",
+                "GitHub sent 1 issue in o/r it could not read",
+                "o/old is now o/new on GitHub; hub.toml still names o/old",
+                "o/r#12 reports more completed sub-issues than it has, so it counts as having none open",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_github_issue_read_names_each_repository_that_failed_and_each_that_answered() {
+        let read = clients::github::IssueRead {
+            failed: vec![clients::github::RepoFailure {
+                repo: "o/a".to_string(),
+                error: anyhow::anyhow!("refused"),
+            }],
+            ..clients::github::IssueRead::default()
+        };
+        let SourceAnswer::Several {
+            answered, failed, ..
+        } = github_issues_answer(&["o/a".to_string(), "o/b".to_string()], read)
+        else {
+            panic!("the github issues source answers for each repository");
+        };
+        assert_eq!(answered, vec!["github issues (o/b)"]);
+        let failed: Vec<String> = failed
+            .iter()
+            .map(|failure| format!("{}: {}", failure.source, failure.error))
+            .collect();
+        assert_eq!(failed, vec!["github issues (o/a): refused"]);
+    }
+
+    #[test]
     fn the_jira_client_gives_up_before_the_refresh_gives_up_on_it() {
         assert!(clients::jira::DEADLINE < SOURCE_TIMEOUT);
     }
@@ -598,6 +766,28 @@ mod tests {
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
 
         assert_eq!(refresh.sources.notes(), [done_note()]);
+    }
+
+    #[test]
+    fn a_note_quoting_a_credential_reaches_the_refresh_without_it() {
+        let gathered = Gathered {
+            answered: vec!["gcp (shop · prod)".to_string()],
+            notes: vec![domain::source_note::SourceNote {
+                source: "gcp (shop · prod)".to_string(),
+                note: "the read for exception lines of \"errors\" failed: token sk-test-9 refused"
+                    .to_string(),
+            }],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(gathered, &KnownSecrets::new(["sk-test-9".to_string()]));
+
+        let note = refresh.sources.notes()[0].to_string();
+        assert!(!note.contains("sk-test-9"), "{note}");
+        assert!(
+            note.starts_with("gcp (shop · prod): the read for exception lines"),
+            "{note}"
+        );
     }
 
     fn jira_item(assignee: domain::JiraAssignee) -> StatusItem {
@@ -1015,7 +1205,14 @@ mod tests {
             ],
             line_count: 2,
             record_message: None,
-            exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            exception_lines:
+                domain::monitoring::logs::exception_lines::ExceptionLines::Unavailable {
+                    reason:
+                        domain::monitoring::logs::exception_lines::MissingReason::OverWindowLimit {
+                            max: 40,
+                        },
+                },
+            final_exception_line: Some(domain::UntrustedText::new("ConnectionError: refused")),
         };
         let tally = domain::monitoring::logs::tally::tally(
             vec![example],
@@ -1058,6 +1255,22 @@ mod tests {
                 urgency: Urgency::Low,
                 labels: vec!["bug".to_string()],
                 body: Some("the issue body".to_string()),
+                relations: domain::goals::Relations {
+                    ancestors: vec![domain::goals::Ancestor {
+                        issue: domain::goals::IssueRef::GitHub {
+                            repo: repo.clone(),
+                            number: 3,
+                        },
+                        state: domain::goals::IssueState::Open,
+                        open_blockers: 1,
+                    }],
+                    open_sub_issues: 1,
+                    open_blockers: 2,
+                    sub_issue_order: vec![domain::goals::IssueRef::GitHub {
+                        repo: repo.clone(),
+                        number: 9,
+                    }],
+                },
             }),
             StatusItem::Ci(CiFailure {
                 repo: repo.clone(),

@@ -103,7 +103,12 @@ pub(super) fn new_window(
     )
     .context("failed to start tmux new-window")?;
     if !out.status.success() {
-        bail!("tmux new-window failed for {name} with {}", out.status);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        bail!(
+            "tmux new-window failed for {name} with {}: {}",
+            out.status,
+            stderr.trim()
+        );
     }
     Ok(())
 }

@@ -30,16 +30,14 @@ hub/ui/tui/src/private       →  hub-private/ui/tui/src/
 hub/hub.toml                 →  hub-private/devices/<device>.toml
 ```
 
-On the home laptop it also links the one device-specific investigation module:
+On the home laptop it also links the one device-specific investigation module and its prompt:
 
 ```
 hub/ui/tui/src/investigations/media.rs  →  hub-private/ui/tui/src/investigations/media.rs
+hub/prompts/investigations/media.md     →  hub-private/prompts/media-investigate.md
 ```
 
-The prompt that module loads is a symlink tracked in hub,
-`hub/prompts/investigations/media.md → ../../../hub-private/prompts/media-investigate.md`.
-Git stores only the target path, so the prompt text stays in hub-private, and the link resolves
-wherever hub-private is checked out beside hub.
+The second link is the prompt that module loads.
 
 **A device-specific module has a tracked stub, selected by a cargo feature.** The `media` feature
 on `hub-tui` compiles the real `media.rs`. Every other `private` build compiles
@@ -51,9 +49,9 @@ The stub has to keep matching the real signature, and `just lint` checks that by
 configuration the checkout can build. See
 [the invariant](../invariants/hub-builds-with-and-without-each-private-module.md).
 
-When adding a new device-specific module, add its link to `scripts/src/setup_private.rs` and
-`.gitignore`, a feature to select it, a tracked stub, and a configuration in
-`scripts/src/lint_configurations.rs`.
+When adding a new device-specific module, add its links, the module's and any prompt it loads, to
+`scripts/src/setup_private.rs` and `.gitignore`, a feature to select it, a tracked stub, and a
+configuration in `scripts/src/lint_configurations.rs`.
 
 All of these are gitignored in hub, so none of the symlinks are ever committed
 to the public repo.
@@ -84,17 +82,11 @@ automatically to every `cargo` invocation. You never need to remember to pass it
 The same detection adds `hub-tui/media` when the home laptop's `media.rs` link exists. See
 `_features` in the justfile.
 
-`clients`, `workflows` and `ui/tui` gate a `private` module behind the feature:
-
-```rust
-// clients/src/lib.rs and workflows/src/lib.rs
-#[cfg(feature = "private")]
-pub mod private;
-
-// ui/tui/src/main.rs
-#[cfg(feature = "private")]
-mod private;
-```
+`clients`, `workflows` and `ui/tui` gate a `private` module behind the feature, in
+`clients/src/lib.rs`, `workflows/src/lib.rs` and `ui/tui/src/main.rs`. Each declaration also
+carries `#[rustfmt::skip]`: rustfmt opens a module's file whatever the features, so without the
+skip `cargo fmt --check` fails in any checkout without hub-private linked. hub-private checks the
+formatting of its own files with a pre-commit hook.
 
 `hub-private/clients/src/` is the `private` module for `clients`; it re-exports individual
 clients as sub-modules. Same pattern for `workflows` and `ui/tui`. `daemon` has no `private`

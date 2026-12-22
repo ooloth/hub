@@ -25,9 +25,11 @@ pub(crate) fn params(config: &config::Config) -> StatusParams {
 /// Asks every configured source once and merges the answers.
 ///
 /// This takes no database handle on purpose. `rusqlite::Connection` is not
-/// `Sync`, so holding one across this await makes the surrounding future
-/// non-`Send` and unspawnable, which the interval loop and the socket server
-/// will both need. Open the connection after the fetch returns.
+/// `Sync`, so holding one across this await would make the surrounding future
+/// non-`Send`, and a pass could then never run on a task of its own. The
+/// interval loop awaits each pass on the main task, so nothing spawns one
+/// today; the rule keeps spawning possible for however the TUI comes to ask
+/// for a pass. Open the connection after the fetch returns.
 ///
 /// # Errors
 /// Returns an error if the refresh cannot be run at all. Individual source

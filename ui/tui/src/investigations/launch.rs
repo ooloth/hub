@@ -76,15 +76,16 @@ pub(crate) struct LaunchConfig {
 ///
 /// | Scenario                                                  | Variant to use   |
 /// |-----------------------------------------------------------|------------------|
-/// | Any investigation in a repository (CI, issue, security, Loki, GCP) | `EphemeralFresh` |
+/// | Any session in a repository that is not about one pull request | `EphemeralFresh` |
 /// | PR-specific code (review, fix, ask)                       | `PullRequest`    |
 /// | No repository needed (media blocked)                      | `CurrentDir`     |
 pub(crate) enum WorktreeSpec {
     /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk, which the
     /// background refresh never touches. Removed when the session exits unless something in it
     /// would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`).
-    /// Files git ignores are not kept. Every investigation in a repository but a pull request's
-    /// uses it, because any of them can end in a fix.
+    /// Files git ignores are not kept. Every session in a repository that is not about one pull
+    /// request uses it, because an investigation can end in a fix and a goal's session reads the
+    /// code its steps touch.
     EphemeralFresh { project: config::Project },
     /// Create or reuse a persistent PR worktree.
     PullRequest {

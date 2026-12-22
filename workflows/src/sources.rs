@@ -27,10 +27,8 @@ pub(crate) enum SourceAnswer {
         /// The authors GitHub has no account for, empty when it knows every one.
         unknown_authors: Vec<domain::AuthorLogin>,
     },
-    /// The source runs several sources inside it, each of which answered or failed on its own.
-    /// The private workflows name only the sources inside them.
-    // Only the private workflows answer this way, so a build without them never constructs it.
-    #[cfg_attr(not(feature = "private"), allow(dead_code))]
+    /// The source runs several sources inside it, each of which answered or failed on its own,
+    /// such as one per repository. It names only the sources inside it.
     Several {
         /// The signals from the sources inside it that answered.
         items: Vec<StatusItem>,
@@ -38,6 +36,9 @@ pub(crate) enum SourceAnswer {
         answered: Vec<String>,
         /// The sources inside it that failed, with what each failed with.
         failed: Vec<SourceError>,
+        /// What the sources inside it recovered from, each in a few words; empty when nothing went
+        /// wrong. The refresh records them under this source's own name.
+        notes: Vec<String>,
     },
 }
 
@@ -142,8 +143,15 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
                 items,
                 answered,
                 failed,
+                notes,
             })) => {
                 gathered.items.extend(items);
+                gathered.notes.extend(notes.into_iter().map(|note| {
+                    domain::source_note::SourceNote {
+                        source: name.clone(),
+                        note,
+                    }
+                }));
                 gathered.answered.extend(answered);
                 gathered.errors.extend(failed);
             }
@@ -265,6 +273,7 @@ mod tests {
                         "inner source",
                         anyhow::anyhow!("connection refused"),
                     )],
+                    notes: vec![],
                 })
             }),
         ];
@@ -323,6 +332,7 @@ mod tests {
                 items: vec![],
                 answered: vec!["inner one".to_string()],
                 failed: vec![SourceError::new("inner two", anyhow::anyhow!("down"))],
+                notes: vec![],
             })
         })];
 
@@ -351,6 +361,28 @@ mod tests {
             vec![domain::source_note::SourceNote {
                 source: "jira issues (PROJ)".to_string(),
                 note: "1 issue done, left out".to_string(),
+            }]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn notes_from_a_source_running_several_come_through_under_its_own_name() {
+        let sources = vec![Source::new("github issues", async {
+            Ok(SourceAnswer::Several {
+                items: vec![],
+                answered: vec!["github issues (o/r)".to_string()],
+                failed: vec![],
+                notes: vec!["1 issue listed more than once, kept once".to_string()],
+            })
+        })];
+
+        let gathered = gather(sources, LIMIT).await;
+
+        assert_eq!(
+            gathered.notes,
+            vec![domain::source_note::SourceNote {
+                source: "github issues".to_string(),
+                note: "1 issue listed more than once, kept once".to_string(),
             }]
         );
     }
