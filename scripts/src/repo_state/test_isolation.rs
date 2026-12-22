@@ -27,9 +27,11 @@ fn recipe_body(justfile: &str, name: &str) -> Option<String> {
     )
 }
 
+// No case here can be named `test`: rstest 0.29.1 takes `#[case::test(…)]` for a test attribute
+// such as `#[tokio::test]`, adds no `#[test]` of its own, and none of the cases run.
 #[rstest]
-#[case::test("test")]
-#[case::test_update("test-update")]
+#[case::test_recipe("test")]
+#[case::test_update_recipe("test-update")]
 fn every_test_recipe_clears_the_git_environment_before_running_the_tests(#[case] recipe: &str) {
     let justfile = std::fs::read_to_string(repo_root().join("justfile")).unwrap();
 
