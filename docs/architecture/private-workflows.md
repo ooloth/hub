@@ -49,9 +49,9 @@ The stub has to keep matching the real signature, and `just lint` checks that by
 configuration the checkout can build. See
 [the invariant](../invariants/hub-builds-with-and-without-each-private-module.md).
 
-When adding a new device-specific module, add its link to `scripts/src/setup_private.rs` and
-`.gitignore`, a feature to select it, a tracked stub, and a configuration in
-`scripts/src/lint_configurations.rs`.
+When adding a new device-specific module, add its links, the module's and any prompt it loads, to
+`scripts/src/setup_private.rs` and `.gitignore`, a feature to select it, a tracked stub, and a
+configuration in `scripts/src/lint_configurations.rs`.
 
 All of these are gitignored in hub, so none of the symlinks are ever committed
 to the public repo.

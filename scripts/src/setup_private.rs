@@ -34,7 +34,7 @@ pub(crate) enum LinkOutcome {
     Blocked,
 }
 
-/// The only device whose checkout also links the media investigation module.
+/// The only device whose checkout also links the media investigation module and its prompt.
 const MEDIA_DEVICE: &str = "home-laptop";
 
 /// `hub_private` made absolute against `root` and resolved, or an error naming where it looked.
