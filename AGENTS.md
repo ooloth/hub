@@ -439,7 +439,7 @@ builds it.
 | Doc                                      | Covers                                                                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `docs/vision.md`                         | **Read this first** — the why; the trust-building flywheel; what we are and are not building                      |
-| `docs/architecture/worktrees.md`         | PR investigation worktrees — read before touching `workflows/src/fetch.rs`                                        |
+| `docs/architecture/worktrees.md`         | PR investigation worktrees — read before touching `workflows/src/fetch.rs` or `workflows/src/fetch/`              |
 | `docs/architecture/secrets.md`           | 1Password → op read → Secret<String> model                                                                        |
 | `docs/architecture/private-workflows.md` | Two-repo model for private workflows                                                                              |
 | `docs/questions/`                        | Open design questions, one per file                                                                               |

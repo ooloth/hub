@@ -22,7 +22,8 @@ pub(crate) enum PressStart {
 /// still find one).
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum PressRecording {
-    /// `investigations::pr::review_record` records no row for this press, so nothing is recorded.
+    /// `investigations::pr::review_record` gives no row for this press, such as when it isn't for a
+    /// pending `review-code` request or its repository name doesn't parse, so nothing is recorded.
     NoRecord,
     /// The `agent_sessions` table has another shape than this build writes, so the session opens
     /// unrecorded.

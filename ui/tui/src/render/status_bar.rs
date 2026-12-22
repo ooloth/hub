@@ -293,7 +293,7 @@ fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
     match mode {
         domain::AutoReviewMode::Paused(reason) => Some(format!("! auto-review paused: {reason}")),
         domain::AutoReviewMode::Off(domain::OffReason::DevProfile) => {
-            Some("auto-review off on the dev profile (HUB_AUTO_REVIEW=1 starts them)".to_string())
+            Some("auto-review off on dev (HUB_AUTO_REVIEW=1)".to_string())
         }
         domain::AutoReviewMode::Off(domain::OffReason::TurnedOff) => {
             Some("! auto-review off: HUB_AUTO_REVIEW=0".to_string())
@@ -412,7 +412,7 @@ mod auto_review_warning_tests {
     #[case::no_repository(AutoReviewMode::Off(OffReason::NoRepository), None)]
     #[case::the_dev_profile(
         AutoReviewMode::Off(OffReason::DevProfile),
-        Some("auto-review off on the dev profile (HUB_AUTO_REVIEW=1 starts them)")
+        Some("auto-review off on dev (HUB_AUTO_REVIEW=1)")
     )]
     #[case::turned_off(
         AutoReviewMode::Off(OffReason::TurnedOff),
