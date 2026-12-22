@@ -43,8 +43,8 @@ Two observations decide it:
 
 Sequencing matters more than the spike's result. Decisions 021 and 022 are not fully built: the
 daemon exists and writes the cache, but the TUI still fetches and writes its own cache. A spike
-run before the TUI stops fetching measures
-code whose shape is about to change, and a port started before it lands ports it twice.
+run before the TUI stops fetching measures code whose shape is about to change, and a port started
+before then ports it twice.
 
 ## Resolves into
 
