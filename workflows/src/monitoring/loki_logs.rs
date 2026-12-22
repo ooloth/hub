@@ -1,8 +1,9 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use domain::monitoring::error_kind::{LogErrorKind, LogOrigin};
-use domain::monitoring::logs::entries::{Coverage, LineBody, LogLine, StreamKey};
-use domain::monitoring::logs::occurrences::{assemble, Occurrence};
+use domain::monitoring::logs::cut_off::cut_off_by_the_read;
+use domain::monitoring::logs::entries::{LineBody, LogLine, StreamKey};
+use domain::monitoring::logs::occurrences::assemble;
 use domain::monitoring::logs::tally::tally;
 use domain::monitoring::queries::loki::{LokiEnv, LokiQuery};
 use domain::{UntrustedText, Urgency};
@@ -56,7 +57,7 @@ fn kinds_found(
         .collect();
     let occurrences = assemble(lines)
         .into_iter()
-        .filter(|o| !cut_off_by_the_cap(o, read.coverage))
+        .filter(|o| !cut_off_by_the_read(o, read.coverage))
         .collect();
     tally(occurrences, read.coverage)
         .into_iter()
@@ -74,17 +75,6 @@ fn kinds_found(
             coverage: read.coverage,
         })
         .collect()
-}
-
-/// Whether `occurrence` is the end of an error whose start was older than the oldest line a
-/// capped read reached. Named from a stray source line, it would be a kind of its own.
-fn cut_off_by_the_cap(occurrence: &Occurrence, coverage: Coverage) -> bool {
-    match coverage {
-        Coverage::Complete => false,
-        Coverage::Capped { oldest_read } => {
-            occurrence.first_at == oldest_read && occurrence.starts_partway()
-        }
-    }
 }
 
 /// What a line says. A message found in the configured stream label, the configured field of a
@@ -121,12 +111,23 @@ const STRUCTLOG_LEVELS: [&str; 7] = [
     "exception",
 ];
 
+/// The most bytes between a `[` and its `]` that can hold a structlog level: the longest level,
+/// `exception`, is 9 and structlog pads to it, so 16 leaves room for a little more padding.
+const MAX_LEVEL_BRACKET_WIDTH: usize = 16;
+
 /// The message after a structlog console line's `[level  ]`, when the line has one. A bracket that
 /// holds anything else, such as `[Errno 111]` or `d["k"]`, is part of the text.
+///
+/// Each `[` is followed for at most `MAX_LEVEL_BRACKET_WIDTH` bytes, so a line costs time linear
+/// in its length however many brackets it holds.
 fn after_structlog_level(line: &str) -> Option<&str> {
     line.match_indices('[').find_map(|(open, _)| {
         let rest = line.get(open + 1..)?;
-        let (inside, after) = rest.split_once("] ")?;
+        let window = rest
+            .as_bytes()
+            .get(..rest.len().min(MAX_LEVEL_BRACKET_WIDTH + 2))?;
+        let close = window.windows(2).position(|pair| pair == b"] ")?;
+        let (inside, after) = (rest.get(..close)?, rest.get(close + 2..)?);
         let level = inside.trim_end();
         let is_level = STRUCTLOG_LEVELS.contains(&level);
         let message = after.trim_start();
@@ -165,6 +166,8 @@ fn percent_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::monitoring::logs::entries::Coverage;
+    use proptest::strategy::Strategy as _;
     use rstest::rstest;
     use std::collections::HashMap;
 
@@ -220,6 +223,36 @@ mod tests {
 
     fn at_ns(seconds_before_now: i64, micros: i64) -> i64 {
         (now().timestamp() - seconds_before_now) * 1_000_000_000 + micros * 1_000
+    }
+
+    /// One pod holds the oldest line a capped read reached, and another pod's traceback
+    /// started before it, so the read holds only that traceback's last lines.
+    #[test]
+    fn a_traceback_the_cap_cut_through_in_another_stream_is_not_a_kind() {
+        let line = |pod: &str, ns: i64, text: &str| clients::loki::LogEntry {
+            timestamp_ns: ns,
+            line: text.to_string(),
+            labels: HashMap::from([("pod".to_string(), pod.to_string())]),
+        };
+        let oldest = at_ns(60, 0);
+        let entries = vec![
+            line("pod-a", at_ns(10, 0), "worker started"),
+            line("pod-b", oldest + 300_000, "ValueError: bad"),
+            line("pod-b", oldest + 200_000, "    raise ValueError(\"bad\")"),
+            line("pod-b", oldest + 100_000, "  File \"b.py\", line 2, in g"),
+            line("pod-a", oldest, "cache warmed"),
+        ];
+        let read = clients::loki::LokiRead {
+            entries,
+            coverage: Coverage::Capped {
+                oldest_read: DateTime::from_timestamp_nanos(oldest),
+            },
+        };
+
+        let kinds = kinds_found(&env(), &query("message"), &read, "", now());
+
+        let names: Vec<&str> = kinds.iter().map(|k| k.tally.name.text().expose()).collect();
+        assert_eq!(names, vec!["worker started", "cache warmed"]);
     }
 
     /// A Python traceback a container wrote to Loki one line at a time, newest first as Loki
@@ -365,6 +398,69 @@ mod tests {
     ) {
         let kinds = kinds_in(vec![make_entry(labels, line)], message_field);
         assert_eq!(kinds[0].tally.name.text().expose(), expected);
+    }
+
+    /// The unbounded form of the check, which the property test compares the bounded one with: it
+    /// searches the rest of the line for the closing bracket after every `[`.
+    fn after_structlog_level_unbounded(line: &str) -> Option<&str> {
+        line.match_indices('[').find_map(|(open, _)| {
+            let rest = line.get(open + 1..)?;
+            let (inside, after) = rest.split_once("] ")?;
+            let level = inside.trim_end();
+            let is_level = STRUCTLOG_LEVELS.contains(&level);
+            let message = after.trim_start();
+            (is_level && !message.is_empty()).then_some(message)
+        })
+    }
+
+    #[test]
+    fn a_level_bracket_after_another_bracket_is_found() {
+        assert_eq!(
+            after_structlog_level("[2026-12-18 09:00:00] [error    ] refused"),
+            Some("refused")
+        );
+    }
+
+    #[test]
+    fn a_line_made_of_brackets_is_checked_in_time_linear_in_its_length() {
+        let line = "[".repeat(64 * 1024);
+        let started = std::time::Instant::now();
+
+        assert_eq!(after_structlog_level(&line), None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    proptest::proptest! {
+        /// Lines built from words, brackets, levels and padding, so level brackets, near misses
+        /// and stray brackets fall in every order.
+        #[test]
+        fn the_bounded_check_finds_what_the_unbounded_one_did(
+            parts in proptest::collection::vec(
+                proptest::prop_oneof![
+                    proptest::sample::select(STRUCTLOG_LEVELS.to_vec()).prop_map(str::to_string),
+                    proptest::sample::select(vec!["[", "]", "] ", " ", "Errno 111", "d[\"k\"]", "msg"])
+                        .prop_map(str::to_string),
+                    (0_usize..12).prop_map(|n| " ".repeat(n)),
+                ],
+                0..20,
+            ),
+        ) {
+            let line = parts.concat();
+            let fits = line.match_indices('[').all(|(open, _)| {
+                line[open + 1..]
+                    .find("] ")
+                    .is_none_or(|close| close <= MAX_LEVEL_BRACKET_WIDTH)
+            });
+            proptest::prop_assume!(fits);
+            proptest::prop_assert_eq!(
+                after_structlog_level(&line),
+                after_structlog_level_unbounded(&line)
+            );
+        }
     }
 
     #[test]

@@ -13,10 +13,12 @@ pub struct KindName(UntrustedText);
 impl KindName {
     /// The name of `occurrence`.
     ///
-    /// A structured record is named by its message. A message logged before a traceback names it. A traceback written with no message is
-    /// named by its last exception line, the outermost exception in its chain, or by its first
-    /// line when no exception line reached the log. A Python warning drops the file and line it
-    /// was raised at, so it reads `DeprecationWarning: …`.
+    /// A structured record is named by its message, and a message logged before a traceback names
+    /// it. A traceback written with no message, or the rest of one whose first line is missing, is
+    /// named by the line naming the exception it ends in, the outermost in its chain. When that
+    /// line never reached the log, it is named by the last exception line it does hold, or by its
+    /// first line. A Python warning drops the file and line it was raised at, so it reads
+    /// `DeprecationWarning: …`.
     #[must_use]
     pub fn of(occurrence: &Occurrence) -> Self {
         if let Some(message) = &occurrence.record_message {
@@ -27,8 +29,13 @@ impl KindName {
             .first()
             .and_then(|text| text.expose().lines().next())
             .unwrap_or("");
-        let name = if head.starts_with("Traceback (most recent call last):") {
-            last_exception_line(occurrence).unwrap_or(head)
+        let is_traceback =
+            head.starts_with("Traceback (most recent call last):") || head.starts_with("  File \"");
+        let name = if is_traceback {
+            match &occurrence.final_exception_line {
+                Some(line) => return Self(line.clone()),
+                None => last_exception_line(occurrence).unwrap_or(head),
+            }
         } else {
             without_warning_location(head)
         };
@@ -87,10 +94,11 @@ fn without_warning_location(line: &str) -> &str {
 /// Which kind an occurrence is: its name with the values that change from one occurrence to the
 /// next replaced by a placeholder.
 ///
-/// A value is a run of letters and digits made only of hexadecimal digits with at least one digit
-/// among them, which covers numbers, ids and hashes, or such a run written with a `0x` prefix.
-/// Values joined by `.`, `:` or `-`, such as an IP address and port or a UUID, are one value.
-/// Words, even ones spelled with the letters a to f, are kept, so names that differ in a word are
+/// A value is a run of letters and digits with at least one digit in it, such as a number, a
+/// duration, an id, a hash or part of a timestamp. Values joined by `.`, `:` or `-` are one value,
+/// and so is a run of the letters a to f, in either case, joined to a value that way, as a UUID's
+/// segment can be.
+/// A run of letters standing alone is a word and is kept, so names that differ in a word are
 /// different kinds.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -127,33 +135,26 @@ impl KindSignature {
 }
 
 /// Adds `token` to `signature`. A value that follows another value across a `.`, `:` or `-` is
-/// part of it, so an address, a version or a UUID becomes one placeholder whatever its shape.
+/// part of it, so an address, a timestamp or a UUID becomes one placeholder.
 fn push_token(signature: &mut String, token: &str) {
-    if !is_value(token) {
-        signature.push_str(token);
-        return;
-    }
-    let joins_previous_value = [".", ":", "-"]
-        .iter()
-        .any(|separator| signature.ends_with(&format!("{PLACEHOLDER}{separator}")));
-    if joins_previous_value {
-        let _ = signature.pop();
-    } else {
-        signature.push_str(PLACEHOLDER);
+    let joins_previous_value = signature
+        .strip_suffix(['.', ':', '-'])
+        .is_some_and(|rest| rest.ends_with(PLACEHOLDER));
+    let is_hex_letters = !token.is_empty() && token.chars().all(|c| c.is_ascii_hexdigit());
+    match (
+        is_value(token) || (joins_previous_value && is_hex_letters),
+        joins_previous_value,
+    ) {
+        (false, _) => signature.push_str(token),
+        (true, true) => {
+            let _ = signature.pop();
+        }
+        (true, false) => signature.push_str(PLACEHOLDER),
     }
 }
 
 fn is_value(token: &str) -> bool {
-    let digits = match token
-        .strip_prefix("0x")
-        .or_else(|| token.strip_prefix("0X"))
-    {
-        Some(hex) if !hex.is_empty() => return hex.chars().all(|c| c.is_ascii_hexdigit()),
-        Some(_) | None => token,
-    };
-    !digits.is_empty()
-        && digits.chars().all(|c| c.is_ascii_hexdigit())
-        && digits.chars().any(|c| c.is_ascii_digit())
+    token.chars().any(|c| c.is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -173,6 +174,12 @@ mod tests {
             line_count: lines.len(),
             record_message: None,
             exception_lines: crate::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            final_exception_line: crate::monitoring::logs::occurrences::final_exception_line(
+                &lines
+                    .iter()
+                    .map(|l| UntrustedText::new(*l))
+                    .collect::<Vec<_>>(),
+            ),
         }
     }
 
@@ -205,6 +212,50 @@ mod tests {
             name,
             "requests.exceptions.ConnectionError: Max retries exceeded"
         );
+    }
+
+    fn assembled(lines: &[&str]) -> Occurrence {
+        let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let mut occurrences = crate::monitoring::logs::occurrences::assemble(
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, line)| crate::monitoring::logs::entries::LogLine {
+                    at: at + chrono::Duration::microseconds(i64::try_from(i).unwrap()),
+                    stream: StreamKey::new("pod-a"),
+                    body: crate::monitoring::logs::entries::LineBody::Text(UntrustedText::new(
+                        *line,
+                    )),
+                })
+                .collect(),
+        );
+        assert_eq!(occurrences.len(), 1);
+        occurrences.remove(0)
+    }
+
+    #[test]
+    fn a_traceback_longer_than_the_lines_kept_is_named_by_its_exception() {
+        let mut lines = vec!["Traceback (most recent call last):"];
+        lines.extend(std::iter::repeat_n("  File \"a.py\", line 1, in f", 250));
+        lines.push("ValueError: outermost");
+        let occurrence = assembled(&lines);
+
+        assert_eq!(
+            KindName::of(&occurrence).text().expose(),
+            "ValueError: outermost"
+        );
+        assert!(!occurrence.lacks_exception_line());
+    }
+
+    #[test]
+    fn frames_without_their_traceback_line_are_named_by_their_exception() {
+        let occurrence = assembled(&[
+            "  File \"b.py\", line 2, in g",
+            "    raise ValueError(\"bad\")",
+            "ValueError: bad",
+        ]);
+
+        assert_eq!(KindName::of(&occurrence).text().expose(), "ValueError: bad");
     }
 
     #[test]
@@ -246,6 +297,17 @@ mod tests {
         "job 0b3e1c2d-0000-4abc-9def-123456789abc failed"
     )]
     #[case::a_hex_address("object at 0x7f3a2c", "object at 0xdeadbeef")]
+    #[case::a_duration_in_ms("Slow query took 1532ms", "Slow query took 87ms")]
+    #[case::a_duration_in_s("retry in 30s", "retry in 5s")]
+    #[case::a_timestamp(
+        "Token expired at 2026-12-17T18:00:01Z",
+        "Token expired at 2026-12-18T09:12:44.123456Z"
+    )]
+    #[case::a_pod_name("pod api-7d9f8b6c5-x2k4p failed", "pod api-7d9f8b6c5-q9z1m failed")]
+    #[case::a_uuid_with_a_segment_of_letters(
+        "job 8517a84e-cafe-42f9-a490-88bdca5a90bf failed",
+        "job 0b3e1c2d-0000-4abc-9def-123456789abc failed"
+    )]
     fn names_that_differ_only_in_values_share_a_signature(#[case] a: &str, #[case] b: &str) {
         assert_eq!(signature(a), signature(b));
     }
@@ -260,6 +322,10 @@ mod tests {
     fn value() -> impl Strategy<Value = String> {
         prop_oneof![
             "[0-9]{1,8}",
+            "[0-9]{1,5}(ms|s|m|h|MB|KB)",
+            "20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,6})?Z",
+            "[a-z]{0,3}[0-9][a-z0-9]{0,6}",
+            "[0-9a-f]{7}[0-9]-[a-f]{4}-[0-9a-f]{3}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{11}[0-9]",
             "0x[0-9a-f]{1,12}",
             "[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}",
             "[0-9a-f]{7}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{3}[0-9]-[0-9a-f]{11}[0-9]",

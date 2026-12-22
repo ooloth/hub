@@ -35,7 +35,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 35;
+pub const SCHEMA_VERSION: i32 = 36;
 
 /// How long every repository's GitHub issues have to be read: inside [`SOURCE_TIMEOUT`], so the
 /// source always answers in time to name each repository that ran out of time.
@@ -266,8 +266,25 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
             errors,
             unknown_authors,
         },
-        sources: SourceOutcomes::new(answered, failures).with_notes(notes),
+        sources: SourceOutcomes::new(answered, failures).with_notes(
+            notes
+                .into_iter()
+                .map(|note| note.redacted(secrets))
+                .collect(),
+        ),
     }
+}
+
+/// The source that runs one environment's GCP log queries, with the notes of what it recovered from.
+fn gcp_source(env: domain::monitoring::queries::gcp::GcpEnv) -> Source {
+    let name = format!("gcp ({} · {})", env.project, env.env);
+    Source::new(name, async move {
+        let found = crate::monitoring::gcp_logs::run(&env).await?;
+        Ok(SourceAnswer::Own {
+            items: found.kinds.into_iter().map(StatusItem::LogError).collect(),
+            notes: found.notes,
+        })
+    })
 }
 
 /// Every source a refresh asks, named as its failure would be reported, in report order.
@@ -365,13 +382,7 @@ fn sources(params: StatusParams) -> Vec<Source> {
         }));
     }
 
-    for env in gcp_envs {
-        let name = format!("gcp ({} · {})", env.project, env.env);
-        sources.push(Source::new(name, async move {
-            let entries = crate::monitoring::gcp_logs::run(&env).await?;
-            Ok(answer(entries.into_iter().map(StatusItem::LogError)))
-        }));
-    }
+    sources.extend(gcp_envs.into_iter().map(gcp_source));
 
     // Source names inside the private workflows come from their own results, not hub's code.
     #[cfg(feature = "private")]
@@ -755,6 +766,28 @@ mod tests {
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
 
         assert_eq!(refresh.sources.notes(), [done_note()]);
+    }
+
+    #[test]
+    fn a_note_quoting_a_credential_reaches_the_refresh_without_it() {
+        let gathered = Gathered {
+            answered: vec!["gcp (shop · prod)".to_string()],
+            notes: vec![domain::source_note::SourceNote {
+                source: "gcp (shop · prod)".to_string(),
+                note: "the read for exception lines of \"errors\" failed: token sk-test-9 refused"
+                    .to_string(),
+            }],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(gathered, &KnownSecrets::new(["sk-test-9".to_string()]));
+
+        let note = refresh.sources.notes()[0].to_string();
+        assert!(!note.contains("sk-test-9"), "{note}");
+        assert!(
+            note.starts_with("gcp (shop · prod): the read for exception lines"),
+            "{note}"
+        );
     }
 
     fn jira_item(assignee: domain::JiraAssignee) -> StatusItem {
@@ -1172,7 +1205,14 @@ mod tests {
             ],
             line_count: 2,
             record_message: None,
-            exception_lines: domain::monitoring::logs::exception_lines::ExceptionLines::InRead,
+            exception_lines:
+                domain::monitoring::logs::exception_lines::ExceptionLines::Unavailable {
+                    reason:
+                        domain::monitoring::logs::exception_lines::MissingReason::OverWindowLimit {
+                            max: 40,
+                        },
+                },
+            final_exception_line: Some(domain::UntrustedText::new("ConnectionError: refused")),
         };
         let tally = domain::monitoring::logs::tally::tally(
             vec![example],

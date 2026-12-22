@@ -10,15 +10,15 @@ expression: screen_text(&buf)
 │The query matched more entries than hub reads in a pass, so hub read only the newest, back to 3h ago.                 │
 │Seen 47m ago · 1h ago · 2h ago                                                                                        │
 │                                                                                                                      │
-│Newest occurrence, written as 5 log lines:                                                                            │
-│The lines naming its exception are missing: the read for them failed: gcloud exited with status 1.                    │
+│Newest occurrence, written as 4 log lines:                                                                            │
+│The lines naming its exception are missing: the read for these lines failed.                                          │
 │Exception while exporting Span.                                                                                       │
 │Traceback (most recent call last):                                                                                    │
 │  File "/app/export.py", line 155, in _export                                                                         │
 │    self._exporter.export(                                                                                            │
 │           ^^^^^^^^^^^^^^^^^^^^^^                                                                                     │
 │                                                                                                                      │
-│requests.exceptions.ConnectionError: Max retries exceeded                                                             │
+│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

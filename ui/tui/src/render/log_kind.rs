@@ -101,18 +101,22 @@ fn log_kind_lines(kind: &LogErrorKind, width: usize) -> Vec<Line<'static>> {
 
     let example = kind.tally.examples.newest();
     lines.push(Line::styled(example_heading(example), dim()));
-    match &example.exception_lines {
-        ExceptionLines::InRead => {}
-        ExceptionLines::Fetched => lines.push(Line::styled(
+    let note = match &example.exception_lines {
+        ExceptionLines::InRead => None,
+        ExceptionLines::Fetched => Some(
             "GKE logs the lines naming its exception apart from the traceback; hub fetched them \
-             and put them back.",
-            dim(),
+             and put them back."
+                .to_string(),
+        ),
+        ExceptionLines::Unavailable { reason } => Some(format!(
+            "The lines naming its exception are missing: {reason}"
         )),
-        ExceptionLines::Unavailable { reason } => lines.push(Line::styled(
-            format!("The lines naming its exception are missing: {reason}."),
-            dim(),
-        )),
-    }
+    };
+    lines.extend(
+        note.iter()
+            .flat_map(|note| super::unified::wrap_text(note, width))
+            .map(|line| Line::styled(line, dim())),
+    );
     lines.extend(example_lines(example, width));
     lines
 }

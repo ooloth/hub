@@ -219,7 +219,7 @@ no automatic reviews. To see one, copy `hub.toml` into a `mktemp -d` folder, set
 `auto_review = true` on the `github-prs` workflow of a repository with a pull
 request that asks for your review by name, then run `just build` and, from that
 folder, `HUB_PROFILE=dev HUB_AUTO_REVIEW=1 <repo>/target/debug/hub-tui` in the
-qa tmux session. The session it starts is real: it opens beside the TUI and runs
+loop's `qa` session (`just qa-tmux …`). The session it starts is real: it opens beside the TUI and runs
 `review-code` on that pull request, though its posts and pushes wait for
 approval. Afterwards, close its window and delete its row from the dev database,
 `sqlite3 ~/.hub/dev/hub.db "DELETE FROM agent_sessions WHERE signal =
@@ -247,23 +247,22 @@ takes an exact size.
 **The loop.**
 
 ```bash
-QA="qa-$(basename "$PWD")"                       # a server of this checkout's own
 just build                                        # send-keys races a cargo build
-tmux -L "$QA" new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
-tmux -L "$QA" send-keys -t qa:tui "just tui" Enter
+just qa-tmux new-session -d -s qa -n tui -x 200 -y 50 -c "$PWD"
+just qa-tmux send-keys -t qa:tui "just tui" Enter
 sleep 12                                          # wait for the first render
-tmux -L "$QA" capture-pane -t qa:tui -p
+just qa-tmux capture-pane -t qa:tui -p
 find ~/.hub/repos -mindepth 2 -maxdepth 2 -name 'investigation-*'   # before i, to tell the run's worktree apart
 find /tmp/ -maxdepth 1 -name 'hub-supporting-data-*.json'           # before i, to tell the run's data file apart (/tmp/ keeps its slash: on macOS /tmp is a symlink)
-tmux -L "$QA" send-keys -t qa:tui "i"
+just qa-tmux send-keys -t qa:tui "i"
 sleep 12
-tmux -L "$QA" list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
-tmux -L "$QA" capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
+just qa-tmux list-panes -s -t qa -F '#{window_name} :: #{pane_start_command}'
+just qa-tmux capture-pane -t qa:tui -p | tail -1          # the status bar: nothing new after a launch that worked, the error after one that failed
 ```
 
-Then clean up every time: `tmux -L "$QA" kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch whose window opened in a new
-`investigation-*` worktree always leaves that worktree behind. Remove a worktree or data file
+Then clean up every time: `just qa-tmux kill-server`, then run the two `find` commands again. Killing
+the loop's server ends the investigation before its own cleanup runs, so a launch whose window opened
+in a new `investigation-*` worktree always leaves that worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `target/debug/hub-tui
 remove-worktree-if-unused ~/.hub/repos/<repo> <path>`, which removes it only when nothing in it
 would be lost, and report a worktree it keeps. When
@@ -319,7 +318,7 @@ Clean up in this order, every time:
   `base-index`, 1 on this Mac and 0 in a fresh orb, so the loop names the window instead.
 - **`capture-pane` shows the shell until the TUI enters the alternate screen.**
   An empty-looking capture usually means it has not rendered yet, not that it
-  crashed. Poll `tmux -L "$QA" display-message -p -t qa:tui '#{alternate_on}'` for `1`.
+  crashed. Poll `just qa-tmux display-message -p -t qa:tui '#{alternate_on}'` for `1`.
 - **`op whoami` is not the credentials check.** It reports the CLI session,
   which says `account is not signed in` on a working machine, because the
   1Password desktop app's CLI integration authorises each `op read` on its own
@@ -342,8 +341,8 @@ Clean up in this order, every time:
   Diagnose on this symptom, not on anything `op whoami` says.
 - **You cannot `echo` inside a launched investigation window** — it is running
   Claude Code. Read the prompts off the process instead:
-  `ps -p $(tmux -L "$QA" display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
-  investigation's `@` id from `tmux -L "$QA" list-windows -t qa -F '#{window_id} #{window_name}'`.
+  `ps -p $(just qa-tmux display-message -p -t <window id> '#{pane_pid}') -wwE -o command=`, with the
+  investigation's `@` id from `just qa-tmux list-windows -t qa -F '#{window_id} #{window_name}'`.
 - **`#{pane_start_command}` is the exact command tmux was handed**, which is what
   to assert against when the change affects how an investigation is launched. tmux prints it
   quoted and escaped, starting `"\"\$HUB_LAUNCHER\" --permission-mode auto --strict-mcp-config`.
@@ -365,7 +364,7 @@ Clean up in this order, every time:
   failure of the change. Trusting a repo also loads its `.claude/settings.json`
   hooks in its investigations, so it is the user's call: leave the prompt
   unanswered and report it rather than answering it yourself.
-- **The loop runs its own tmux server, named after the checkout (`-L "$QA"`), because the shared one can be broken and other sessions run the loop too.** A server with a fixed name is one any session's `kill-server` ends, along with every window another session opened on it. A tmux
+- **The loop runs its own tmux server, `just qa-tmux`, named after a hash of the checkout's path, because the shared one can be broken and other sessions run the loop too.** A server with a fixed name is one any session's `kill-server` ends, along with every window another session opened on it, and a recipe keeps the name the same in every command, where a shell variable would be gone by the next one. A tmux
   server keeps the directory it started in. Once that directory is deleted, such as a removed
   worktree, every new window on that server starts in an unreadable directory even with `-c`, and a
   launched window exits at once with `getcwd: cannot access parent directories` (tmux 3.8, observed

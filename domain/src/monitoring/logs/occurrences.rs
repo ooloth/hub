@@ -13,7 +13,7 @@ pub const MAX_OCCURRENCE_LINES: usize = 200;
 
 /// How far apart two lines of one error can be written. Python writes a traceback in one burst,
 /// so its lines are microseconds apart, and a line a second later is a new event.
-const SAME_EVENT_GAP_MS: i64 = 1_000;
+pub(crate) const SAME_EVENT_GAP_MS: i64 = 1_000;
 
 /// One error as it happened once: a log message with the traceback written after it, a warning
 /// with its source line, or one structured record.
@@ -34,6 +34,11 @@ pub struct Occurrence {
     pub record_message: Option<UntrustedText>,
     /// Whether it holds the lines naming its exception.
     pub exception_lines: ExceptionLines,
+    /// The last plain line written after its last `Traceback` line, which names the exception that
+    /// section ends in, whether or not that line is among the lines kept. None when that section
+    /// has no such line. An occurrence with no traceback holds its last plain line, which naming
+    /// does not use.
+    pub final_exception_line: Option<UntrustedText>,
 }
 
 impl Occurrence {
@@ -81,6 +86,34 @@ impl LineShape {
     }
 }
 
+/// Whether `text` starts with a traceback frame, `  File "<path>", line <n>`, as Python writes
+/// one. An occurrence that starts with one is the rest of a traceback whose first line the read
+/// lacks, so the line naming its exception still belongs to it.
+fn is_frame(text: &str) -> bool {
+    text.lines()
+        .next()
+        .is_some_and(|first| first.starts_with("  File \""))
+}
+
+/// The line naming the exception the last traceback section in `lines` ends in, as
+/// [`Occurrence::final_exception_line`] holds it.
+#[must_use]
+pub fn final_exception_line(lines: &[UntrustedText]) -> Option<UntrustedText> {
+    lines.iter().fold(None, ending_after)
+}
+
+/// The final exception line once `text` follows lines whose final exception line is `found`. A
+/// traceback's first line opens a new section with none yet; a plain line names one.
+fn ending_after(found: Option<UntrustedText>, text: &UntrustedText) -> Option<UntrustedText> {
+    text.expose()
+        .lines()
+        .fold(found, |found, line| match LineShape::of(line) {
+            LineShape::TracebackStart => None,
+            LineShape::Plain => Some(UntrustedText::new(line)),
+            LineShape::ChainMarker | LineShape::Continuation => found,
+        })
+}
+
 /// An occurrence still being read, and whether a traceback in it is still open.
 #[derive(Debug)]
 enum Open {
@@ -100,10 +133,13 @@ impl Open {
             line_count: 1,
             record_message: None,
             exception_lines: ExceptionLines::InRead,
+            final_exception_line: ending_after(None, text),
         };
-        match LineShape::of(text.expose()) {
-            LineShape::TracebackStart => Self::Traceback(occurrence),
-            LineShape::ChainMarker | LineShape::Continuation | LineShape::Plain => {
+        match (LineShape::of(text.expose()), is_frame(text.expose())) {
+            (LineShape::TracebackStart, _) | (LineShape::Continuation, true) => {
+                Self::Traceback(occurrence)
+            }
+            (LineShape::ChainMarker | LineShape::Continuation | LineShape::Plain, _) => {
                 Self::Event(occurrence)
             }
         }
@@ -144,6 +180,7 @@ impl Open {
         let mut occurrence = self.into_occurrence();
         occurrence.last_at = at;
         occurrence.line_count += 1;
+        occurrence.final_exception_line = ending_after(occurrence.final_exception_line, text);
         if occurrence.lines.len() < MAX_OCCURRENCE_LINES {
             occurrence.lines.push(text.clone());
         }
@@ -190,6 +227,7 @@ pub fn assemble(lines: Vec<LogLine>) -> Vec<Occurrence> {
                 occurrences.push(Occurrence {
                     record_message: Some(message),
                     exception_lines: ExceptionLines::InRead,
+                    final_exception_line: None,
                     ..Open::start(&line.stream, line.at, &entry).into_occurrence()
                 });
                 None
@@ -235,6 +273,42 @@ mod tests {
 
     fn lines_of(occurrence: &Occurrence) -> Vec<&str> {
         occurrence.lines.iter().map(UntrustedText::expose).collect()
+    }
+
+    /// The rest of a traceback whose first line the read lacks: its frames, then the line naming
+    /// its exception, which belongs to them.
+    #[test]
+    fn frames_without_their_traceback_line_keep_the_line_naming_their_exception() {
+        let lines = vec![
+            text("pod-a", 2, "ValueError: bad"),
+            text("pod-a", 1, "    raise ValueError(\"bad\")"),
+            text("pod-a", 0, "  File \"b.py\", line 2, in g"),
+        ];
+
+        let occurrences = assemble(lines);
+
+        assert_eq!(occurrences.len(), 1);
+        assert_eq!(
+            lines_of(&occurrences[0]),
+            vec![
+                "  File \"b.py\", line 2, in g",
+                "    raise ValueError(\"bad\")",
+                "ValueError: bad"
+            ]
+        );
+        assert!(occurrences[0].starts_partway());
+    }
+
+    /// An indented line that is not a frame, such as a warning's source line, still ends at the
+    /// next plain line.
+    #[test]
+    fn an_indented_line_that_is_not_a_frame_does_not_take_the_next_message() {
+        let lines = vec![
+            text("pod-a", 1, "Cache warmed"),
+            text("pod-a", 0, "  warnings.warn(\"x\")"),
+        ];
+
+        assert_eq!(assemble(lines).len(), 2);
     }
 
     /// A logged exception, written to stderr one line at a time: the logger's message, then a
