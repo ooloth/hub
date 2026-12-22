@@ -312,18 +312,23 @@ struct Placement {
     issues: HashMap<IssueRef, StatusItem>,
 }
 
+/// The issues among `items`, as `domain::goals::find` reads them.
+pub(super) fn tracked_issues(items: &[StatusItem]) -> Vec<TrackedIssue> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            StatusItem::Issue(issue) => Some(TrackedIssue {
+                issue: issue.issue_ref(),
+                relations: issue.relations.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Placement {
     fn of(items: &[StatusItem]) -> Self {
-        let tracked: Vec<TrackedIssue> = items
-            .iter()
-            .filter_map(|item| match item {
-                StatusItem::Issue(issue) => Some(TrackedIssue {
-                    issue: issue.issue_ref(),
-                    relations: issue.relations.clone(),
-                }),
-                _ => None,
-            })
-            .collect();
+        let tracked = tracked_issues(items);
         let issues: HashMap<IssueRef, StatusItem> = items
             .iter()
             .filter_map(|item| match item {

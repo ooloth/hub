@@ -397,20 +397,23 @@ mod tests {
             .unwrap_or_else(|| panic!("no row for #{number}"))
     }
 
-    /// #429, whose one open issue needs me, so its row has nothing nested under it.
+    /// #429, which alice opened, whose one open issue needs me, so its row has nothing nested
+    /// under it.
     fn goal_with_everything_pulled_out() -> Vec<StatusItem> {
-        let epic = crate::test_support::hub_issue(429, "Every key works", None);
+        let mut epic = crate::test_support::hub_issue(429, "Every key works", None);
+        epic.author = "alice".to_string();
         let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
         mine.urgency = domain::Urgency::Medium;
         vec![StatusItem::Issue(mine), StatusItem::Issue(epic)]
     }
 
     #[rstest]
-    #[case::a_goal_row(crate::test_support::goal_and_loose_issues(), 327)]
-    #[case::a_goal_row_with_every_issue_pulled_out(goal_with_everything_pulled_out(), 429)]
+    #[case::a_goal_row(crate::test_support::goal_and_loose_issues(), 327, "ooloth")]
+    #[case::a_goal_row_with_every_issue_pulled_out(goal_with_everything_pulled_out(), 429, "alice")]
     fn i_on_a_goal_row_starts_the_session_that_recommends_its_next_step(
         #[case] items: Vec<StatusItem>,
         #[case] epic: u64,
+        #[case] author: &str,
     ) {
         let row = row_of(items, epic);
         assert_eq!(
@@ -420,7 +423,7 @@ mod tests {
                     repo: domain::RepoSlug::new("ooloth", "hub"),
                     number: epic,
                 },
-                author: "ooloth".to_string(),
+                author: author.to_string(),
             })
         );
     }

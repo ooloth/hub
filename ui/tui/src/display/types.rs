@@ -20,7 +20,7 @@ impl std::fmt::Display for GroupKey {
 /// What a row shows about the goal its issue belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum GoalMark {
-    /// The row is a goal's epic, and its goal has this many steps left, whatever a search hides.
+    /// The row is a goal's epic.
     Epic { steps_left: u32 },
     /// The row is an issue with no open children that can start.
     Ready,

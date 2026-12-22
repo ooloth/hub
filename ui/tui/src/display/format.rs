@@ -35,7 +35,6 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
     }
 }
 
-/// How many steps a goal has left, as a goal's detail pane says it.
 pub(crate) fn steps_left_note(steps: u32) -> String {
     match steps {
         1 => "1 step left".to_string(),

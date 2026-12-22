@@ -5,7 +5,6 @@ use domain::InvestigationPrompt;
 
 use super::LaunchConfig;
 
-/// The session that runs `prioritize` on `epic`.
 pub(crate) fn config(epic: &IssueRef) -> LaunchConfig {
     LaunchConfig {
         system_prompt: format!("Goal: {epic}."),

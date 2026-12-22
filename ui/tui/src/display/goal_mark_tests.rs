@@ -2,20 +2,26 @@
 
 use std::collections::BTreeSet;
 
-use domain::goals::{IssueRef, OpenIssue, TrackedIssue};
+use domain::goals::{IssueRef, OpenIssue};
 use workflows::status::StatusItem;
 
 use super::*;
 use crate::test_support::rows;
 
-/// Each goal row in `items`, as its epic's number and the steps its mark says are left.
-fn goal_rows(items: &[DisplayItem]) -> Vec<(u64, u32)> {
+#[derive(Debug, PartialEq)]
+struct GoalRow {
+    epic: IssueRef,
+    steps_left: u32,
+}
+
+fn goal_rows(items: &[DisplayItem]) -> Vec<GoalRow> {
     rows(items)
         .into_iter()
         .filter_map(|row| match (row.item, row.mark) {
-            (StatusItem::Issue(epic), Some(GoalMark::Epic { steps_left })) => {
-                Some((epic.number, steps_left))
-            }
+            (StatusItem::Issue(epic), Some(GoalMark::Epic { steps_left })) => Some(GoalRow {
+                epic: epic.issue_ref(),
+                steps_left,
+            }),
             _ => None,
         })
         .collect()
@@ -42,11 +48,17 @@ fn a_goal_row_says_how_many_steps_its_goal_has_left() {
         &Filter::default(),
         |_| None,
     );
-    assert_eq!(goal_rows(&shown), vec![(327, 5)]);
+    assert_eq!(
+        goal_rows(&shown),
+        vec![GoalRow {
+            epic: hub(327),
+            steps_left: 5
+        }]
+    );
 }
 
 #[test]
-fn a_goal_row_counts_every_step_when_a_search_hides_them() {
+fn a_goal_row_counts_every_step_when_a_search_hides_some() {
     let filter = Filter {
         category: None,
         query: Some("count by reason".to_string()),
@@ -56,7 +68,13 @@ fn a_goal_row_counts_every_step_when_a_search_hides_them() {
         &filter,
         |_| None,
     );
-    assert_eq!(goal_rows(&shown), vec![(327, 5)]);
+    assert_eq!(
+        goal_rows(&shown),
+        vec![GoalRow {
+            epic: hub(327),
+            steps_left: 5
+        }]
+    );
 }
 
 /// Epic #1 holds #2, which needs me and holds #3, and #4.
@@ -106,8 +124,8 @@ fn an_epic_that_needs_me_still_heads_its_goal() {
         StatusItem::Issue(crate::test_support::hub_issue(2, "step", Some(1))),
     ];
     let shown = build_unified(items, &Filter::default(), |_| None);
-    let goal_numbers: Vec<u64> = goal_rows(&shown).iter().map(|(epic, _)| *epic).collect();
-    assert_eq!(goal_numbers, vec![1]);
+    let epics: Vec<IssueRef> = goal_rows(&shown).into_iter().map(|row| row.epic).collect();
+    assert_eq!(epics, vec![hub(1)]);
 }
 
 /// Every issue under `open`, at any depth.
@@ -145,24 +163,15 @@ proptest::proptest! {
             items.push(StatusItem::Issue(child));
         }
 
-        let tracked: Vec<TrackedIssue> = items
-            .iter()
-            .filter_map(|item| match item {
-                StatusItem::Issue(issue) => Some(TrackedIssue {
-                    issue: issue.issue_ref(),
-                    relations: issue.relations.clone(),
-                }),
-                _ => None,
-            })
-            .collect();
-        let trees = domain::goals::find(&tracked).goals;
+        let trees = domain::goals::find(&super::pipeline::tracked_issues(&items)).goals;
         let shown = build_unified(items, &Filter::default(), |_| None);
+        let goal_rows = goal_rows(&shown);
         for row in rows(&shown) {
             let (Some(GoalMark::InGoal { goal, .. }), StatusItem::Issue(issue)) = (&row.mark, &row.item) else {
                 continue;
             };
             proptest::prop_assert!(
-                goal_rows(&shown).iter().any(|&(epic, _)| epic == number_of(goal)),
+                goal_rows.iter().any(|goal_row| &goal_row.epic == goal),
                 "#{} names {:?}, which heads no goal row", issue.number, goal
             );
             let holder = trees.iter().find(|tree| &tree.issue == goal);
