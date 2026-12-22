@@ -105,4 +105,5 @@ No output means allowed. A refusal prints the hook's deny JSON with the reason.
   launchd and the disk, plans and acts
 - `src/gh_post_guard/`: the guard, one concept per file: `body_source`, `verdict`, `hook_io`, and
   `respond`, which joins them. It splits commands and finds the `gh` calls that publish with
-  `domain::shell_words` and `domain::publishing_call`, which the TUI's automatic sessions share
+  `domain::shell_words` and `domain::publishing_call`, which the automatic sessions' hook uses only to
+  split a command into `gh` calls

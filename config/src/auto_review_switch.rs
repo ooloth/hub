@@ -13,8 +13,8 @@ pub const HUB_AUTO_REVIEW: &str = "HUB_AUTO_REVIEW";
 /// Whether this process starts review sessions on its own, from `profile` and `HUB_AUTO_REVIEW`.
 ///
 /// # Errors
-/// Returns an error naming the variable when it is set to anything but `0` or `1`, so a typo stops hub
-/// instead of silently meaning off.
+/// Returns [`AutoReviewSwitch::parse`]'s error, naming the variable, so a typo stops hub instead of
+/// silently meaning off.
 pub fn from_env(profile: Profile) -> Result<AutoReviewSwitch> {
     let raw = value(std::env::var(HUB_AUTO_REVIEW))?;
     AutoReviewSwitch::parse(profile, raw.as_deref())
