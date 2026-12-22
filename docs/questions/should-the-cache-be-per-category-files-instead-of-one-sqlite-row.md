@@ -44,9 +44,8 @@ Two things can make the single-row shape wrong, and each is settled on its own.
 
 The first is per-category cadence. It cannot be answered before the cadence question in
 [should-refresh-run-on-a-per-category-schedule.md](should-refresh-run-on-a-per-category-schedule.md)
-is answered, and that question waits on milestone #327 shipping and being used, so it cannot be
-settled inside that milestone. If refresh stays on one global clock, cadence gives no reason to
-change the shape.
+is answered, and that question waits on evidence from the daemon's refreshes in use. If refresh
+stays on one global clock, cadence gives no reason to change the shape.
 
 The second does not wait on cadence. A partial pass replaces the row without the failed sources'
 items (see the 2026-10-05 findings). Two things settle whether that forces a new shape:
