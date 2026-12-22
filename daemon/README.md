@@ -83,11 +83,7 @@ database (#364). The TUI asking the daemon for a pass is
 - `cache.rs` — `open` and `record`, which writes the pass and its payload in one transaction and
   falls back to recording the pass as failed, and `record_credential_attempt`. The SQLite edge
 
-`refresh::fetch` takes no database handle on purpose: `rusqlite::Connection` is not `Sync`, so
-holding one across the fetch would make the surrounding future non-`Send` and unspawnable. The
-interval loop (`schedule::every`) needs it spawnable, and so will the socket server planned in
-[#327](https://github.com/ooloth/hub/issues/327) and named in
-[Decision 021](../docs/decisions/021-daemon-owns-signal-refresh.md).
+`refresh::fetch` takes no database handle on purpose; its doc comment says why.
 
 ## The rule that makes this more than a wrapper
 

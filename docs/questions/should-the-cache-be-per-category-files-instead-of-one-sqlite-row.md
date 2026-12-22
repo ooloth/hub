@@ -140,8 +140,8 @@ into a decision record._
   That is the accepted cost of not deciding the shape on an inference about cadence.
 - *Measured* (2026-10-03, read from the source): the 2026-09-19 inference is now fact. The daemon
   writes through `store::status_cache::upsert` unchanged (`write` in `daemon/src/cache.rs`), and
-  `ui/tui/src/main.rs` still calls `upsert` as well, so the single row has two writers until Phase 5
-  of [#327](https://github.com/ooloth/hub/issues/327). The table is still one row keyed `id = 1`.
+  `ui/tui/src/main.rs` still calls `upsert` as well, so the single row has two writers. The table is
+  still one row keyed `id = 1`.
 - *Measured* (2026-10-05, read from the source): a pass where some sources fail still replaces the
   whole row, without the failed sources' items. `classify` in `workflows/src/freshness.rs` returns
   `Refreshed` whenever any item came back, and `write` in `daemon/src/cache.rs` upserts that report

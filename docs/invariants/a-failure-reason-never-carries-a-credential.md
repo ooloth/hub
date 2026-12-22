@@ -63,5 +63,4 @@ What these do not cover:
   error chain inserts `: `, so either could complete such a credential after redaction ran. The
   assertion would then halt the pass rather than write it.
 - An error raised before the daemon has its credentials, such as `Config::load` failing at startup.
-  Nothing records it in the database yet; Phase 3.6 of
-  [#327](https://github.com/ooloth/hub/issues/327) does.
+  Nothing records it in the database.
