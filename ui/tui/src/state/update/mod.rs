@@ -978,11 +978,11 @@ mod tests {
     fn investigating_a_goal_row_starts_the_session_on_its_epics_goal() {
         let mut app = a_goal_with_a_task();
         let effects = app.update(Action::Investigate, KeyPress::for_test());
-        let [Effect::Launch(Launch::Goal { goal, .. }, _)] = effects.as_slice() else {
+        let [Effect::Launch(Launch::Goal { epic, .. }, _)] = effects.as_slice() else {
             panic!("expected one Launch::Goal");
         };
         assert_eq!(
-            goal.issue,
+            *epic,
             domain::goals::IssueRef::GitHub {
                 repo: domain::RepoSlug::new("ooloth", "hub"),
                 number: 327,

@@ -341,7 +341,7 @@ fn launch_for(row: &ListRow) -> Option<Launch> {
                 "a goal's mark sits on its epic's own row"
             );
             Some(Launch::Goal {
-                goal: (**goal).clone(),
+                epic: goal.issue.clone(),
                 author: epic.author.clone(),
             })
         }
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(
             launch_for(&row),
             Some(Launch::Goal {
-                goal: (**shown).clone(),
+                epic: shown.issue.clone(),
                 author: "ooloth".to_string(),
             })
         );

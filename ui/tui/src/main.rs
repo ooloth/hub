@@ -515,7 +515,7 @@ fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key
             workflow,
             run_url,
         } => handle_launch_ci(app, keys, &repo, &workflow, &run_url, key),
-        Launch::Goal { goal, author } => handle_launch_goal(app, keys, &goal, &author, key),
+        Launch::Goal { epic, author } => handle_launch_goal(app, keys, &epic, &author, key),
         Launch::Issue {
             repo,
             number,
@@ -739,12 +739,12 @@ fn handle_launch_issue(
 fn handle_launch_goal(
     app: &mut App,
     keys: &key_launch::Keys,
-    goal: &domain::goals::OpenIssue,
+    epic: &domain::goals::IssueRef,
     author: &str,
     key: input::KeyPress,
 ) {
     let config: &config::Config = keys.config;
-    let domain::goals::IssueRef::GitHub { repo, number } = &goal.issue;
+    let domain::goals::IssueRef::GitHub { repo, number } = epic;
     let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
         return;
     };
@@ -755,7 +755,7 @@ fn handle_launch_goal(
     launch_in_view(
         app,
         keys,
-        investigations::goal::config(goal),
+        investigations::goal::config(epic),
         window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         key,
