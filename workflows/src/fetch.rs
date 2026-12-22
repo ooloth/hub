@@ -1028,6 +1028,8 @@ mod tests {
         let (bare, wt, known_heads) = merged_pr_worktree(tmp.path()).await;
         std::fs::write(wt.join("fix.txt"), "a fix").unwrap();
         if commit_it {
+            run_git_in(&wt, &["config", "user.email", "t@t.com"]).await;
+            run_git_in(&wt, &["config", "user.name", "Test"]).await;
             run_git_in(&wt, &["add", "fix.txt"]).await;
             run_git_in(&wt, &["commit", "-q", "-m", "fix"]).await;
         }
