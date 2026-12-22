@@ -30,16 +30,14 @@ hub/ui/tui/src/private       →  hub-private/ui/tui/src/
 hub/hub.toml                 →  hub-private/devices/<device>.toml
 ```
 
-On the home laptop it also links the one device-specific investigation module:
+On the home laptop it also links the one device-specific investigation module and its prompt:
 
 ```
 hub/ui/tui/src/investigations/media.rs  →  hub-private/ui/tui/src/investigations/media.rs
+hub/prompts/investigations/media.md     →  hub-private/prompts/media-investigate.md
 ```
 
-The prompt that module loads is a symlink tracked in hub,
-`hub/prompts/investigations/media.md → ../../../hub-private/prompts/media-investigate.md`.
-Git stores only the target path, so the prompt text stays in hub-private, and the link resolves
-wherever hub-private is checked out beside hub.
+The second link is the prompt that module loads.
 
 **A device-specific module has a tracked stub, selected by a cargo feature.** The `media` feature
 on `hub-tui` compiles the real `media.rs`. Every other `private` build compiles
@@ -51,9 +49,9 @@ The stub has to keep matching the real signature, and `just lint` checks that by
 configuration the checkout can build. See
 [the invariant](../invariants/hub-builds-with-and-without-each-private-module.md).
 
-When adding a new device-specific module, add its link to `scripts/src/setup_private.rs` and
-`.gitignore`, a feature to select it, a tracked stub, and a configuration in
-`scripts/src/lint_configurations.rs`.
+When adding a new device-specific module, add its links, the module's and any prompt it loads, to
+`scripts/src/setup_private.rs` and `.gitignore`, a feature to select it, a tracked stub, and a
+configuration in `scripts/src/lint_configurations.rs`.
 
 All of these are gitignored in hub, so none of the symlinks are ever committed
 to the public repo.
