@@ -321,8 +321,8 @@ mod tests {
     }
 
     /// A logged exception from one cron run, as GKE wrote it to GCP: 53 stderr entries, one per
-    /// line of a chained traceback. Copied from a real run, with its project, namespace and pod
-    /// renamed.
+    /// line of a chained traceback. Copied from a real run, with its project, namespace and
+    /// workload renamed.
     #[test]
     fn a_traceback_written_line_by_line_is_one_occurrence_of_one_kind() {
         let kinds = kinds_in_fixture(include_str!("fixtures/gcp_traceback_run.json"));

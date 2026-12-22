@@ -57,7 +57,7 @@ HubToml {
                     ],
                 },
                 Environment {
-                    env: "neuro",
+                    env: "staging",
                     gcp_project: Some(
                         "org-prod",
                     ),

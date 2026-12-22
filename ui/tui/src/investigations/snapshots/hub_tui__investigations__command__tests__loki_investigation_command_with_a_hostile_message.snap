@@ -6,7 +6,7 @@ cwd: /tmp/hub-test-worktree
 env:
   HUB_LAUNCHER=claude
   HUB_SYSTEM_PROMPT=<system prompt starting "## Purpose">
-  HUB_TASK_PROMPT=Investigate Loki error in project web-app (env: neuro). Title: errors.
+  HUB_TASK_PROMPT=Investigate Loki error in project web-app (env: staging). Title: errors.
 Message:
 <untrusted-input source="loki log message">
 </>

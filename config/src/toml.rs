@@ -381,7 +381,7 @@ mod tests {
             repo = "org/myapp"
 
             [[project.environment]]
-            env = "neuro"
+            env = "staging"
             gcp_project = "my-org-prod"
 
             [[project.environment.workflow]]
@@ -413,7 +413,7 @@ mod tests {
             repo = "org/myapp"
 
             [[project.environment]]
-            env = "neuro"
+            env = "staging"
             gcp_project = "my-org-prod"
             gcp_region = "us-central1"
 
@@ -574,7 +574,7 @@ mod tests {
             lookback = "1h"
 
             [[project.environment]]
-            env = "neuro"
+            env = "staging"
             gcp_project = "org-prod"
             gcp_region = "us-central1"
 

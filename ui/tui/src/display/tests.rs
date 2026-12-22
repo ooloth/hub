@@ -410,7 +410,7 @@ fn a_kind_of_log_error_says_how_often_it_occurred_after_what_it_is(
     let line = item_line(&StatusItem::LogError(kind));
 
     assert_eq!(line.flat(), expected);
-    assert_eq!(line.source.as_deref(), Some("errors · web-app:neuro"));
+    assert_eq!(line.source.as_deref(), Some("errors · web-app:staging"));
     assert!(
         matches!(line.separator, RowSeparator::Bullet),
         "a kind never shows a toggle"

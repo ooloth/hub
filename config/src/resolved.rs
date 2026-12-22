@@ -310,7 +310,7 @@ mod tests {
         workflows: Vec<toml::WorkflowConfig>,
     ) -> toml::Environment {
         toml::Environment {
-            env: "neuro".into(),
+            env: "staging".into(),
             gcp_project: Some(gcp_project.into()),
             gcp_region: gcp_region.map(Into::into),
             ..env_without_a_log_source(workflows)
@@ -578,7 +578,7 @@ mod tests {
         let envs = cfg.gcp_envs();
         assert_eq!(envs.len(), 1);
         assert_eq!(envs[0].project, "myapp");
-        assert_eq!(envs[0].env, "neuro");
+        assert_eq!(envs[0].env, "staging");
         assert_eq!(envs[0].gcp_project, "my-org-prod");
         assert_eq!(envs[0].queries[0].title, "errors");
     }
