@@ -6,9 +6,6 @@ use domain::InvestigationPrompt;
 use super::LaunchConfig;
 
 /// The session that runs `prioritize` on `epic`.
-///
-/// Takes only the epic, so hub could build the same session without a keypress, as decision 036
-/// does for reviews.
 pub(crate) fn config(epic: &IssueRef) -> LaunchConfig {
     LaunchConfig {
         system_prompt: format!("Goal: {epic}."),

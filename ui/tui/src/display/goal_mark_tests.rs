@@ -49,7 +49,7 @@ fn a_goal_row_says_how_many_steps_its_goal_has_left() {
 fn a_goal_row_counts_every_step_when_a_search_hides_them() {
     let filter = Filter {
         category: None,
-        query: Some("notice when".to_string()),
+        query: Some("count by reason".to_string()),
     };
     let shown = build_unified(
         crate::test_support::goal_and_loose_issues(),
@@ -162,7 +162,7 @@ proptest::proptest! {
                 continue;
             };
             let holder = trees.iter().find(|tree| &tree.issue == goal);
-            proptest::prop_assert!(holder.is_some(), "#{} names {:?}, which heads no goal row", issue.number, goal);
+            proptest::prop_assert!(holder.is_some(), "#{} names {:?}, which find puts at the head of no goal", issue.number, goal);
             proptest::prop_assert!(
                 holder.is_some_and(|tree| under(tree).contains(&issue.number)),
                 "#{} names {:?}, whose goal does not hold it", issue.number, goal
