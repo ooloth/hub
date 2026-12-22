@@ -3,8 +3,8 @@
 ## The invariant
 
 No credential that a refresh is given, and no part of one that is a URL, appears in the reason
-recorded for a source that failed, or in the reason recorded for a daemon pass that failed as a
-whole.
+recorded for a source that failed, in the reason recorded for a daemon pass that failed as a whole,
+or in a note a source records about a fault it recovered from.
 
 ## Why it must hold
 
@@ -23,10 +23,12 @@ error is free of the same text.
 ## What it forbids
 
 - Formatting a source's error or a pass's error for the log or the database anywhere except through
-  `SourceFailure::new`, `PassFailure::new` or a note redacted by `SourceNote::redacted`.
-- A source that builds its own reason string, or hands back text instead of its error. The private
-  workflows push a `SourceError` holding the error itself, so their failures are redacted like
-  hub's own.
+  `SourceFailure::new`, `PassFailure::new` or `SourceNote::new`, which are the only ways to make a
+  `FailureReason` or a `SourceNote`.
+- A source that builds its own failure reason, or hands back text instead of its error when it
+  fails. The private workflows push a `SourceError` holding the error itself, so their failures are
+  redacted like hub's own. A source that recovered from a fault hands back plain words about it,
+  which become a `SourceNote` only through `SourceNote::new`.
 - Adding a credential to `StatusParams` without adding it to `known_secrets` in
   `workflows/src/status.rs`, which is what tells redaction it exists. The daemon builds its
   `KnownSecrets` through the same function, before the refresh consumes the parameters.
@@ -43,9 +45,9 @@ error is free of the same text.
   record stores no failure text that did not come through one of those constructors, which the
   compiler checks.
 - The shared constructor asserts its result holds no known secret, and halts the pass if it does.
-- A note a source writes while still answering, such as why an extra read failed, is redacted by
-  `SourceNote::redacted` in `refresh_from`, with the same `KnownSecrets`, before the daemon writes
-  it to its log.
+- `SourceNote` has private fields and one constructor, `SourceNote::new`, which redacts every value
+  in `KnownSecrets` and asserts none survived, so the daemon's log cannot be handed a note that
+  skipped redaction. (`domain/src/source_note.rs`)
 - `no_known_secret_survives_into_a_reason` and `no_known_secret_survives_into_a_pass_failure` are
   property tests that hide generated secrets throughout a multi-line error chain, including one
   secret inside another and secrets made of regex metacharacters, and check none survives.
