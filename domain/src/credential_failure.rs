@@ -189,7 +189,7 @@ mod tests {
     #[rstest]
     // Measured with op 2.34.0, 2026-10-02, with the desktop app quit.
     #[case::app_quit(
-        "[ERROR] 2026/10/02 20:11:04 could not read secret 'op://Scripts/GitHub/token': error \
+        "[ERROR] 2026/10/02 20:11:04 could not read secret 'op://Example/GitHub/token': error \
          initializing client: connecting to desktop app: 1Password CLI couldn't connect to the \
          1Password desktop app."
     )]
@@ -222,7 +222,7 @@ mod tests {
         "No accounts configured for use with 1Password CLI.\n\n - Turn on the 1Password desktop \
          app integration to sign in with the accounts you've added to the app: \
          https://www.1password.dev/cli/app-integration/ for details.\n[ERROR] 2026/11/01 16:48:54 \
-         could not read secret 'op://Scripts/GitHub/token': error initializing client: "
+         could not read secret 'op://Example/GitHub/token': error initializing client: "
     )]
     #[case::any_case("NO ACCOUNTS CONFIGURED FOR USE WITH 1PASSWORD CLI")]
     fn a_message_saying_no_accounts_are_configured_is_no_accounts(#[case] stderr: &str) {
@@ -232,14 +232,14 @@ mod tests {
     #[rstest]
     // Measured with op 2.34.0, 2026-09-19, with egress pointed at a dead port.
     #[case::proxy_refused(
-        "could not read secret 'op://Scripts/GitHub/token': error initializing client: Get \
+        "could not read secret 'op://Example/GitHub/token': error initializing client: Get \
          \"https://my.1password.com/api/v2/account/keysets?__t=1\": proxyconnect tcp: dial tcp \
          127.0.0.1:1: connect: connection refused"
     )]
     // Measured with op 2.40.0, 2026-10-12, with egress pointed at a dead port.
     #[case::proxy_refused_2_40(
         "[ERROR] 2026/10/12 21:11:39 could not read secret \
-         'op://Scripts/GitHub/personal-access-token-hub': error initializing client: Get \
+         'op://Example/GitHub/personal-access-token-hub': error initializing client: Get \
          \"/api/v2/account/keysets\": proxyconnect tcp: dial tcp 127.0.0.1:1: connect: \
          connection refused"
     )]
@@ -262,7 +262,7 @@ mod tests {
     fn an_authorization_timeout_is_a_touch_id_prompt_nobody_answered() {
         let failure = from_op(
             "[ERROR] 2026/10/17 10:25:39 could not read secret \
-             'op://Scripts/GitHub/personal-access-token-hub': error initializing client: \
+             'op://Example/GitHub/personal-access-token-hub': error initializing client: \
              authorization timeout",
         );
 
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn no_answer_takes_its_cause_from_the_screen_and_names_reference_deadline_and_screen() {
         let failure = CredentialFailure::no_answer(
-            "op://Scripts/GitHub/token",
+            "op://Example/GitHub/token",
             Duration::from_secs(90),
             &ScreenAtDeadline::MacosAlert { windows: 1 },
             &no_secrets(),
@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(failure.spawn(), OpSpawn::Disclaimed);
         assert_eq!(
             failure.reason().as_str(),
-            "1Password did not answer within 90s reading op://Scripts/GitHub/token; 1 macOS \
+            "1Password did not answer within 90s reading op://Example/GitHub/token; 1 macOS \
              alert window(s) from UserNotificationCenter on screen"
         );
     }

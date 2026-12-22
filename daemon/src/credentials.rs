@@ -989,7 +989,7 @@ mod tests {
             attempt: 3,
             failure: failure(
                 "failed to resolve credential from 1Password: could not read secret \
-                 'op://Scripts/GitHub/token': 1Password CLI couldn't connect to the \
+                 'op://Example/GitHub/token': 1Password CLI couldn't connect to the \
                  1Password desktop app.",
             ),
             opened_app: None,
@@ -1023,7 +1023,7 @@ mod tests {
     fn macos_alert_attempt() -> CredentialAttempt {
         CredentialAttempt {
             failure: CredentialFailure::no_answer(
-                "op://Scripts/GitHub/token",
+                "op://Example/GitHub/token",
                 Duration::from_secs(90),
                 &ScreenAtDeadline::MacosAlert { windows: 1 },
                 &no_secrets(),
@@ -1038,14 +1038,14 @@ mod tests {
         report(Some(Duration::from_secs(4)), None),
         "hub-daemon credentials at=2026-10-12T08:59:03Z pid=4242 profile=default attempt=3 \
          cause=app_not_running spawn=inherited duration_ms=812 retry_in=4s error=\"failed to \
-         resolve credential from 1Password: could not read secret 'op://Scripts/GitHub/token': \
+         resolve credential from 1Password: could not read secret 'op://Example/GitHub/token': \
          1Password CLI couldn't connect to the 1Password desktop app.\""
     )]
     #[case::giving_up(
         report(None, None),
         "hub-daemon credentials at=2026-10-12T08:59:03Z pid=4242 profile=default attempt=3 \
          cause=app_not_running spawn=inherited duration_ms=812 error=\"failed to resolve \
-         credential from 1Password: could not read secret 'op://Scripts/GitHub/token': 1Password \
+         credential from 1Password: could not read secret 'op://Example/GitHub/token': 1Password \
          CLI couldn't connect to the 1Password desktop app.\""
     )]
     #[case::unrecorded(
@@ -1055,7 +1055,7 @@ mod tests {
         ),
         "hub-daemon credentials at=2026-10-12T08:59:03Z pid=4242 profile=default attempt=3 \
          cause=app_not_running spawn=inherited duration_ms=812 retry_in=1m error=\"failed to \
-         resolve credential from 1Password: could not read secret 'op://Scripts/GitHub/token': \
+         resolve credential from 1Password: could not read secret 'op://Example/GitHub/token': \
          1Password CLI couldn't connect to the 1Password desktop app.\" recorded=no \
          record_error=\"database is locked\""
     )]
@@ -1162,7 +1162,7 @@ mod tests {
 
         assert!(
             line.ends_with(
-                "error=\"1Password did not answer within 90s reading op://Scripts/GitHub/token; 1 \
+                "error=\"1Password did not answer within 90s reading op://Example/GitHub/token; 1 \
                  macOS alert window(s) from UserNotificationCenter on screen\""
             ),
             "{line}"

@@ -112,14 +112,14 @@ mod tests {
     fn a_multi_line_error_with_quotes_stays_on_one_line_inside_its_quotes() {
         let line = failure(
             Some(Profile::Default),
-            "failed to load hub config: could not read secret\n  \"op://Scripts/x\"",
+            "failed to load hub config: could not read secret\n  \"op://Example/x\"",
         )
         .to_string();
 
         assert_eq!(line.lines().count(), 1);
         assert!(
             line.ends_with(
-                "error=\"failed to load hub config: could not read secret 'op://Scripts/x'\""
+                "error=\"failed to load hub config: could not read secret 'op://Example/x'\""
             ),
             "{line}"
         );

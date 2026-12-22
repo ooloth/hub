@@ -870,7 +870,7 @@ mod tests {
         let conn = in_memory();
         let attempt = CredentialAttempt {
             failure: CredentialFailure::no_answer(
-                "op://Scripts/GitHub/token",
+                "op://Example/GitHub/token",
                 Duration::from_secs(90),
                 &screen,
                 &no_secrets(),

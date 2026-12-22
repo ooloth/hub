@@ -12,12 +12,12 @@ shelling out to `op read`; plain values pass through unchanged.
 ```toml
 # hub.toml
 [credentials]
-github_token    = "op://Scripts/GitHub/personal-access-token"
+github_token    = "op://Example/GitHub/personal-access-token"
 github_username = "ooloth"
-linear_token    = "op://Scripts/Linear/api-key"   # optional
-loki_token      = "op://Scripts/Loki/token"        # optional
+linear_token    = "op://Example/Linear/api-key"   # optional
+loki_token      = "op://Example/Loki/token"        # optional
 jira_email      = "me@example.com"                 # with [jira] only
-jira_token      = "op://Scripts/Jira/token"        # with [jira] only
+jira_token      = "op://Example/Jira/token"        # with [jira] only
 ```
 
 ```rust
