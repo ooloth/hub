@@ -35,7 +35,6 @@ pub(crate) fn item_url(item: &StatusItem) -> Option<&str> {
     }
 }
 
-/// How many steps a goal has left, as a goal's detail pane and the session on a goal say it.
 pub(crate) fn steps_left_note(steps: u32) -> String {
     match steps {
         1 => "1 step left".to_string(),
@@ -476,7 +475,7 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .secondary
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
-        Some(GoalMark::Epic(_)) => {
+        Some(GoalMark::Epic { .. }) => {
             // Kept searchable so `-issue` leaves out a goal and its steps together.
             let replaced = std::mem::replace(&mut parts.category, GOAL.to_string());
             parts.search_only.push(replaced);

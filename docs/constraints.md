@@ -120,3 +120,14 @@ group and reading the screen by eye and the group with `terminal-notifier -list`
 - **`-list` run right after a post can miss the card.** Once, a `-list` immediately after a post
   printed nothing, and the same call 2 seconds later listed the card. Seen a single time, so the
   delay is not known; nothing should read `-list` right after posting to confirm the post.
+
+## tmux
+
+- **tmux 3.8a refuses a command longer than about 16 KB, counting every argument.** Beside a short
+  shell command, a `new-window -e` value of 16,300 bytes was accepted and one of 16,350 bytes was
+  refused with `command too long`. A value of 16,000 bytes beside a 2,400-byte shell command was
+  refused too (measured 2026-12-21 on a tmux server of its own). Just under the limit, tmux
+  refuses with `failed to send command` instead: a 16,330-byte value beside a short shell command
+  was refused that way (measured 2026-12-21). So every command hub launches in tmux, its prompts
+  included, has to fit under the limit. Rex's limit is in
+  [decision 029](decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md).

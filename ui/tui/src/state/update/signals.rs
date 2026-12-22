@@ -334,17 +334,10 @@ pub(crate) fn selected_launch(app: &App) -> Option<Launch> {
 /// session that recommends the goal's next step, and on any other row, its signal's investigation.
 fn launch_for(row: &ListRow) -> Option<Launch> {
     match (&row.item, &row.mark) {
-        (StatusItem::Issue(epic), Some(GoalMark::Epic(goal))) => {
-            assert_eq!(
-                epic.issue_ref(),
-                goal.issue,
-                "a goal's mark sits on its epic's own row"
-            );
-            Some(Launch::Goal {
-                goal: (**goal).clone(),
-                author: epic.author.clone(),
-            })
-        }
+        (StatusItem::Issue(issue), Some(GoalMark::Epic { .. })) => Some(Launch::Goal {
+            epic: issue.issue_ref(),
+            author: issue.author.clone(),
+        }),
         (item, _) => investigation_for(item),
     }
 }
@@ -392,7 +385,7 @@ mod tests {
     use workflows::status::StatusItem;
 
     use super::launch_for;
-    use crate::display::{build_unified, Filter, GoalMark, ListRow};
+    use crate::display::{build_unified, Filter, ListRow};
     use crate::state::Launch;
     use crate::test_support::rows;
 
@@ -404,30 +397,33 @@ mod tests {
             .unwrap_or_else(|| panic!("no row for #{number}"))
     }
 
-    /// #429, whose one open issue needs me, so its row has nothing nested under it.
+    /// #429, which alice opened, whose one open issue needs me, so its row has nothing nested
+    /// under it.
     fn goal_with_everything_pulled_out() -> Vec<StatusItem> {
-        let epic = crate::test_support::hub_issue(429, "Every key works", None);
+        let mut epic = crate::test_support::hub_issue(429, "Every key works", None);
+        epic.author = "alice".to_string();
         let mut mine = crate::test_support::hub_issue(430, "Fix the help popup", Some(429));
         mine.urgency = domain::Urgency::Medium;
         vec![StatusItem::Issue(mine), StatusItem::Issue(epic)]
     }
 
     #[rstest]
-    #[case::a_goal_row(crate::test_support::goal_and_loose_issues(), 327)]
-    #[case::a_goal_row_with_every_issue_pulled_out(goal_with_everything_pulled_out(), 429)]
+    #[case::a_goal_row(crate::test_support::goal_and_loose_issues(), 327, "ooloth")]
+    #[case::a_goal_row_with_every_issue_pulled_out(goal_with_everything_pulled_out(), 429, "alice")]
     fn i_on_a_goal_row_starts_the_session_that_recommends_its_next_step(
         #[case] items: Vec<StatusItem>,
         #[case] epic: u64,
+        #[case] author: &str,
     ) {
         let row = row_of(items, epic);
-        let Some(GoalMark::Epic(shown)) = &row.mark else {
-            panic!("#{epic}'s row carries no goal: {:?}", row.mark);
-        };
         assert_eq!(
             launch_for(&row),
             Some(Launch::Goal {
-                goal: (**shown).clone(),
-                author: "ooloth".to_string(),
+                epic: domain::goals::IssueRef::GitHub {
+                    repo: domain::RepoSlug::new("ooloth", "hub"),
+                    number: epic,
+                },
+                author: author.to_string(),
             })
         );
     }

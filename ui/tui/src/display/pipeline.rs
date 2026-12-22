@@ -261,7 +261,7 @@ fn prune(
             children,
         } => {
             let below = match head.as_ref().and_then(|head| head.mark.as_ref()) {
-                Some(GoalMark::Epic(_)) => Nesting::UnderGoal,
+                Some(GoalMark::Epic { .. }) => Nesting::UnderGoal,
                 Some(GoalMark::Ready | GoalMark::InGoal { .. }) | None => nesting,
             };
             let mut kept: Vec<DisplayItem> = children
@@ -312,18 +312,23 @@ struct Placement {
     issues: HashMap<IssueRef, StatusItem>,
 }
 
+/// The issues among `items`, as `domain::goals::find` reads them.
+pub(super) fn tracked_issues(items: &[StatusItem]) -> Vec<TrackedIssue> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            StatusItem::Issue(issue) => Some(TrackedIssue {
+                issue: issue.issue_ref(),
+                relations: issue.relations.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Placement {
     fn of(items: &[StatusItem]) -> Self {
-        let tracked: Vec<TrackedIssue> = items
-            .iter()
-            .filter_map(|item| match item {
-                StatusItem::Issue(issue) => Some(TrackedIssue {
-                    issue: issue.issue_ref(),
-                    relations: issue.relations.clone(),
-                }),
-                _ => None,
-            })
-            .collect();
+        let tracked = tracked_issues(items);
         let issues: HashMap<IssueRef, StatusItem> = items
             .iter()
             .filter_map(|item| match item {
@@ -367,7 +372,9 @@ impl Placement {
     /// `goal` as a group headed by its epic, or as the epic's row alone when every open issue
     /// under it was pulled onto a row of its own, so no group opens onto nothing.
     fn goal_item(&self, goal: &OpenIssue) -> DisplayItem {
-        let mark = Some(GoalMark::Epic(Box::new(goal.clone())));
+        let mark = Some(GoalMark::Epic {
+            steps_left: goal.steps_left(),
+        });
         let children = self.nested_items(goal);
         if children.is_empty() {
             return DisplayItem::Single(self.row(&goal.issue, mark));
