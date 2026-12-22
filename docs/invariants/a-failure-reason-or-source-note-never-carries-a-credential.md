@@ -1,4 +1,4 @@
-# A failure reason never carries a credential
+# A failure reason or source note never carries a credential
 
 ## The invariant
 
@@ -47,7 +47,9 @@ error is free of the same text.
 - The shared constructor asserts its result holds no known secret, and halts the pass if it does.
 - `SourceNote` has private fields and one constructor, `SourceNote::new`, which redacts every value
   in `KnownSecrets` and asserts none survived, so the daemon's log cannot be handed a note that
-  skipped redaction. (`domain/src/source_note.rs`)
+  skipped redaction. (`domain/src/source_note.rs`) (`a_note_holds_no_known_secret`,
+  `a_secret_that_spans_lines_is_found_in_a_note_that_quotes_it_raw`,
+  `a_note_quoting_a_credential_reaches_the_refresh_without_it`)
 - `no_known_secret_survives_into_a_reason` and `no_known_secret_survives_into_a_pass_failure` are
   property tests that hide generated secrets throughout a multi-line error chain, including one
   secret inside another and secrets made of regex metacharacters, and check none survives.
