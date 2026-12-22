@@ -40,7 +40,8 @@ mod terminal;
 mod test_support;
 
 #[cfg(feature = "private")]
-// rustfmt reads this module even with the feature off, so hub skips it and hub-private checks it.
+// rustfmt opens this file whatever the features and fails without hub-private linked, so hub
+// skips it and hub-private formats its own code.
 #[rustfmt::skip]
 mod private;
 

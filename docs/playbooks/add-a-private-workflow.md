@@ -87,3 +87,6 @@ just check
 just test
 just tui
 ```
+
+`just check` formats hub's own files only. hub-private's pre-commit hook checks the formatting of
+the files you added there, and `rustfmt +stable <file>`, run in hub-private, fixes one it rejects.
