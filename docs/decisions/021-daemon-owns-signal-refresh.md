@@ -9,7 +9,7 @@ date: 2026-09-16
 _Status: accepted; partly implemented. The daemon half is built: `hub-daemon` refreshes on an
 interval and writes the cache. The TUI half is not: `ui/tui/src/main.rs` still drives its own
 refresh interval and calls `store::status_cache::upsert`, so the daemon is not yet the only
-writer. That half is Phase 5 of [#327](https://github.com/ooloth/hub/issues/327)._
+writer._
 
 ## Forced by
 
