@@ -204,14 +204,16 @@ mod tests {
         PassOutcome::Wrote {
             items: 3,
             sources: sources(&["jira issues (PROJ)"], &[]).with_notes(vec![
-                SourceNote {
-                    source: "jira issues (PROJ)".to_string(),
-                    note: "1 issue done, left out".to_string(),
-                },
-                SourceNote {
-                    source: "jira issues (PROJ)".to_string(),
-                    note: "2 issues returned more than once, kept once".to_string(),
-                },
+                SourceNote::new(
+                    "jira issues (PROJ)",
+                    "1 issue done, left out",
+                    &no_secrets(),
+                ),
+                SourceNote::new(
+                    "jira issues (PROJ)",
+                    "2 issues returned more than once, kept once",
+                    &no_secrets(),
+                ),
             ]),
         },
         Recording::Recorded,

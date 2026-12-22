@@ -355,12 +355,12 @@ mod tests {
             text(
                 "pod-a",
                 0,
-                "  warnings.warn(\"log_duration is deprecated\")",
+                "  warnings.warn(\"example_timer is deprecated\")",
             ),
             text(
                 "pod-a",
                 0,
-                "/app/log.py:124: DeprecationWarning: log_duration is deprecated",
+                "/app/log.py:124: DeprecationWarning: example_timer is deprecated",
             ),
         ];
 

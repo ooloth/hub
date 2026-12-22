@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::sources::{gather, Gathered, Source, SourceAnswer, SourceError};
 use domain::known_secrets::KnownSecrets;
 use domain::source_failure::SourceFailure;
+use domain::source_note::SourceNote;
 use domain::source_outcomes::SourceOutcomes;
 
 /// The longest a refresh waits for any one source.
@@ -166,7 +167,8 @@ pub struct StatusReport {
 pub struct Refresh {
     /// What the cache stores.
     pub report: StatusReport,
-    /// Which sources answered, and each that failed with its reason redacted of every credential.
+    /// Which sources answered, each that failed with its reason, and each fault a source recovered
+    /// from as a note, all redacted of every credential.
     pub sources: SourceOutcomes,
 }
 
@@ -229,7 +231,7 @@ pub async fn run(params: StatusParams) -> Result<Refresh> {
 }
 
 /// Every credential a refresh is given, which is everything a failure reason, a source's or the
-/// whole pass's, must not contain.
+/// whole pass's, and a note a source records, must not contain.
 #[must_use]
 pub fn known_secrets(params: &StatusParams) -> KnownSecrets {
     let tokens = std::iter::once(&params.github_token)
@@ -241,7 +243,7 @@ pub fn known_secrets(params: &StatusParams) -> KnownSecrets {
 }
 
 /// The refresh `gathered` amounts to: its items deduplicated and ranked, and each failure's
-/// reason redacted of `secrets`.
+/// reason and each recovered fault's note redacted of `secrets`.
 fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
     let Gathered {
         mut items,
@@ -269,7 +271,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
         sources: SourceOutcomes::new(answered, failures).with_notes(
             notes
                 .into_iter()
-                .map(|note| note.redacted(secrets))
+                .map(|fault| SourceNote::new(fault.source, &fault.note, secrets))
                 .collect(),
         ),
     }
@@ -748,8 +750,8 @@ mod tests {
         assert!(clients::jira::DEADLINE < SOURCE_TIMEOUT);
     }
 
-    fn done_note() -> domain::source_note::SourceNote {
-        domain::source_note::SourceNote {
+    fn done_fault() -> crate::sources::RecoveredFault {
+        crate::sources::RecoveredFault {
             source: "jira issues (PROJ)".to_string(),
             note: "1 issue done, left out".to_string(),
         }
@@ -759,20 +761,27 @@ mod tests {
     fn notes_reach_the_refresh_beside_its_sources() {
         let gathered = Gathered {
             answered: vec!["jira issues (PROJ)".to_string()],
-            notes: vec![done_note()],
+            notes: vec![done_fault()],
             ..Gathered::default()
         };
 
         let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
 
-        assert_eq!(refresh.sources.notes(), [done_note()]);
+        assert_eq!(
+            refresh.sources.notes(),
+            [SourceNote::new(
+                "jira issues (PROJ)",
+                "1 issue done, left out",
+                &KnownSecrets::new(Vec::new())
+            )]
+        );
     }
 
     #[test]
     fn a_note_quoting_a_credential_reaches_the_refresh_without_it() {
         let gathered = Gathered {
             answered: vec!["gcp (shop · prod)".to_string()],
-            notes: vec![domain::source_note::SourceNote {
+            notes: vec![crate::sources::RecoveredFault {
                 source: "gcp (shop · prod)".to_string(),
                 note: "the read for exception lines of \"errors\" failed: token sk-test-9 refused"
                     .to_string(),
@@ -978,7 +987,7 @@ mod tests {
             loki_envs: vec![loki_env(Some(Secret::new("loki-token-value".to_string())))],
             extra_credentials: HashMap::from([(
                 "service_url".to_string(),
-                Secret::new("https://media.internal:8989".to_string()),
+                Secret::new("https://service.example.com:8080".to_string()),
             )]),
             ..params()
         };
@@ -987,7 +996,7 @@ mod tests {
             answered: vec![],
             errors: vec![failed(
                 "every source",
-                "sent ghp-token-value lin-token-value test-jira-token loki-token-value to media.internal",
+                "sent ghp-token-value lin-token-value test-jira-token loki-token-value to service.example.com",
             )],
             unknown_authors: vec![],
             notes: vec![],

@@ -326,7 +326,7 @@ pub(crate) fn claimed_session(session: &str) -> store::agent_sessions::ClaimedSe
     }
 }
 
-/// A kind of error a GCP query found in `web-app`'s `neuro` environment, last seen just now:
+/// A kind of error a GCP query found in `web-app`'s `staging` environment, last seen just now:
 /// `something broke`, written once as a one-line record.
 pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
     let at: chrono::DateTime<chrono::Utc> = "2026-12-17T02:00:00Z".parse().unwrap_or_default();
@@ -353,12 +353,12 @@ pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
     .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
     domain::monitoring::error_kind::LogErrorKind {
         origin: domain::monitoring::error_kind::LogOrigin::Gcp {
-            gcp_project: "web-app-prod-abc123".to_string(),
+            gcp_project: "web-app-staging-abc123".to_string(),
         },
         title: "errors".to_string(),
         project: "web-app".to_string(),
         repo: domain::RepoSlug::new("owner", "web-app"),
-        env: "neuro".to_string(),
+        env: "staging".to_string(),
         lookback: "7d".to_string(),
         url: "https://console.cloud.google.com/logs/query".to_string(),
         urgency: domain::Urgency::High,

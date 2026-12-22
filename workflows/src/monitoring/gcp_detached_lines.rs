@@ -261,7 +261,8 @@ mod tests {
     }
 
     /// A real hourly run: its stderr entries carry a severity, and the lines naming each exception
-    /// were logged apart with none. Copied from GCP, with its project, namespace and pod renamed.
+    /// were logged apart with none. Copied from GCP, with its identifiers replaced by example
+    /// values.
     #[test]
     fn an_occurrence_missing_its_exception_lines_gets_them_from_the_detached_log() {
         let filtered = filtered_read();
@@ -309,8 +310,8 @@ mod tests {
         assert_eq!(
             filter(&lookups).as_deref(),
             Some(
-                "resource.type=\"k8s_container\" AND ((resource.labels.pod_name=\"checks-cronjob-29958840-abcde\" \
-                 AND resource.labels.container_name=\"checks-cronjob\" \
+                "resource.type=\"k8s_container\" AND ((resource.labels.pod_name=\"example-cronjob-29958840-abcde\" \
+                 AND resource.labels.container_name=\"example-cronjob\" \
                  AND timestamp>=\"2026-12-17T18:00:01.887177279Z\" \
                  AND timestamp<=\"2026-12-17T18:00:01.887821128Z\"))"
             )

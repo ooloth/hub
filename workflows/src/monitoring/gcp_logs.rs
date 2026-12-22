@@ -321,8 +321,8 @@ mod tests {
     }
 
     /// A logged exception from one cron run, as GKE wrote it to GCP: 53 stderr entries, one per
-    /// line of a chained traceback. Copied from a real run, with its project, namespace and pod
-    /// renamed.
+    /// line of a chained traceback. Copied from a real run, with its project, namespace and
+    /// workload renamed.
     #[test]
     fn a_traceback_written_line_by_line_is_one_occurrence_of_one_kind() {
         let kinds = kinds_in_fixture(include_str!("fixtures/gcp_traceback_run.json"));
@@ -333,16 +333,14 @@ mod tests {
     }
 
     /// A Python warning as GKE wrote it to GCP: where it was raised, then its source line. Copied
-    /// from a real entry pair, with its project, namespace, pod and library renamed.
+    /// from GCP, with its identifiers and text replaced by example values.
     #[test]
     fn a_warning_and_its_source_line_are_one_occurrence_named_by_the_warning() {
         let kinds = kinds_in_fixture(include_str!("fixtures/gcp_warning.json"));
 
         assert_eq!(
             names(&kinds),
-            vec![
-                "DeprecationWarning: log_duration is being deprecated. Please define your own version instead."
-            ]
+            vec!["DeprecationWarning: example_timer is deprecated. Use another timer instead."]
         );
         assert_eq!(kinds[0].tally.count, OccurrenceCount::Exact(1));
     }

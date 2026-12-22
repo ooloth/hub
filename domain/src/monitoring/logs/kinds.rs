@@ -266,8 +266,8 @@ mod tests {
 
     #[rstest::rstest]
     #[case::a_library_warning(
-        "/opt/venv/lib/python3.11/site-packages/applog/log.py:124: DeprecationWarning: log_duration is being deprecated.",
-        "DeprecationWarning: log_duration is being deprecated."
+        "/opt/venv/lib/python3.11/site-packages/applog/log.py:124: DeprecationWarning: example_timer is deprecated.",
+        "DeprecationWarning: example_timer is deprecated."
     )]
     #[case::a_warning_class_without_warning_in_its_name(
         "/app/types.py:9: PydanticDeprecatedSince20: Support for class-based config is deprecated",

@@ -108,7 +108,17 @@ pub(crate) struct Gathered {
     /// Authors `hub.toml` names that GitHub has no account for.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
     /// Faults sources recovered from while answering, each with the source it came from.
-    pub(crate) notes: Vec<domain::source_note::SourceNote>,
+    pub(crate) notes: Vec<RecoveredFault>,
+}
+
+/// A fault a source recovered from, in its own words, before redaction makes it a
+/// [`domain::source_note::SourceNote`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RecoveredFault {
+    /// The source's name, as the report names it.
+    pub(crate) source: String,
+    /// What it recovered from, in a few words.
+    pub(crate) note: String,
 }
 
 /// Asks every source at once and waits at most `limit` for each.
@@ -128,12 +138,12 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
         match answer {
             Ok(Ok(SourceAnswer::Own { items, notes })) => {
                 gathered.items.extend(items);
-                gathered.notes.extend(notes.into_iter().map(|note| {
-                    domain::source_note::SourceNote {
+                gathered
+                    .notes
+                    .extend(notes.into_iter().map(|note| RecoveredFault {
                         source: name.clone(),
                         note,
-                    }
-                }));
+                    }));
                 gathered.answered.push(name);
             }
             Ok(Ok(SourceAnswer::Checked { unknown_authors })) => {
@@ -146,12 +156,12 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
                 notes,
             })) => {
                 gathered.items.extend(items);
-                gathered.notes.extend(notes.into_iter().map(|note| {
-                    domain::source_note::SourceNote {
+                gathered
+                    .notes
+                    .extend(notes.into_iter().map(|note| RecoveredFault {
                         source: name.clone(),
                         note,
-                    }
-                }));
+                    }));
                 gathered.answered.extend(answered);
                 gathered.errors.extend(failed);
             }
@@ -358,7 +368,7 @@ mod tests {
         assert_eq!(gathered.answered, vec!["jira issues (PROJ)"]);
         assert_eq!(
             gathered.notes,
-            vec![domain::source_note::SourceNote {
+            vec![RecoveredFault {
                 source: "jira issues (PROJ)".to_string(),
                 note: "1 issue done, left out".to_string(),
             }]
@@ -380,7 +390,7 @@ mod tests {
 
         assert_eq!(
             gathered.notes,
-            vec![domain::source_note::SourceNote {
+            vec![RecoveredFault {
                 source: "github issues".to_string(),
                 note: "1 issue listed more than once, kept once".to_string(),
             }]

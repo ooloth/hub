@@ -11,7 +11,7 @@ Diagnoses a GCP Cloud Logging error by finding where it originates in the codeba
 Launched from the hub TUI with:
 
 - `project` — hub project name (e.g. "api-service")
-- `env` — environment (e.g. "neuro", "prod")
+- `env` — environment (e.g. "staging", "prod")
 - `gcp_project` — GCP cloud project ID (e.g. "my-org-prod"); use this as `--project` in `gcloud` commands and as the `project=` param in GCP Console URLs
 - `title` — the name of the query that found the error (e.g. "errors")
 - `message` — the name of this kind of error: the message logged with it, the exception a traceback ends in, or a warning's category and text

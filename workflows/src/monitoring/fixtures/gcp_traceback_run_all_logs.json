@@ -1,7 +1,7 @@
 [
   {
     "timestamp": "2026-12-17T18:00:01.887821128Z",
-    "insertId": "br23ofahm2egu5ss",
+    "insertId": "example-insert-001",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -9,15 +9,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887808608Z",
-    "insertId": "37glwaqf8s0pf5el",
+    "insertId": "example-insert-002",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -25,15 +25,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887796238Z",
-    "insertId": "kwqkcuh3w6tptbmf",
+    "insertId": "example-insert-003",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -41,15 +41,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887770548Z",
-    "insertId": "tpbhylyct8bctnek",
+    "insertId": "example-insert-004",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -57,15 +57,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887758959Z",
-    "insertId": "s095nuxn7g19opo3",
+    "insertId": "example-insert-005",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -73,15 +73,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887746539Z",
-    "insertId": "wzvwvegh5zlc917q",
+    "insertId": "example-insert-006",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -89,30 +89,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "zquev5sglupb8ffl",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-007",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 637, in post\n    return self.request(\"POST\", url, data=data, json=json, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "zk8r32chq2znqx1h",
+    "insertId": "example-insert-008",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -120,90 +120,90 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/sdk/_shared_internal/__init__.py\", line 155, in _export\n    self._exporter.export(\n  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/exporter/otlp/proto/http/trace_exporter/__init__.py\", line 172, in export\n    resp = self._export(serialized_data, deadline_sec - time())"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "pz8a0htwyceaatie",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-009",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 589, in request\n    resp = self.send(prep, **send_kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "oxeepdd4i9azdhqa",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-010",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 703, in send\n    r = adapter.send(request, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "ijehuvdxig3jl9hj",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-011",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/exporter/otlp/proto/http/trace_exporter/__init__.py\", line 155, in _export\n    resp = self._session.post("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "3l9bgframtdm2upo",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-012",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/adapters.py\", line 677, in send\n    raise ConnectionError(e, request=request)\nrequests.exceptions.ConnectionError: HTTPConnectionPool(host='localhost', port=4318): Max retries exceeded with url: /v1/traces (Caused by NewConnectionError(\"HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused\"))"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887726288Z",
-    "insertId": "2m7jg1tcep6u6kpy",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-013",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/instrumentation/requests/__init__.py\", line 228, in instrumented_send\n    return wrapped_send(self, request, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887722188Z",
-    "insertId": "u440xw4dtwl34ym9",
+    "insertId": "example-insert-014",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -211,15 +211,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887713268Z",
-    "insertId": "t8wf0y3hnfpilygl",
+    "insertId": "example-insert-015",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -227,15 +227,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "During handling of the above exception, another exception occurred:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887709008Z",
-    "insertId": "se54u27mw2ajsgfs",
+    "insertId": "example-insert-016",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -243,15 +243,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887700548Z",
-    "insertId": "2zsvphieh12fepqa",
+    "insertId": "example-insert-017",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -259,15 +259,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887687668Z",
-    "insertId": "w2rd7ycg3usacllb",
+    "insertId": "example-insert-018",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -275,15 +275,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "              ^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887675239Z",
-    "insertId": "vafcf6lk09h1q3ev",
+    "insertId": "example-insert-019",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -291,30 +291,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887649119Z",
-    "insertId": "on6l28keiww57rp7",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-020",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/retry.py\", line 519, in increment\n    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887649119Z",
-    "insertId": "m9q027swkf2qysas",
+    "insertId": "example-insert-021",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -322,45 +322,45 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/requests/adapters.py\", line 644, in send\n    resp = conn.urlopen("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887649119Z",
-    "insertId": "k1pkxrwfd7eo48br",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-022",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "urllib3.exceptions.MaxRetryError: HTTPConnectionPool(host='localhost', port=4318): Max retries exceeded with url: /v1/traces (Caused by NewConnectionError(\"HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused\"))"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887649119Z",
-    "insertId": "6rfbsms9oggowj82",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-023",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 841, in urlopen\n    retries = retries.increment("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887645179Z",
-    "insertId": "d4on9jc7ujaevaif",
+    "insertId": "example-insert-024",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -368,15 +368,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887641579Z",
-    "insertId": "o2fm2zd0gmx75kxx",
+    "insertId": "example-insert-025",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -384,15 +384,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "The above exception was the direct cause of the following exception:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887637699Z",
-    "insertId": "eai38oi4yo91j9bj",
+    "insertId": "example-insert-026",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -400,15 +400,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887621488Z",
-    "insertId": "n0tr0a6nfk3lr43u",
+    "insertId": "example-insert-027",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -416,15 +416,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "                ^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887573419Z",
-    "insertId": "jtgjqecjcm68ph4a",
+    "insertId": "example-insert-028",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -432,45 +432,45 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "               ^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887561919Z",
-    "insertId": "q0k36z0d4l66cxq4",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-029",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 219, in _new_conn\n    raise NewConnectionError(\nurllib3.exceptions.NewConnectionError: HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887561919Z",
-    "insertId": "e873cu0713lcz77c",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-030",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 493, in _make_request\n    conn.request(\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 500, in request\n    self.endheaders()\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1346, in endheaders\n    self._send_output(message_body, encode_chunked=encode_chunked)\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1106, in _send_output\n    self.send(msg)\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1044, in send\n    self.connect()\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 331, in connect\n    self.sock = self._new_conn()"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887561919Z",
-    "insertId": "8yri5yw6q9aw0ic9",
+    "insertId": "example-insert-031",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -478,15 +478,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 787, in urlopen\n    response = self._make_request("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887557919Z",
-    "insertId": "x02qgp582cbb7ttl",
+    "insertId": "example-insert-032",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -494,15 +494,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887554188Z",
-    "insertId": "coju8hpuzl8yk765",
+    "insertId": "example-insert-033",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -510,15 +510,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "The above exception was the direct cause of the following exception:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887550168Z",
-    "insertId": "5jxk7aznx673dtou",
+    "insertId": "example-insert-034",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -526,15 +526,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887518959Z",
-    "insertId": "ot81nbbgghdbnavq",
+    "insertId": "example-insert-035",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -542,15 +542,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887506379Z",
-    "insertId": "olhm5376ka5hb24d",
+    "insertId": "example-insert-036",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -558,30 +558,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 204, in _new_conn\n    sock = connection.create_connection("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887506379Z",
-    "insertId": "cc3l4rcqku1w73rp",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-037",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/connection.py\", line 85, in create_connection\n    raise err\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/connection.py\", line 73, in create_connection\n    sock.connect(sa)\nConnectionRefusedError: [Errno 111] Connection refused"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887501639Z",
-    "insertId": "s5g8iidzlp1tnkn3",
+    "insertId": "example-insert-038",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -589,15 +589,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887497539Z",
-    "insertId": "qoj6vickqsu9wvcs",
+    "insertId": "example-insert-039",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -605,15 +605,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "During handling of the above exception, another exception occurred:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887493019Z",
-    "insertId": "wodtnc3vv34knl6b",
+    "insertId": "example-insert-040",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -621,15 +621,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887467868Z",
-    "insertId": "wqv0n4imfxw0dves",
+    "insertId": "example-insert-041",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -637,15 +637,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887460059Z",
-    "insertId": "is14xyj06j11zlvh",
+    "insertId": "example-insert-042",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -653,15 +653,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887449919Z",
-    "insertId": "i9rjix58yr8mwbs5",
+    "insertId": "example-insert-043",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -669,15 +669,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887437288Z",
-    "insertId": "5ryh6vxx7jyroebk",
+    "insertId": "example-insert-044",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -685,15 +685,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887425199Z",
-    "insertId": "pf67h7nr91lrgux7",
+    "insertId": "example-insert-045",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -701,45 +701,45 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "zi9dkrzdmlas9e4m",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-046",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 589, in request\n    resp = self.send(prep, **send_kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "phwwd9gulzt2kw4d",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-047",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/adapters.py\", line 677, in send\n    raise ConnectionError(e, request=request)\nrequests.exceptions.ConnectionError: HTTPConnectionPool(host='localhost', port=4318): Max retries exceeded with url: /v1/traces (Caused by NewConnectionError(\"HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused\"))"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "hsphgvua6pd58k5u",
+    "insertId": "example-insert-048",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -747,60 +747,60 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/exporter/otlp/proto/http/trace_exporter/__init__.py\", line 147, in _export\n    resp = self._session.post("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "dvl4pk5cmgn7j4jq",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-049",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/opentelemetry/instrumentation/requests/__init__.py\", line 228, in instrumented_send\n    return wrapped_send(self, request, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "drcfsoed0gpqe519",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-050",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 637, in post\n    return self.request(\"POST\", url, data=data, json=json, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887385399Z",
-    "insertId": "0wyumau61rhuxrav",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-051",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/requests/sessions.py\", line 703, in send\n    r = adapter.send(request, **kwargs)"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887380908Z",
-    "insertId": "nph92v3s8tghb3hj",
+    "insertId": "example-insert-052",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -808,15 +808,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887377719Z",
-    "insertId": "keva1a0r2tb8606m",
+    "insertId": "example-insert-053",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -824,15 +824,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "During handling of the above exception, another exception occurred:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887375108Z",
-    "insertId": "kxtp4fqsc3cx1pi0",
+    "insertId": "example-insert-054",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -840,15 +840,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887367668Z",
-    "insertId": "wur68uzd4re0u3rh",
+    "insertId": "example-insert-055",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -856,15 +856,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887360119Z",
-    "insertId": "yb7zyj8ba08xt82k",
+    "insertId": "example-insert-056",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -872,15 +872,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "              ^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887344319Z",
-    "insertId": "a4zj2d4zw5sttv2z",
+    "insertId": "example-insert-057",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -888,30 +888,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887336419Z",
-    "insertId": "tjokohb6q30jdfzw",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-058",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "urllib3.exceptions.MaxRetryError: HTTPConnectionPool(host='localhost', port=4318): Max retries exceeded with url: /v1/traces (Caused by NewConnectionError(\"HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused\"))"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887336419Z",
-    "insertId": "hax4sy16ri875fqx",
+    "insertId": "example-insert-059",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -919,45 +919,45 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/requests/adapters.py\", line 644, in send\n    resp = conn.urlopen("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887336419Z",
-    "insertId": "e9vudveo7qm590uk",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-060",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/retry.py\", line 519, in increment\n    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887336419Z",
-    "insertId": "0ksjwp66hky8j9ou",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-061",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 841, in urlopen\n    retries = retries.increment("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887332759Z",
-    "insertId": "xnsw72bnv6li9ipf",
+    "insertId": "example-insert-062",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -965,15 +965,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887328999Z",
-    "insertId": "fdgnnxp9gg0ooauh",
+    "insertId": "example-insert-063",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -981,15 +981,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "The above exception was the direct cause of the following exception:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887324599Z",
-    "insertId": "b8lvsdlt12rcs2we",
+    "insertId": "example-insert-064",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -997,15 +997,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887306508Z",
-    "insertId": "yfzhgr8uma2jg6is",
+    "insertId": "example-insert-065",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1013,15 +1013,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "                ^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887262648Z",
-    "insertId": "rqstnsc5y0hvdgtv",
+    "insertId": "example-insert-066",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1029,30 +1029,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "               ^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887253588Z",
-    "insertId": "yvodxz592lh8gj8c",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-067",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 219, in _new_conn\n    raise NewConnectionError(\nurllib3.exceptions.NewConnectionError: HTTPConnection(host='localhost', port=4318): Failed to establish a new connection: [Errno 111] Connection refused"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887253588Z",
-    "insertId": "qh6t28cqv0pao18e",
+    "insertId": "example-insert-068",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1060,30 +1060,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 787, in urlopen\n    response = self._make_request("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887253588Z",
-    "insertId": "pl3o39or6he2gi12",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-069",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connectionpool.py\", line 493, in _make_request\n    conn.request(\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 500, in request\n    self.endheaders()\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1346, in endheaders\n    self._send_output(message_body, encode_chunked=encode_chunked)\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1106, in _send_output\n    self.send(msg)\n  File \"/usr/local/lib/python3.11/http/client.py\", line 1044, in send\n    self.connect()\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 331, in connect\n    self.sock = self._new_conn()"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887248879Z",
-    "insertId": "pf9m7r6ondu7xgqv",
+    "insertId": "example-insert-070",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1091,15 +1091,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887246339Z",
-    "insertId": "wahwg53s1lbcod92",
+    "insertId": "example-insert-071",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1107,15 +1107,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "The above exception was the direct cause of the following exception:"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887242428Z",
-    "insertId": "xv127b95d767kl3n",
+    "insertId": "example-insert-072",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1123,15 +1123,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": ""
   },
   {
     "timestamp": "2026-12-17T18:00:01.887221739Z",
-    "insertId": "p1gc04w5jo7mx10s",
+    "insertId": "example-insert-073",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1139,30 +1139,30 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887204259Z",
-    "insertId": "wdmeamuhwztxemon",
-    "logName": "projects/example-prod/logs/kube_shop_checks-cronjob-29958840-abcde_checks-cronjob",
+    "insertId": "example-insert-074",
+    "logName": "projects/example-prod/logs/kube_shop_example-cronjob-29958840-abcde_example-cronjob",
     "resource": {
       "type": "k8s_container",
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/connection.py\", line 85, in create_connection\n    raise err\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/util/connection.py\", line 73, in create_connection\n    sock.connect(sa)\nConnectionRefusedError: [Errno 111] Connection refused"
   },
   {
     "timestamp": "2026-12-17T18:00:01.887204259Z",
-    "insertId": "kr0ojfah04njus2p",
+    "insertId": "example-insert-075",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1170,15 +1170,15 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Traceback (most recent call last):\n  File \"/opt/venv/lib/python3.11/site-packages/urllib3/connection.py\", line 204, in _new_conn\n    sock = connection.create_connection("
   },
   {
     "timestamp": "2026-12-17T18:00:01.887177279Z",
-    "insertId": "puk9ezlusyfx65j7",
+    "insertId": "example-insert-076",
     "severity": "ERROR",
     "logName": "projects/example-prod/logs/stderr",
     "resource": {
@@ -1186,8 +1186,8 @@
       "labels": {
         "project_id": "example-prod",
         "namespace_name": "shop",
-        "container_name": "checks-cronjob",
-        "pod_name": "checks-cronjob-29958840-abcde"
+        "container_name": "example-cronjob",
+        "pod_name": "example-cronjob-29958840-abcde"
       }
     },
     "textPayload": "Exception while exporting Span."

@@ -171,8 +171,9 @@ mod tests {
         let cfg = config(&crate::test_support::loki_error_kind());
 
         assert!(cfg.system_prompt.contains("Loki"));
-        assert!(rendered(&cfg)
-            .starts_with("Investigate Loki error in project web-app (env: neuro). Title: errors."));
+        assert!(rendered(&cfg).starts_with(
+            "Investigate Loki error in project web-app (env: staging). Title: errors."
+        ));
         assert!(rendered(&cfg)
             .ends_with("Grafana URL (pre-filtered): https://grafana.example.com/explore"));
         assert_eq!(
@@ -187,8 +188,8 @@ mod tests {
 
         assert_eq!(
             rendered(&cfg),
-            "Investigate GCP error in project web-app (env: neuro, gcp_project: \
-             web-app-prod-abc123). Title: errors.\n\
+            "Investigate GCP error in project web-app (env: staging, gcp_project: \
+             web-app-staging-abc123). Title: errors.\n\
              Message:\n\
              <untrusted-input source=\"gcp log message\">\n\
              something broke\n\
