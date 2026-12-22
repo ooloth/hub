@@ -12,7 +12,8 @@ close) is removed, unless it holds uncommitted or unpushed work or a process is
 still working in it ([the invariant](../invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
 A commit the deleted branch held, or the pull request's final head on GitHub,
 counts as pushed, so a squash-merged PR's worktree is still removed. See
-`workflows/src/worktree_cleanup.rs`.
+`workflows/src/fetch/merged_worktrees.rs` for that rule, and
+`workflows/src/worktree_cleanup.rs` for the checks.
 
 CI, issue, security, Loki and GCP investigations run in detached worktrees instead, at
 `~/.hub/repos/<repo name>/investigation-<timestamp>/`. That cleanup skips them,

@@ -81,11 +81,25 @@ pub fn keep_or_remove(evidence: &WorktreeEvidence) -> KeepOrRemove {
     KeepOrRemove::Remove
 }
 
+/// Whether commits no remote holds are the only reason [`keep_or_remove`] would keep a worktree.
+///
+/// That is so when unpushed work was found and the other checks ran and found nothing. Only then
+/// can a further look at what origin holds, such as a merged pull request's final head, change the
+/// verdict, so only then is that look worth its fetch.
+#[must_use]
+pub fn only_unpushed_keeps(evidence: &WorktreeEvidence) -> bool {
+    evidence.unpushed == Check::Found
+        && evidence.uncommitted == Check::Clear
+        && evidence.in_use == Check::Clear
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
-    use super::{keep_or_remove, Check, KeepOrRemove, WhyKept, WorktreeEvidence};
+    use super::{
+        keep_or_remove, only_unpushed_keeps, Check, KeepOrRemove, WhyKept, WorktreeEvidence,
+    };
 
     fn cannot(reason: &str) -> Check {
         Check::CannotTell(reason.to_string())
@@ -132,5 +146,28 @@ mod tests {
             in_use,
         };
         assert_eq!(keep_or_remove(&evidence), expected);
+    }
+
+    #[rstest]
+    #[case::only_unpushed(Check::Clear, Check::Found, Check::Clear, true)]
+    #[case::nothing_found(Check::Clear, Check::Clear, Check::Clear, false)]
+    #[case::unpushed_could_not_be_checked(Check::Clear, cannot("rev-list"), Check::Clear, false)]
+    #[case::uncommitted_too(Check::Found, Check::Found, Check::Clear, false)]
+    #[case::in_use_too(Check::Clear, Check::Found, Check::Found, false)]
+    #[case::status_failed(cannot("status"), Check::Found, Check::Clear, false)]
+    #[case::processes_unlisted(Check::Clear, Check::Found, cannot("lsof"), false)]
+    #[case::only_uncommitted(Check::Found, Check::Clear, Check::Clear, false)]
+    fn only_unpushed_commits_found_beside_clear_checks_leave_the_verdict_to_what_origin_holds(
+        #[case] uncommitted: Check,
+        #[case] unpushed: Check,
+        #[case] in_use: Check,
+        #[case] expected: bool,
+    ) {
+        let evidence = WorktreeEvidence {
+            uncommitted,
+            unpushed,
+            in_use,
+        };
+        assert_eq!(only_unpushed_keeps(&evidence), expected);
     }
 }

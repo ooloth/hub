@@ -57,6 +57,19 @@ fn bare_clone_path(repos_dir: &Path, repo: &RepoSlug) -> PathBuf {
     path
 }
 
+/// The local branch, and the worktree's directory, hub makes for pull request `number`.
+fn pr_branch(number: u64) -> String {
+    format!("pr-{number}")
+}
+
+/// The pull request number a branch [`pr_branch`] made was made for, and `None` for any other
+/// branch.
+fn pull_request_number(branch: &str) -> Option<u64> {
+    let number = branch.strip_prefix("pr-")?.parse().ok()?;
+    // `parse` also takes spellings `pr_branch` never writes, such as `pr-007` or `pr-+7`.
+    (pr_branch(number) == branch).then_some(number)
+}
+
 /// Creates a linked worktree for a PR at `<bare>/pr-<number>/` and returns its path.
 ///
 /// Always fetches all remote tracking refs first so the agent sees the current
@@ -84,6 +97,11 @@ pub async fn ensure_pr_worktree(
 /// on it off the TUI's loop, and a `v` press on it, so it is bounded either way.
 const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+// A refresh holds the clone's lock through its fetch and then through its fetches of pull request
+// heads, which share one `GIT_FETCH_TIMEOUT` between them, so a launch waiting on it outlasts both,
+// with time over for the local git commands around them.
+const _: () = assert!(LOCK_WAIT.as_secs() >= 2 * GIT_FETCH_TIMEOUT.as_secs() + 30);
+
 /// How long a first clone of a repository may take. A clone moves the whole history, so it is
 /// given longer than a fetch. It holds the clone's lock while it runs, so a clone that never
 /// finished would hang the refresh, and every launch in that repository would fail after
@@ -98,7 +116,7 @@ async fn ensure_pr_worktree_within(
     limit: std::time::Duration,
     deadline: Deadline,
 ) -> Result<PathBuf> {
-    let branch = format!("pr-{number}");
+    let branch = pr_branch(number);
     let worktree = bare.join(&branch);
     let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
 
@@ -106,9 +124,7 @@ async fn ensure_pr_worktree_within(
 
     // Update all remote tracking refs. Non-fatal on re-entry: a failed fetch, or one that
     // stalls until its limit, still leaves the existing worktree to be used.
-    let fetch_all = clone
-        .git(&["fetch", "--no-prune", "origin"], deadline.limit(limit))
-        .await;
+    let fetch_all = fetch_origin_for_launch(&clone, limit, deadline).await;
 
     if worktree_exists {
         return Ok(worktree);
@@ -173,11 +189,7 @@ pub async fn fetch_and_create_investigation_worktree(
 ) -> Result<PathBuf> {
     let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
 
-    let fetch = clone
-        .git(
-            &["fetch", "--no-prune", "origin"],
-            deadline.limit(GIT_FETCH_TIMEOUT),
-        )
+    let fetch = fetch_origin_for_launch(&clone, GIT_FETCH_TIMEOUT, deadline)
         .await
         .context("git fetch origin failed")?;
     if !fetch.status.success() {
@@ -186,6 +198,35 @@ pub async fn fetch_and_create_investigation_worktree(
     }
 
     create_investigation_worktree(&clone, deadline).await
+}
+
+/// Fetches every branch of origin for a launch, each attempt within `limit` and `deadline`.
+///
+/// A launch leaves deleted branches' refs in place, so the refresh can note where they pointed
+/// before it prunes them, and a merged pull request's commits still count as pushed. A stale ref
+/// can block a new one, though: once origin replaces a deleted `foo` with `foo/bar`, git cannot
+/// write `origin/foo/bar` beside the stale `origin/foo`, and says it was "unable to update local
+/// ref". Only then is the fetch run again with pruning, so the launch goes ahead, at the cost of
+/// the refresh not seeing the deleted branches' heads.
+///
+/// # Errors
+/// Returns an error when git cannot start or outlives its limit.
+async fn fetch_origin_for_launch(
+    clone: &LockedClone,
+    limit: std::time::Duration,
+    deadline: Deadline,
+) -> Result<std::process::Output> {
+    let out = clone
+        .git(&["fetch", "--no-prune", "origin"], deadline.limit(limit))
+        .await?;
+    if out.status.success()
+        || !String::from_utf8_lossy(&out.stderr).contains("unable to update local ref")
+    {
+        return Ok(out);
+    }
+    clone
+        .git(&["fetch", "--prune", "origin"], deadline.limit(limit))
+        .await
 }
 
 /// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`. Only
@@ -282,6 +323,8 @@ async fn create_investigation_worktree(clone: &LockedClone, deadline: Deadline) 
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::clone_update::fetch_project;
     use super::test_helpers::{merge_on_origin, pr_worktree_tracking_feat_my_pr};
     use super::*;
@@ -306,8 +349,53 @@ mod tests {
         }
     }
 
-    /// A fetch whose remote never answers ends the launch with an error once its time is up,
-    /// rather than holding the launch open.
+    #[rstest]
+    #[case::one(1)]
+    #[case::typical(42)]
+    #[case::past_u32(u64::from(u32::MAX) + 1)]
+    #[case::largest(u64::MAX)]
+    fn a_pr_branch_names_its_pull_request(#[case] number: u64) {
+        assert_eq!(pull_request_number(&pr_branch(number)), Some(number));
+    }
+
+    #[rstest]
+    #[case::not_hubs("feat/my-pr")]
+    #[case::no_number("pr-")]
+    #[case::leading_zero("pr-007")]
+    #[case::signed("pr-+7")]
+    #[case::suffixed("pr-7-fix")]
+    fn a_branch_hub_did_not_name_for_a_pull_request_has_no_number(#[case] branch: &str) {
+        assert_eq!(pull_request_number(branch), None);
+    }
+
+    /// A launch's fetch still succeeds after origin replaced a deleted branch `foo` with `foo/bar`,
+    /// whose ref cannot be written beside the clone's stale `origin/foo` until that is pruned.
+    #[rstest]
+    #[case::investigation(true)]
+    #[case::pull_request(false)]
+    #[tokio::test]
+    async fn a_launch_fetch_succeeds_after_a_branch_name_clash(#[case] investigation: bool) {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        run_git_in(&origin, &["branch", "foo"]).await;
+        run_git_in(&bare, &["fetch", "origin"]).await;
+        run_git_in(&origin, &["branch", "-D", "foo"]).await;
+        run_git_in(&origin, &["branch", "foo/bar"]).await;
+        run_git_in(&origin, &["update-ref", "refs/pull/7/head", "HEAD"]).await;
+
+        let made = if investigation {
+            fetch_and_create_investigation_worktree(&bare, Deadline::unbounded()).await
+        } else {
+            ensure_pr_worktree(&bare, 7, "main", Deadline::unbounded()).await
+        };
+
+        assert!(made.is_ok(), "{:#}", made.unwrap_err());
+        assert_eq!(
+            git_rev_parse(&bare, "refs/remotes/origin/foo/bar").await,
+            git_rev_parse(&origin, "HEAD").await
+        );
+    }
+
     #[tokio::test]
     async fn a_pr_fetch_that_outlives_its_timeout_fails_the_launch() {
         let tmp = tempfile::tempdir().unwrap();
@@ -663,12 +751,12 @@ mod test_helpers {
     pub(super) async fn pr_worktree_tracking(
         origin: &Path,
         bare: &Path,
-        number: u32,
+        number: u64,
         branch: &str,
     ) -> PathBuf {
         let origin_str = origin.to_string_lossy().into_owned();
         let bare_str = bare.to_string_lossy().into_owned();
-        let local = format!("pr-{number}");
+        let local = super::pr_branch(number);
         run_git(&["-C", &origin_str, "checkout", "-q", "main"]).await;
         run_git(&["-C", &origin_str, "checkout", "-q", "-b", branch]).await;
         run_git(&[

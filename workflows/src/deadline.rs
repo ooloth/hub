@@ -20,6 +20,17 @@ impl Deadline {
         Self(None)
     }
 
+    /// The later of this deadline and `budget` from now, so work that must still run once a caller
+    /// is nearly out of time, such as tidying up after a failure, gets at least `budget`. No
+    /// deadline stays none.
+    #[must_use]
+    pub fn at_least(&self, budget: Duration) -> Self {
+        match self.0 {
+            Some(at) => Self(Some(at.max(Instant::now() + budget))),
+            None => Self(None),
+        }
+    }
+
     /// How long a wait whose own limit is `own` may take: the shorter of `own` and what is left,
     /// and nothing once the deadline has passed.
     #[must_use]
@@ -58,6 +69,32 @@ mod tests {
         assert_eq!(
             Deadline::unbounded().limit(Duration::from_secs(60)),
             Duration::from_secs(60)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn at_least_gives_the_later_of_the_deadline_and_the_budget() {
+        let deadline = Deadline::after(Duration::from_secs(100));
+        assert_eq!(
+            deadline
+                .at_least(Duration::from_secs(10))
+                .limit(Duration::MAX),
+            Duration::from_secs(100)
+        );
+        tokio::time::advance(Duration::from_secs(95)).await;
+        assert_eq!(
+            deadline
+                .at_least(Duration::from_secs(10))
+                .limit(Duration::MAX),
+            Duration::from_secs(10)
+        );
+    }
+
+    #[test]
+    fn at_least_leaves_no_deadline_unbounded() {
+        assert_eq!(
+            Deadline::unbounded().at_least(Duration::from_secs(10)),
+            Deadline::unbounded()
         );
     }
 }

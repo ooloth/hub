@@ -30,26 +30,22 @@ pub async fn remove_worktree_if_unused(
     deadline: Deadline,
 ) -> Result<KeepOrRemove> {
     let clone = LockedClone::acquire(bare, deadline.limit(LOCK_WAIT)).await?;
-    remove_if_unused(&clone, worktree, &[], deadline).await
+    let evidence = worktree_evidence(&clone, worktree, &[], deadline).await;
+    remove_when_clear(&clone, worktree, keep_or_remove(&evidence), deadline).await
 }
 
-/// [`remove_worktree_if_unused`], with the clone's lock already held. Commits in `also_pushed`
+/// What `worktree` holds, read from the worktree alone, with no network: changes git has not
+/// committed, commits no remote holds and processes working in it. Commits in `also_pushed`
 /// count as pushed besides those a remote branch holds, such as a deleted branch's last head.
-///
-/// A worktree git refuses to remove, such as a locked one or one with submodules, is kept with
-/// git's reason.
-///
-/// # Errors
-/// Returns an error when git cannot be run to remove it.
-pub(crate) async fn remove_if_unused(
+pub(crate) async fn worktree_evidence(
     clone: &LockedClone,
     worktree: &Path,
     also_pushed: &[String],
     deadline: Deadline,
-) -> Result<KeepOrRemove> {
-    let mut unpushed_args = vec!["rev-list", "HEAD", "--not", "--remotes"];
-    unpushed_args.extend(also_pushed.iter().map(String::as_str));
-    let evidence = WorktreeEvidence {
+) -> WorktreeEvidence {
+    WorktreeEvidence {
+        // Without `--no-optional-locks`, `status` refreshes a stale index and takes the index's
+        // lock to write it, which can fail a session committing in the worktree at that moment.
         uncommitted: prints_anything(
             clone
                 .git_in(
@@ -59,30 +55,55 @@ pub(crate) async fn remove_if_unused(
                 )
                 .await,
         ),
-        unpushed: prints_anything(
-            clone
-                .git_in(worktree, &unpushed_args, deadline.limit(GIT_LOCAL_TIMEOUT))
-                .await,
-        ),
-        in_use: processes_inside(worktree).await,
-    };
-    let verdict = keep_or_remove(&evidence);
-    if verdict == KeepOrRemove::Remove {
-        let path = worktree.to_string_lossy();
-        let out = clone
-            .git(
-                &["worktree", "remove", &path],
-                deadline.limit(GIT_LOCAL_TIMEOUT),
-            )
-            .await
-            .with_context(|| format!("git worktree remove failed for {path}"))?;
-        if !out.status.success() {
-            return Ok(KeepOrRemove::Keep(WhyKept::GitRefused(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            )));
-        }
+        unpushed: unpushed_commits(clone, worktree, also_pushed, deadline).await,
+        in_use: processes_inside(worktree, deadline).await,
     }
-    Ok(verdict)
+}
+
+/// Whether `worktree` holds a commit that neither a remote branch nor `also_pushed` holds.
+pub(crate) async fn unpushed_commits(
+    clone: &LockedClone,
+    worktree: &Path,
+    also_pushed: &[String],
+    deadline: Deadline,
+) -> Check {
+    let mut args = vec!["rev-list", "HEAD", "--not", "--remotes"];
+    args.extend(also_pushed.iter().map(String::as_str));
+    prints_anything(
+        clone
+            .git_in(worktree, &args, deadline.limit(GIT_LOCAL_TIMEOUT))
+            .await,
+    )
+}
+
+/// Removes `worktree` when `verdict` says to, and returns the verdict that stands. A worktree git
+/// refuses to remove, such as a locked one or one with submodules, is kept with git's reason.
+///
+/// # Errors
+/// Returns an error when git cannot be run to remove it.
+pub(crate) async fn remove_when_clear(
+    clone: &LockedClone,
+    worktree: &Path,
+    verdict: KeepOrRemove,
+    deadline: Deadline,
+) -> Result<KeepOrRemove> {
+    if verdict != KeepOrRemove::Remove {
+        return Ok(verdict);
+    }
+    let path = worktree.to_string_lossy();
+    let out = clone
+        .git(
+            &["worktree", "remove", &path],
+            deadline.limit(GIT_LOCAL_TIMEOUT),
+        )
+        .await
+        .with_context(|| format!("git worktree remove failed for {path}"))?;
+    if !out.status.success() {
+        return Ok(KeepOrRemove::Keep(WhyKept::GitRefused(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        )));
+    }
+    Ok(KeepOrRemove::Remove)
 }
 
 /// What a check that lists what it found says: nothing printed is clear, anything printed is
@@ -97,8 +118,8 @@ fn prints_anything(out: Result<Output>) -> Check {
 }
 
 /// Whether a process has its working directory inside `worktree`: read from `/proc` on Linux and
-/// from `lsof` elsewhere.
-async fn processes_inside(worktree: &Path) -> Check {
+/// from `lsof` elsewhere, which may take until `deadline`.
+async fn processes_inside(worktree: &Path, deadline: Deadline) -> Check {
     let worktree = match worktree.canonicalize() {
         Ok(path) => path,
         Err(err) => return Check::CannotTell(format!("{}: {err}", worktree.display())),
@@ -106,7 +127,7 @@ async fn processes_inside(worktree: &Path) -> Check {
     let directories = if cfg!(target_os = "linux") {
         proc_working_directories()
     } else {
-        lsof_working_directories().await
+        lsof_working_directories(deadline.limit(PROCESS_LISTING_TIMEOUT)).await
     };
     match directories {
         Ok(directories)
@@ -121,10 +142,10 @@ async fn processes_inside(worktree: &Path) -> Check {
     }
 }
 
-/// The working directory of every process `lsof` can see.
-async fn lsof_working_directories() -> Result<Vec<String>> {
+/// The working directory of every process `lsof` can see, listed within `limit`.
+async fn lsof_working_directories(limit: Duration) -> Result<Vec<String>> {
     let out = tokio::time::timeout(
-        PROCESS_LISTING_TIMEOUT,
+        limit,
         tokio::process::Command::new("lsof")
             .args(["-a", "-d", "cwd", "-F", "n"])
             .stdin(std::process::Stdio::null())
@@ -163,4 +184,89 @@ fn proc_working_directories() -> Result<Vec<String>> {
         .filter_map(|entry| std::fs::read_link(entry.path().join("cwd")).ok())
         .map(|path| path.to_string_lossy().into_owned())
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::git::test_helpers::{run_git_in, setup_origin_and_bare};
+
+    /// A worktree of `bare` holding one committed file, `notes.md`.
+    async fn worktree_with_a_tracked_file(bare: &Path) -> std::path::PathBuf {
+        let worktree = bare.join("investigation-1");
+        run_git_in(
+            bare,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &worktree.to_string_lossy(),
+            ],
+        )
+        .await;
+        std::fs::write(worktree.join("notes.md"), "notes").unwrap();
+        run_git_in(&worktree, &["add", "notes.md"]).await;
+        run_git_in(
+            &worktree,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=T",
+                "commit",
+                "-q",
+                "-m",
+                "notes",
+            ],
+        )
+        .await;
+        worktree
+    }
+
+    /// Checking a worktree leaves its index as it found it, so a session committing there never
+    /// meets the lock a refresh of the index would take.
+    #[tokio::test]
+    async fn checking_a_worktree_leaves_a_stale_index_unrefreshed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let worktree = worktree_with_a_tracked_file(&bare).await;
+        let index = bare.join("worktrees").join("investigation-1").join("index");
+        assert!(index.is_file(), "setup: no index at {}", index.display());
+        let file = std::fs::File::options()
+            .write(true)
+            .open(worktree.join("notes.md"))
+            .unwrap();
+        file.set_modified(std::time::SystemTime::now() + Duration::from_secs(3600))
+            .unwrap();
+        let before = std::fs::read(&index).unwrap();
+
+        let clone = LockedClone::acquire(&bare, Duration::from_secs(5))
+            .await
+            .unwrap();
+        let evidence = worktree_evidence(&clone, &worktree, &[], Deadline::unbounded()).await;
+
+        assert_eq!(evidence.uncommitted, Check::Clear);
+        assert!(
+            std::fs::read(&index).unwrap() == before,
+            "checking the worktree rewrote its index"
+        );
+    }
+
+    /// Listing the processes in a worktree stops at the caller's deadline rather than taking the
+    /// listing's own limit.
+    #[cfg(not(target_os = "linux"))]
+    #[tokio::test]
+    async fn listing_processes_stops_at_the_deadline() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let in_use = processes_inside(tmp.path(), Deadline::after(Duration::ZERO)).await;
+
+        let Check::CannotTell(why) = in_use else {
+            panic!("the listing ran past its deadline: {in_use:?}");
+        };
+        assert!(why.contains("lsof timed out"), "{why}");
+    }
 }

@@ -45,6 +45,8 @@ async fn run_in(
         .await
         .with_context(|| format!("failed to create {}", repos_dir.display()))?;
     let turns = std::sync::Arc::new(tokio::sync::Semaphore::new(PROJECTS_AT_ONCE));
+    // A JoinSet rather than `join_all`, so a fetch that panics is reported as that project's
+    // failure and the rest still update.
     let mut updates = tokio::task::JoinSet::new();
     let mut started = std::collections::HashMap::new();
     for (at, (name, repo)) in projects.iter().cloned().enumerate() {
@@ -101,7 +103,8 @@ pub(super) async fn fetch_project(
             let stderr = String::from_utf8_lossy(&out.stderr);
             anyhow::bail!("git fetch failed for {name}: {stderr}");
         }
-        clean_merged_worktrees(&clone, &known_heads, deadline).await?;
+        let pull_heads = Deadline::after(GIT_FETCH_TIMEOUT);
+        clean_merged_worktrees(&clone, &known_heads, pull_heads, deadline).await?;
     } else {
         clone
             .clone_from(

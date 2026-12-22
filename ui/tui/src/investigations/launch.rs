@@ -83,7 +83,8 @@ pub(crate) enum WorktreeSpec {
     /// Fetch latest refs, then create a fresh detached-HEAD worktree from trunk, which the
     /// background refresh never touches. Removed when the session exits unless something in it
     /// would be lost (`docs/invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md`).
-    /// Every investigation in a repository uses it, because any of them can end in a fix.
+    /// Files git ignores are not kept. Every investigation in a repository but a pull request's
+    /// uses it, because any of them can end in a fix.
     EphemeralFresh { project: config::Project },
     /// Create or reuse a persistent PR worktree.
     PullRequest {
@@ -162,7 +163,15 @@ pub(crate) async fn launch(
     let supporting_data_path = match config.supporting_data {
         Some(ref data) => match write_supporting_data(data) {
             Ok(path) => Some(path),
-            Err(err) => return Err(discard(err, ephemeral.as_ref(), None).await),
+            Err(err) => {
+                return Err(discard(
+                    err,
+                    ephemeral.as_ref(),
+                    None,
+                    deadline.at_least(TIME_TO_REPORT),
+                )
+                .await)
+            }
         },
         None => None,
     };
@@ -173,7 +182,13 @@ pub(crate) async fn launch(
     ) {
         Ok(path) => path,
         Err(err) => {
-            return Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await)
+            return Err(discard(
+                err,
+                ephemeral.as_ref(),
+                supporting_data_path.as_deref(),
+                deadline.at_least(TIME_TO_REPORT),
+            )
+            .await)
         }
     };
     let cleanup = ephemeral
@@ -198,7 +213,13 @@ pub(crate) async fn launch(
     .and_then(|opened| opened);
     match opened {
         Ok(place) => Ok(place),
-        Err(err) => Err(discard(err, ephemeral.as_ref(), supporting_data_path.as_deref()).await),
+        Err(err) => Err(discard(
+            err,
+            ephemeral.as_ref(),
+            supporting_data_path.as_deref(),
+            deadline.at_least(TIME_TO_REPORT),
+        )
+        .await),
     }
 }
 
@@ -255,22 +276,23 @@ fn write_supporting_data(data: &SupportingData) -> Result<PathBuf> {
 
 /// Removes what a launch made for a window that failed to open, and returns the launch's error.
 ///
-/// The worktree's only other cleanup is the command its window runs once the agent exits, and
-/// a window that failed to open never runs it. A window that timed out can still open and write
-/// to the worktree, so it goes the same way as every other worktree: removed only when nothing in
-/// it would be lost, within a budget of its own as long as the time a launch keeps back. What is kept or could not be
-/// removed is added to the error, so the status bar names what was left behind.
+/// The worktree's only other cleanup is the command its window runs once the agent exits, and a
+/// window that timed out may open later and run it. So the worktree goes the same way as every
+/// other worktree: removed only when nothing in it would be lost, with every wait stopping by
+/// `deadline`. What is kept or could not be removed is added to the error, so the status bar names
+/// what was left behind.
 async fn discard(
     err: anyhow::Error,
     ephemeral: Option<&EphemeralWorktree>,
     supporting_data: Option<&Path>,
+    deadline: workflows::deadline::Deadline,
 ) -> anyhow::Error {
     let mut left = Vec::new();
     if let Some(worktree) = ephemeral {
         match workflows::worktree_cleanup::remove_worktree_if_unused(
             &worktree.bare,
             &worktree.path,
-            workflows::deadline::Deadline::after(TIME_TO_REPORT),
+            deadline,
         )
         .await
         {
@@ -516,7 +538,13 @@ mod tests {
         let path = dir.join("supporting-data.json");
         std::fs::write(&path, "{}").unwrap();
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            launch_deadline(),
+        )
+        .await;
 
         assert!(!path.exists(), "{} is still there", path.display());
         assert_eq!(format!("{err:#}"), "rex window new failed");
@@ -606,7 +634,6 @@ mod tests {
         }
     }
 
-    /// A launch whose window failed removes the fresh worktree it made, which holds nothing.
     #[tokio::test]
     async fn a_failed_launch_removes_its_fresh_worktree() {
         let dir = tempfile::tempdir().unwrap();
@@ -616,6 +643,7 @@ mod tests {
             anyhow::anyhow!("tmux new-window timed out"),
             Some(&worktree),
             None,
+            launch_deadline(),
         )
         .await;
 
@@ -635,6 +663,7 @@ mod tests {
             anyhow::anyhow!("tmux new-window timed out"),
             Some(&worktree),
             None,
+            launch_deadline(),
         )
         .await;
 
@@ -646,6 +675,35 @@ mod tests {
         assert!(shown.contains("not committed"), "{shown}");
     }
 
+    /// A failed launch waits for the clone's lock only until its deadline, then names the wait,
+    /// rather than holding the launch open for a lock another process keeps.
+    #[tokio::test]
+    async fn a_failed_launch_stops_waiting_for_the_clone_at_its_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = fresh_investigation_worktree(dir.path());
+        // The lock file workflows keeps beside the clone, held here as another process would.
+        let lock = std::fs::File::create(dir.path().join("bare.lock")).unwrap();
+        lock.lock().unwrap();
+
+        let started = std::time::Instant::now();
+        let err = discard(
+            anyhow::anyhow!("tmux new-window timed out"),
+            Some(&worktree),
+            None,
+            workflows::deadline::Deadline::after(std::time::Duration::from_millis(300)),
+        )
+        .await;
+
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        let shown = format!("{err:#}");
+        assert!(shown.contains("waited"), "{shown}");
+        assert!(worktree.path.is_dir(), "the worktree was removed");
+    }
+
     /// When the removal fails too, the error names what was left behind.
     #[tokio::test]
     async fn what_a_failed_launch_could_not_remove_is_named() {
@@ -654,7 +712,13 @@ mod tests {
             std::process::id()
         ));
 
-        let err = discard(anyhow::anyhow!("rex window new failed"), None, Some(&path)).await;
+        let err = discard(
+            anyhow::anyhow!("rex window new failed"),
+            None,
+            Some(&path),
+            launch_deadline(),
+        )
+        .await;
 
         let shown = format!("{err:#}");
         assert!(
