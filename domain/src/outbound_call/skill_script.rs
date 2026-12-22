@@ -2,8 +2,8 @@ use crate::shell_words::Word;
 
 use super::OutboundCall;
 
-/// The skill scripts known only to read. Any other script in a skill's `scripts/` folder may
-/// write, since it can call `gh` where no hook sees it.
+/// The skill scripts known to send nothing to another system. Any other script in a skill's
+/// `scripts/` folder may send, since it can call `gh` where no hook sees it.
 const KNOWN_READ_SCRIPTS: &[&str] = &[
     "base_moved.py",
     "overlapping_prs.py",

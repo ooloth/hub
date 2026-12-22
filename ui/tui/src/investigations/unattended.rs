@@ -4,7 +4,8 @@
 //! wait for my approval. Claude Code runs `hub-tui ask-before-sending` before every Bash and MCP
 //! tool call, and asks me first whenever `domain::outbound_call` finds a send. What it does not
 //! recognise, such as a command run through `bash -c`, a heredoc fed to a shell or a program that
-//! opens its own connection, has only auto mode's classifier as a check.
+//! opens its own connection, is checked only by auto mode's classifier and my own permission
+//! rules.
 
 use std::io::Read as _;
 use std::path::Path;

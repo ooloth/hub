@@ -428,7 +428,7 @@ mod tests {
 
     /// The `pr-42` worktree of a pull request whose branch an earlier fetch pruned before the
     /// refresh could note its head, so only GitHub's `refs/pull/42/head` still holds its commits.
-    /// Returns the clone and the worktree.
+    /// Returns the origin, the clone and the worktree.
     async fn pr_42_with_its_branch_pruned(tmp: &Path) -> (PathBuf, PathBuf, PathBuf) {
         let (origin, bare) = setup_origin_and_bare(tmp).await;
         let wt = pr_worktree_tracking_feat_my_pr(&origin, &bare).await;

@@ -98,8 +98,9 @@ pub async fn ensure_pr_worktree(
 const GIT_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 // A refresh holds the clone's lock through its fetch and then through its fetches of pull request
-// heads, which share one `GIT_FETCH_TIMEOUT` between them, so a launch waiting on it outlasts both,
-// with time over for the local git commands around them.
+// heads, which share one `GIT_FETCH_TIMEOUT` between them, so a launch waiting on it outlasts both.
+// The 30 s is a margin for the local git commands around them, which keep their own limits, so a
+// refresh of many worktrees can still hold the lock longer.
 const _: () = assert!(LOCK_WAIT.as_secs() >= 2 * GIT_FETCH_TIMEOUT.as_secs() + 30);
 
 /// How long a first clone of a repository may take. A clone moves the whole history, so it is

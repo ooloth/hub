@@ -299,7 +299,7 @@ repository has opted in, the status bar says when they are off. A `review-code`
 session hub starts on its own is always recorded in `agent_sessions` before it opens, and Claude Code
 starts under the recorded session id (decision 037). What a `v` press does about a request
 whose session failed, is starting or opened is decided in `src/auto_review/manual.rs`
-(`hand_start` and `after_claim`).
+(`press_start` and `after_claim`).
 
 Each such request's row says what hub does about it in place of its turn reason, such as
 `agent queue #N`, `agent reviewing` or `review requested · manual`

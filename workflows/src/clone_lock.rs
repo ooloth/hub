@@ -22,7 +22,7 @@ pub(crate) use git_run::GIT_LOCAL_TIMEOUT;
 const RETRY: Duration = Duration::from_millis(100);
 
 /// How long a git operation waits for another to finish with the same clone. `fetch.rs` asserts
-/// that a refresh's hold on the lock fits inside it.
+/// that a refresh's fetches fit inside it.
 pub(crate) const LOCK_WAIT: Duration = Duration::from_mins(3);
 
 /// The right to run git in one bare clone, held until dropped, and the only way to run git on it

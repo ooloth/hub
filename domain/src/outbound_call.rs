@@ -24,7 +24,8 @@ pub enum OutboundCall {
     Http(String),
     /// An `acli` call that changes something.
     Acli,
-    /// A skill's own script that may post or merge, named, which calls `gh` where no hook sees it.
+    /// A skill's own script that hub does not know to send nothing, named, since it can call `gh`
+    /// where no hook sees it.
     SkillScript(String),
 }
 
