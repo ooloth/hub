@@ -13,4 +13,7 @@ pub mod loki;
 
 /// Private API clients (feature-gated).
 #[cfg(feature = "private")]
+// rustfmt opens this file whatever the features and fails without hub-private linked, so hub
+// skips it and hub-private formats its own code.
+#[rustfmt::skip]
 pub mod private;
