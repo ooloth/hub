@@ -261,7 +261,8 @@ mod tests {
     }
 
     /// A real hourly run: its stderr entries carry a severity, and the lines naming each exception
-    /// were logged apart with none. Copied from GCP, with its project, namespace, workload and entry ids renamed.
+    /// were logged apart with none. Copied from GCP, with its identifiers replaced by example
+    /// values.
     #[test]
     fn an_occurrence_missing_its_exception_lines_gets_them_from_the_detached_log() {
         let filtered = filtered_read();

@@ -167,7 +167,8 @@ pub struct StatusReport {
 pub struct Refresh {
     /// What the cache stores.
     pub report: StatusReport,
-    /// Which sources answered, and each that failed with its reason redacted of every credential.
+    /// Which sources answered, each that failed with its reason, and each fault a source recovered
+    /// from as a note, all redacted of every credential.
     pub sources: SourceOutcomes,
 }
 
@@ -230,7 +231,7 @@ pub async fn run(params: StatusParams) -> Result<Refresh> {
 }
 
 /// Every credential a refresh is given, which is everything a failure reason, a source's or the
-/// whole pass's, must not contain.
+/// whole pass's, and a note a source records, must not contain.
 #[must_use]
 pub fn known_secrets(params: &StatusParams) -> KnownSecrets {
     let tokens = std::iter::once(&params.github_token)
@@ -242,7 +243,7 @@ pub fn known_secrets(params: &StatusParams) -> KnownSecrets {
 }
 
 /// The refresh `gathered` amounts to: its items deduplicated and ranked, and each failure's
-/// reason redacted of `secrets`.
+/// reason and each recovered fault's note redacted of `secrets`.
 fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
     let Gathered {
         mut items,

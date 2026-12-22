@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::known_secrets::KnownSecrets;
+use crate::source_failure::on_one_line;
 
 /// A fault `source` recovered from while still answering a refresh, such as a done issue it left
 /// out, redacted of every known secret. It prints as `<source>: <note>`.
@@ -13,16 +14,16 @@ pub struct SourceNote {
 }
 
 impl SourceNote {
-    /// What `source` recovered from, in a few words, with every secret in `secrets` replaced, so
-    /// outside text the note quotes, such as a tool's error, cannot carry a credential into the
-    /// daemon's log.
+    /// What `source` recovered from, in a few words, on one line, with every secret in `secrets`
+    /// replaced, so outside text the note quotes, such as a tool's error, cannot carry a credential
+    /// into the daemon's log. The text is put on one line first, as secrets are kept in that form.
     ///
     /// # Panics
     /// Panics if a secret survives redaction, which only a bug in redaction can cause.
     #[must_use]
     pub fn new(source: impl Into<String>, note: &str, secrets: &KnownSecrets) -> Self {
         let source = source.into();
-        let note = secrets.redact(note);
+        let note = secrets.redact(&on_one_line(note));
         secrets.assert_absent_from(&note, &source);
         Self { source, note }
     }
@@ -62,6 +63,17 @@ mod tests {
         assert!(note
             .note()
             .starts_with("the read for exception lines failed: token "));
+    }
+
+    #[test]
+    fn a_secret_that_spans_lines_is_found_in_a_note_that_quotes_it_raw() {
+        let note = SourceNote::new(
+            "gcp (shop · prod)",
+            "the read failed: key -----BEGIN KEY-----\n  abc123\n-----END KEY----- refused",
+            &KnownSecrets::new(["-----BEGIN KEY-----\nabc123\n-----END KEY-----".to_string()]),
+        );
+
+        assert!(!note.note().contains("abc123"), "{}", note.note());
     }
 
     #[test]

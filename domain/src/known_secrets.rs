@@ -73,7 +73,7 @@ impl KnownSecrets {
             for (index, secret) in self.values.iter().enumerate() {
                 assert!(
                     !written.contains(secret.as_str()),
-                    "the failure reason for {source} still holds known secret #{index}"
+                    "the text recorded for {source} still holds known secret #{index}"
                 );
             }
         }
