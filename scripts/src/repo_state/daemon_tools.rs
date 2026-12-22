@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use super::domain_purity::rust_files_under;
+use super::shipped_code::{blank_test_items, relative};
 use super::workspace::WorkspaceMember;
 use crate::daemon_agent::DAEMON_TOOLS;
 
@@ -32,17 +33,15 @@ struct SpawnSite {
     program: ProgramArgument,
 }
 
-/// Every call to a start or a listed wrapper in `source`, outside its test module. Tests start
-/// helpers such as `sh` and `sleep` that the daemon never runs.
-fn spawn_sites(source: &str) -> Vec<SpawnSite> {
-    let outside_tests = match source.find("#[cfg(test)]") {
-        Some(start) => &source[..start],
-        None => source,
-    };
+/// Every call to a start or a listed wrapper in `source`, outside its test-only items. Tests start
+/// helpers such as `sh` and `sleep` that the daemon never runs. `file` names the source in a
+/// panic.
+fn spawn_sites(file: &str, source: &str) -> Vec<SpawnSite> {
+    let outside_tests = blank_test_items(file, source);
     let mut sites: Vec<(usize, SpawnSite)> = STARTS
         .iter()
         .chain(WRAPPERS.iter())
-        .flat_map(|callee| calls_to(outside_tests, callee))
+        .flat_map(|callee| calls_to(&outside_tests, callee))
         .map(|(at, argument)| {
             let site = SpawnSite {
                 line: outside_tests[..at].matches('\n').count() + 1,
@@ -203,7 +202,10 @@ fn daemon_tools_are_every_program_the_daemon_runs() {
     for member in daemon_crates(&members) {
         let files: Vec<PathBuf> = rust_files_under(&member.dir().join("src")).unwrap();
         for file in files {
-            spawns.add(&file, spawn_sites(&std::fs::read_to_string(&file).unwrap()));
+            spawns.add(
+                &file,
+                spawn_sites(&relative(&file), &std::fs::read_to_string(&file).unwrap()),
+            );
         }
     }
 
@@ -238,7 +240,7 @@ mod tests {
 
     fn programs(source: &str) -> BTreeSet<String> {
         let mut spawns = DaemonSpawns::default();
-        spawns.add(Path::new("x.rs"), spawn_sites(source));
+        spawns.add(Path::new("x.rs"), spawn_sites("x.rs", source));
         spawns.programs
     }
 
@@ -265,11 +267,24 @@ mod tests {
     }
 
     #[test]
+    fn a_spawn_after_an_early_test_only_item_is_found() {
+        let source = "#[cfg(test)]\nfn helper() {\n    Command::new(\"ps\");\n}\n\nfn run() {\n    Command::new(\"op\");\n}\n";
+
+        assert_eq!(
+            spawn_sites("x.rs", source),
+            [SpawnSite {
+                line: 7,
+                program: ProgramArgument::Literal("op".to_string()),
+            }]
+        );
+    }
+
+    #[test]
     fn a_function_that_passes_its_own_parameter_to_a_start_is_a_wrapper() {
         let source = "fn killed_on_drop(program: &str) -> Command {\n    let mut command = tokio::process::Command::new(program);\n    command\n}";
 
         assert_eq!(
-            spawn_sites(source),
+            spawn_sites("x.rs", source),
             [SpawnSite {
                 line: 2,
                 program: ProgramArgument::EnclosingParameter {
@@ -285,7 +300,7 @@ mod tests {
             "fn fetch(project: &str) {\n    let tool = \"gcloud\";\n    Command::new(tool);\n}";
 
         assert_eq!(
-            spawn_sites(source),
+            spawn_sites("x.rs", source),
             [SpawnSite {
                 line: 3,
                 program: ProgramArgument::Unresolved {
@@ -300,7 +315,10 @@ mod tests {
         let mut spawns = DaemonSpawns::default();
         spawns.add(
             Path::new("x.rs"),
-            spawn_sites("fn run_quietly(program: &str) { Command::new(program); }"),
+            spawn_sites(
+                "x.rs",
+                "fn run_quietly(program: &str) { Command::new(program); }",
+            ),
         );
 
         let unaccounted = spawns.unaccounted(&[]);
@@ -324,7 +342,10 @@ mod tests {
         let mut spawns = DaemonSpawns::default();
         spawns.add(
             Path::new("clients/src/x.rs"),
-            spawn_sites("fn fetch() {\n    Command::new(tool);\n}"),
+            spawn_sites(
+                "clients/src/x.rs",
+                "fn fetch() {\n    Command::new(tool);\n}",
+            ),
         );
 
         assert_eq!(

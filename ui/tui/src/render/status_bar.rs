@@ -283,22 +283,19 @@ pub(crate) fn right_text(app: &App, now: chrono::DateTime<Utc>) -> String {
 }
 
 /// What the status bar says when the last update of the repository clones and their worktrees
-/// failed, naming the first project that failed and counting the rest, or nothing otherwise.
+/// failed: the first project that failed and how many more, or that none could be tried.
 fn clone_updates_warning(updates: &crate::state::app::CloneUpdates) -> Option<String> {
     use crate::state::app::CloneUpdates;
     match updates {
         CloneUpdates::NotRunYet | CloneUpdates::Fine => None,
-        CloneUpdates::Failed(failures) => match failures.as_slice() {
-            [] => unreachable!("a failed clone update names at least one project"),
-            [one] => Some(format!(
+        CloneUpdates::Failed { first, rest } => match rest.len() {
+            0 => Some(format!(
                 "! {} repo clones and worktrees not updated: {}",
-                one.project, one.reason
+                first.project, first.reason
             )),
-            [first, rest @ ..] => Some(format!(
-                "! {} +{} more repo clones and worktrees not updated: {}",
-                first.project,
-                rest.len(),
-                first.reason
+            more => Some(format!(
+                "! {} +{more} more repo clones and worktrees not updated: {}",
+                first.project, first.reason
             )),
         },
         CloneUpdates::Unavailable(reason) => {
@@ -314,7 +311,7 @@ fn auto_review_warning(mode: &domain::AutoReviewMode) -> Option<String> {
     match mode {
         domain::AutoReviewMode::Paused(reason) => Some(format!("! auto-review paused: {reason}")),
         domain::AutoReviewMode::Off(domain::OffReason::DevProfile) => {
-            Some("auto-review off on the dev profile".to_string())
+            Some("auto-review off on dev (HUB_AUTO_REVIEW=1)".to_string())
         }
         domain::AutoReviewMode::Off(domain::OffReason::TurnedOff) => {
             Some("! auto-review off: HUB_AUTO_REVIEW=0".to_string())
@@ -399,15 +396,14 @@ mod clone_updates_tests {
     #[case::not_run_yet(CloneUpdates::NotRunYet, None)]
     #[case::fine(CloneUpdates::Fine, None)]
     #[case::one_project(
-        CloneUpdates::Failed(vec![failure("hub", "git fetch timed out after 60s")]),
+        CloneUpdates::Failed { first: failure("hub", "git fetch timed out after 60s"), rest: vec![] },
         Some("! hub repo clones and worktrees not updated: git fetch timed out after 60s")
     )]
     #[case::several_projects(
-        CloneUpdates::Failed(vec![
-            failure("hub", "git fetch timed out after 60s"),
-            failure("web", "git fetch failed"),
-            failure("api", "git fetch failed"),
-        ]),
+        CloneUpdates::Failed {
+            first: failure("hub", "git fetch timed out after 60s"),
+            rest: vec![failure("web", "git fetch failed"), failure("api", "git fetch failed")],
+        },
         Some("! hub +2 more repo clones and worktrees not updated: git fetch timed out after 60s")
     )]
     #[case::none_could_be_tried(
@@ -434,7 +430,7 @@ mod auto_review_warning_tests {
     #[case::no_repository(AutoReviewMode::Off(OffReason::NoRepository), None)]
     #[case::the_dev_profile(
         AutoReviewMode::Off(OffReason::DevProfile),
-        Some("auto-review off on the dev profile")
+        Some("auto-review off on dev (HUB_AUTO_REVIEW=1)")
     )]
     #[case::turned_off(
         AutoReviewMode::Off(OffReason::TurnedOff),

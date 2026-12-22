@@ -1,4 +1,5 @@
-//! Every default `config/schemas/hub.toml.schema.json` documents is the default the code uses.
+//! Every `"default"` keyword in `config/schemas/hub.toml.schema.json` is the default the code
+//! uses.
 
 use crate::toml::{self, WorkflowConfig};
 

@@ -67,8 +67,8 @@ To have hub review pull requests in this repository on its own, set
 installed hub runs it, then starts a `review-code` session for requests for your
 review by name from authors it trusts.
 [Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
-says which requests and authors count. A TUI on the `dev` profile, as every
-`just` recipe runs it, starts them only with `HUB_AUTO_REVIEW=1`.
+says which requests and authors count. Whether a TUI starts them is decided from
+the profile and `HUB_AUTO_REVIEW` by `domain::AutoReviewSwitch::parse`.
 
 ## 3. Add environments (if the project is deployed)
 

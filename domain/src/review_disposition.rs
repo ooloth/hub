@@ -84,7 +84,7 @@ impl Disposition {
             Self::Manual { session: None, .. } => Some("review requested · manual".to_string()),
             Self::Queued { position } => Some(format!("agent queue #{position}")),
             Self::Starting => Some("agent starting".to_string()),
-            Self::Open { by: None, .. } => Some("agent waiting".to_string()),
+            Self::Open { status, by: None } => Some(format!("{} · next waits", status.label())),
             Self::Open {
                 status,
                 by: Some(_),
@@ -92,7 +92,7 @@ impl Disposition {
             | Self::Manual {
                 session: Some(status),
                 ..
-            } => Some(status.label().to_string()),
+            } => Some(status.label()),
             Self::Failed { .. } => Some("agent failed · v retries".to_string()),
             Self::Closed { .. } => None,
         }
@@ -124,10 +124,11 @@ impl Disposition {
             Self::Open {
                 status,
                 by: Some(StartedBy::Auto),
-            } => format!("automatic, {}", status_words(*status)),
-            Self::Open { by: None, .. } => {
-                "automatic, waits for the open session to close".to_string()
-            }
+            } => format!("automatic, {}", status.words()),
+            Self::Open { status, by: None } => format!(
+                "automatic, waits for the open session to close, which {}",
+                open_session_words(*status)
+            ),
             Self::Failed {
                 by: StartedBy::Auto,
                 reason,
@@ -143,13 +144,13 @@ impl Disposition {
     }
 }
 
-/// What an agent is doing, without the `agent ` the row puts before it.
-const fn status_words(status: AgentStatus) -> &'static str {
+/// What the open session a request waits behind is doing, after "which".
+const fn open_session_words(status: AgentStatus) -> &'static str {
     match status {
-        AgentStatus::Reviewing => "reviewing",
+        AgentStatus::Reviewing => "is reviewing",
         AgentStatus::NeedsYou => "needs you",
-        AgentStatus::ReviewReady => "review ready",
-        AgentStatus::Open => "session open",
+        AgentStatus::ReviewReady => "has its review ready",
+        AgentStatus::Open => "is open",
     }
 }
 
@@ -177,7 +178,10 @@ mod tests {
     #[case(Disposition::Open { status: AgentStatus::Reviewing, by: Some(StartedBy::Auto) }, Some("agent reviewing"))]
     #[case(Disposition::Failed { by: StartedBy::Auto, reason: "x".to_string() }, Some("agent failed · v retries"))]
     #[case(Disposition::Failed { by: StartedBy::Manual, reason: "x".to_string() }, Some("agent failed · v retries"))]
-    #[case(Disposition::Open { status: AgentStatus::Reviewing, by: None }, Some("agent waiting"))]
+    #[case(Disposition::Open { status: AgentStatus::Reviewing, by: None }, Some("agent reviewing · next waits"))]
+    #[case(Disposition::Open { status: AgentStatus::NeedsYou, by: None }, Some("agent needs you · next waits"))]
+    #[case(Disposition::Open { status: AgentStatus::ReviewReady, by: None }, Some("agent review ready · next waits"))]
+    #[case(Disposition::Open { status: AgentStatus::Open, by: None }, Some("agent session open · next waits"))]
     #[case(
         Disposition::manual(ManualReason::Draft),
         Some("review requested · manual")
@@ -229,5 +233,32 @@ mod tests {
     #[case(112, "112th")]
     fn a_queue_position_reads_as_an_ordinal(#[case] n: usize, #[case] expected: &str) {
         assert_eq!(ordinal(n), expected);
+    }
+
+    #[rstest]
+    #[case(
+        AgentStatus::Reviewing,
+        "automatic, waits for the open session to close, which is reviewing"
+    )]
+    #[case(
+        AgentStatus::NeedsYou,
+        "automatic, waits for the open session to close, which needs you"
+    )]
+    #[case(
+        AgentStatus::ReviewReady,
+        "automatic, waits for the open session to close, which has its review ready"
+    )]
+    #[case(
+        AgentStatus::Open,
+        "automatic, waits for the open session to close, which is open"
+    )]
+    fn a_waiting_requests_detail_names_the_open_sessions_status(
+        #[case] status: AgentStatus,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(
+            Disposition::Open { status, by: None }.detail_text(),
+            expected
+        );
     }
 }

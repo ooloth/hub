@@ -234,8 +234,13 @@ pub(crate) enum CloneUpdates {
     NotRunYet,
     /// Every project's clone and worktrees were updated.
     Fine,
-    /// These projects' clones or worktrees were not updated, each with why. Never empty.
-    Failed(Vec<workflows::fetch::CloneUpdateFailure>),
+    /// These projects' clones or worktrees were not updated.
+    Failed {
+        /// The first project that failed, in `hub.toml`'s order.
+        first: workflows::fetch::CloneUpdateFailure,
+        /// The projects after it that failed too.
+        rest: Vec<workflows::fetch::CloneUpdateFailure>,
+    },
     /// No project could be updated, because the folder the clones live in could not be made.
     Unavailable(String),
 }

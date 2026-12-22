@@ -33,15 +33,21 @@ impl AgentStatus {
         }
     }
 
+    /// What the agent is doing, in words that follow `agent `.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Reviewing => "reviewing",
+            Self::NeedsYou => "needs you",
+            Self::ReviewReady => "review ready",
+            Self::Open => "session open",
+        }
+    }
+
     /// The words a pull request's row shows in place of its turn reason.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Reviewing => "agent reviewing",
-            Self::NeedsYou => "agent needs you",
-            Self::ReviewReady => "agent review ready",
-            Self::Open => "agent session open",
-        }
+    pub fn label(self) -> String {
+        format!("agent {}", self.words())
     }
 }
 
@@ -61,6 +67,18 @@ mod tests {
         #[case] expected: AgentStatus,
     ) {
         assert_eq!(AgentStatus::of_rex_state(state), expected);
+    }
+
+    #[rstest]
+    #[case(AgentStatus::Reviewing, "reviewing")]
+    #[case(AgentStatus::NeedsYou, "needs you")]
+    #[case(AgentStatus::ReviewReady, "review ready")]
+    #[case(AgentStatus::Open, "session open")]
+    fn each_status_has_the_words_that_say_what_its_agent_is_doing(
+        #[case] status: AgentStatus,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(status.words(), expected);
     }
 
     #[rstest]

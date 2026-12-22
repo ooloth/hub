@@ -16,7 +16,7 @@ pub(crate) struct KeyLaunchReport {
 pub(crate) enum KeyLaunchStart {
     /// Nothing is opening it: start.
     Start,
-    /// A launch is already opening it, so a second would find it vacant and open it twice.
+    /// A launch is already opening it, so a second could find it vacant and open it twice.
     AlreadyOpening,
 }
 

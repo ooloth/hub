@@ -5,9 +5,9 @@ use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 /// The one file allowed to start git in code that ships (`docs/standards/processes.md`).
 const RUNNER: &str = "workflows/src/clone_lock/git_run.rs";
 
-/// Each line of `source`, before its tests, that starts git itself.
-fn git_spawns(source: &str) -> Vec<(usize, String)> {
-    code_lines_matching(source, |text| text.contains(r#"Command::new("git")"#))
+/// Each line of `source`, outside its test-only items, that starts git itself.
+fn git_spawns(file: &str, source: &str) -> Vec<(usize, String)> {
+    code_lines_matching(file, source, |text| text.contains(r#"Command::new("git")"#))
 }
 
 /// A git started anywhere but the runner can outlive the launch or refresh that started it, as its
@@ -26,11 +26,12 @@ fn only_git_run_starts_git() {
     let spawns: Vec<String> = files
         .iter()
         .flat_map(|file| {
+            let name = relative(file);
             let source = std::fs::read_to_string(file)
-                .unwrap_or_else(|error| panic!("failed to read {}: {error}", file.display()));
-            git_spawns(&source)
+                .unwrap_or_else(|error| panic!("failed to read {name}: {error}"));
+            git_spawns(&name, &source)
                 .into_iter()
-                .map(move |(line, text)| format!("  {}:{line}: {text}", relative(file)))
+                .map(move |(line, text)| format!("  {name}:{line}: {text}"))
         })
         .collect();
 
@@ -46,7 +47,7 @@ fn only_git_run_starts_git() {
 fn a_git_spawn_in_a_test_module_is_not_counted() {
     let source = "fn real() {\n    let _ = Command::new(\"git\");\n}\n#[cfg(test)]\nmod tests {\n    Command::new(\"git\");\n}\n";
     assert_eq!(
-        git_spawns(source),
+        git_spawns("x.rs", source),
         vec![(2, r#"let _ = Command::new("git");"#.to_string())]
     );
 }
