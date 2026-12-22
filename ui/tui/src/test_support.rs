@@ -353,7 +353,7 @@ pub(crate) fn gcp_error_kind() -> domain::monitoring::error_kind::LogErrorKind {
     .unwrap_or_else(|| unreachable!("one occurrence makes one kind"));
     domain::monitoring::error_kind::LogErrorKind {
         origin: domain::monitoring::error_kind::LogOrigin::Gcp {
-            gcp_project: "web-app-prod-abc123".to_string(),
+            gcp_project: "web-app-staging-abc123".to_string(),
         },
         title: "errors".to_string(),
         project: "web-app".to_string(),

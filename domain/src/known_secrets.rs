@@ -143,17 +143,23 @@ mod tests {
     }
 
     #[rstest]
-    #[case::host("error sending request for url (http://media.internal/api/v3/queue)")]
-    #[case::host_and_port("failed to reach media.internal:8989")]
+    #[case::host("error sending request for url (http://service.example.com/api/v1/items)")]
+    #[case::host_and_port("failed to reach service.example.com:8080")]
     #[case::username("authenticating as admin-user")]
     #[case::password("rejected s3cret-pass")]
     #[case::query_value("bad key qv-9f8e7d")]
     fn each_part_of_a_credential_url_is_replaced(#[case] text: &str) {
-        let known = secrets(&["https://admin-user:s3cret-pass@media.internal:8989/?key=qv-9f8e7d"]);
+        let known =
+            secrets(&["https://admin-user:s3cret-pass@service.example.com:8080/?key=qv-9f8e7d"]);
 
         let redacted = known.redact(text);
 
-        for part in ["media.internal", "admin-user", "s3cret-pass", "qv-9f8e7d"] {
+        for part in [
+            "service.example.com",
+            "admin-user",
+            "s3cret-pass",
+            "qv-9f8e7d",
+        ] {
             assert!(!redacted.contains(part), "{part} survived in {redacted}");
         }
     }

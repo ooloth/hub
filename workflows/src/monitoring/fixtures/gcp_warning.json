@@ -12,7 +12,7 @@
         "pod_name": "web-5d8f7c9b6-fghij"
       }
     },
-    "textPayload": "  warnings.warn(\"log_duration is being deprecated. Please define your own version instead.\", DeprecationWarning)"
+    "textPayload": "  warnings.warn(\"example_timer is deprecated. Use another timer instead.\", DeprecationWarning)"
   },
   {
     "timestamp": "2026-12-17T01:17:09.958305723Z",
@@ -27,6 +27,6 @@
         "pod_name": "web-5d8f7c9b6-fghij"
       }
     },
-    "textPayload": "/opt/venv/lib/python3.11/site-packages/applog/log.py:124: DeprecationWarning: log_duration is being deprecated. Please define your own version instead."
+    "textPayload": "/opt/venv/lib/python3.11/site-packages/applog/log.py:124: DeprecationWarning: example_timer is deprecated. Use another timer instead."
   }
 ]

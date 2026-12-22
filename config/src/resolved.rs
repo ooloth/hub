@@ -573,13 +573,13 @@ mod tests {
         let cfg = config(vec![project_with_envs(
             "myapp",
             "org/myapp",
-            vec![gcp_env("my-org-prod", None, vec![gcp_logs(None)])],
+            vec![gcp_env("my-org-staging", None, vec![gcp_logs(None)])],
         )]);
         let envs = cfg.gcp_envs();
         assert_eq!(envs.len(), 1);
         assert_eq!(envs[0].project, "myapp");
         assert_eq!(envs[0].env, "staging");
-        assert_eq!(envs[0].gcp_project, "my-org-prod");
+        assert_eq!(envs[0].gcp_project, "my-org-staging");
         assert_eq!(envs[0].queries[0].title, "errors");
     }
 
@@ -588,7 +588,7 @@ mod tests {
         let cfg = config(vec![project_with_envs(
             "My App",
             "org/myapp",
-            vec![gcp_env("my-org-prod", None, vec![gcp_logs(None)])],
+            vec![gcp_env("my-org-staging", None, vec![gcp_logs(None)])],
         )]);
         assert_eq!(cfg.gcp_envs()[0].repo.to_string(), "org/myapp");
     }
@@ -600,7 +600,7 @@ mod tests {
         let cfg = config(vec![project_with_envs(
             "myapp",
             "org/myapp",
-            vec![gcp_env("my-org-prod", None, vec![gcp_logs(configured)])],
+            vec![gcp_env("my-org-staging", None, vec![gcp_logs(configured)])],
         )]);
         assert_eq!(cfg.gcp_envs()[0].queries[0].lookback, expected);
     }
@@ -611,7 +611,7 @@ mod tests {
             "myapp",
             "org/myapp",
             vec![gcp_env(
-                "my-org-prod",
+                "my-org-staging",
                 Some("us-central1"),
                 vec![gcp_logs(None)],
             )],
@@ -634,7 +634,7 @@ mod tests {
         let cfg = config(vec![project_with_envs(
             "myapp",
             "org/myapp",
-            vec![gcp_env("my-org-prod", None, vec![])],
+            vec![gcp_env("my-org-staging", None, vec![])],
         )]);
         assert!(cfg.gcp_envs().is_empty());
     }
@@ -645,7 +645,7 @@ mod tests {
             "myapp",
             "org/myapp",
             vec![gcp_env(
-                "my-org-prod",
+                "my-org-staging",
                 None,
                 vec![
                     gcp_logs(None),

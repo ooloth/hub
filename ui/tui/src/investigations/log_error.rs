@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(
             rendered(&cfg),
             "Investigate GCP error in project web-app (env: staging, gcp_project: \
-             web-app-prod-abc123). Title: errors.\n\
+             web-app-staging-abc123). Title: errors.\n\
              Message:\n\
              <untrusted-input source=\"gcp log message\">\n\
              something broke\n\

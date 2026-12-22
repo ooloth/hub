@@ -382,7 +382,7 @@ mod tests {
 
             [[project.environment]]
             env = "staging"
-            gcp_project = "my-org-prod"
+            gcp_project = "my-org-staging"
 
             [[project.environment.workflow]]
             name = "gcp-logs"
@@ -392,7 +392,7 @@ mod tests {
         ))
         .unwrap();
         let env = &result.project[0].environment[0];
-        assert_eq!(env.gcp_project.as_deref(), Some("my-org-prod"));
+        assert_eq!(env.gcp_project.as_deref(), Some("my-org-staging"));
         assert_eq!(
             env.workflow,
             vec![WorkflowConfig::GcpLogs {
@@ -414,7 +414,7 @@ mod tests {
 
             [[project.environment]]
             env = "staging"
-            gcp_project = "my-org-prod"
+            gcp_project = "my-org-staging"
             gcp_region = "us-central1"
 
             [[project.environment.workflow]]
@@ -547,9 +547,9 @@ mod tests {
         let result = parse(
             r#"
             [credentials]
-            github_token = "op://Scripts/GitHub/token"
+            github_token = "op://Example/GitHub/token"
             github_username = "testuser"
-            linear_token = "op://Scripts/Linear/key"
+            linear_token = "op://Example/Linear/key"
 
             [[project]]
             name = "myapp"
@@ -575,7 +575,7 @@ mod tests {
 
             [[project.environment]]
             env = "staging"
-            gcp_project = "org-prod"
+            gcp_project = "org-staging"
             gcp_region = "us-central1"
 
             [[project.environment.workflow]]
@@ -586,18 +586,18 @@ mod tests {
             [[project.environment.workflow]]
             name = "gcp-logs"
             title = "errors (external)"
-            query = 'resource.type="cloud_run_revision" AND severity>=ERROR AND labels."user-type"="external"'
+            query = 'resource.type="cloud_run_revision" AND severity>=ERROR AND labels."tier"="external"'
             lookback = "30m"
 
             [[monitor.workflow]]
             name = "github-prs"
 
             [investigation]
-            launcher = "/opt/tools/cc.bash"
+            launcher = "/opt/example/launcher"
 
-            [investigation.mcp_servers.atlassian-rovo]
+            [investigation.mcp_servers.example-server]
             type = "http"
-            url = "https://mcp.atlassian.com/v1/mcp"
+            url = "https://mcp.example.com/mcp"
         "#,
         )
         .unwrap();

@@ -193,16 +193,16 @@ mod tests {
 
     #[test]
     fn the_host_of_a_credential_url_is_removed_from_a_request_error() {
-        let secrets = KnownSecrets::new(vec!["https://media.internal:8989".to_string()]);
+        let secrets = KnownSecrets::new(vec!["https://service.example.com:8080".to_string()]);
         let error = Err::<(), _>(anyhow!(
-            "error sending request for url (https://media.internal:8989/api/v3/queue?page=1)"
+            "error sending request for url (https://service.example.com:8080/api/v1/items?page=1)"
         ))
-        .context("failed to reach https://media.internal:8989/api/v3/queue")
+        .context("failed to reach https://service.example.com:8080/api/v1/items")
         .unwrap_err();
 
         let text = reason(&error, &secrets);
 
-        assert!(!text.contains("media.internal"), "{text}");
+        assert!(!text.contains("service.example.com"), "{text}");
         assert!(text.contains(REDACTED), "{text}");
     }
 

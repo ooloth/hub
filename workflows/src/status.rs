@@ -987,7 +987,7 @@ mod tests {
             loki_envs: vec![loki_env(Some(Secret::new("loki-token-value".to_string())))],
             extra_credentials: HashMap::from([(
                 "service_url".to_string(),
-                Secret::new("https://media.internal:8989".to_string()),
+                Secret::new("https://service.example.com:8080".to_string()),
             )]),
             ..params()
         };
@@ -996,7 +996,7 @@ mod tests {
             answered: vec![],
             errors: vec![failed(
                 "every source",
-                "sent ghp-token-value lin-token-value test-jira-token loki-token-value to media.internal",
+                "sent ghp-token-value lin-token-value test-jira-token loki-token-value to service.example.com",
             )],
             unknown_authors: vec![],
             notes: vec![],

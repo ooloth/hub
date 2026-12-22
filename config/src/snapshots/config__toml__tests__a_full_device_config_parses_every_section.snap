@@ -4,10 +4,10 @@ expression: result
 ---
 HubToml {
     credentials: CredentialsToml {
-        github_token: "op://Scripts/GitHub/token",
+        github_token: "op://Example/GitHub/token",
         github_username: "testuser",
         linear_token: Some(
-            "op://Scripts/Linear/key",
+            "op://Example/Linear/key",
         ),
         loki_token: None,
         jira_email: None,
@@ -59,7 +59,7 @@ HubToml {
                 Environment {
                     env: "staging",
                     gcp_project: Some(
-                        "org-prod",
+                        "org-staging",
                     ),
                     gcp_region: Some(
                         "us-central1",
@@ -75,7 +75,7 @@ HubToml {
                         },
                         GcpLogs {
                             title: "errors (external)",
-                            query: "resource.type=\"cloud_run_revision\" AND severity>=ERROR AND labels.\"user-type\"=\"external\"",
+                            query: "resource.type=\"cloud_run_revision\" AND severity>=ERROR AND labels.\"tier\"=\"external\"",
                             lookback: Some(
                                 "30m",
                             ),
@@ -97,12 +97,12 @@ HubToml {
     ),
     investigation: InvestigationToml {
         mcp_servers: {
-            "atlassian-rovo": Http {
-                url: "https://mcp.atlassian.com/v1/mcp",
+            "example-server": Http {
+                url: "https://mcp.example.com/mcp",
             },
         },
         launcher: Some(
-            "/opt/tools/cc.bash",
+            "/opt/example/launcher",
         ),
     },
     prs: PrsToml {
