@@ -217,9 +217,9 @@ live.
 **Driving an automatic start.** `just tui` runs the `dev` profile, which starts
 no automatic reviews. To see one, copy `hub.toml` into a `mktemp -d` folder, set
 `auto_review = true` on the `github-prs` workflow of a repository with a pull
-request that asks for your review by name, then run `just build` and, from that
-folder, `HUB_PROFILE=dev HUB_AUTO_REVIEW=1 <repo>/target/debug/hub-tui` in the
-loop's `qa` session (`just qa-tmux …`). The session it starts is real: it opens beside the TUI and runs
+request that asks for your review by name, then run `just build` and, from the repo,
+`just qa-tmux new-window -t qa -c <folder> 'HUB_PROFILE=dev HUB_AUTO_REVIEW=1 <repo>/target/debug/hub-tui'`.
+The session it starts is real: it opens beside the TUI and runs
 `review-code` on that pull request, though its posts and pushes wait for
 approval. Afterwards, close its window and delete its row from the dev database,
 `sqlite3 ~/.hub/dev/hub.db "DELETE FROM agent_sessions WHERE signal =
