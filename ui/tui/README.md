@@ -230,8 +230,7 @@ and `review_config()` for pull requests) with a system prompt, a context-specifi
 prompt string, and tool/model settings. The system prompt is loaded via
 `include_str!` from `prompts/`, except a pull request's, a vulnerable package's and a goal's,
 which `pr.rs`, `security.rs` and `goal.rs` write themselves. `goal.rs` starts the session `i`
-opens on a goal's row: it runs `prioritize` on the epic, told only the epic, and reads the goal
-from the tracker itself. `launch.rs` holds the shared launch function,
+opens on a goal's row: it runs `prioritize` on the epic. `launch.rs` holds the shared launch function,
 `command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
 automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).

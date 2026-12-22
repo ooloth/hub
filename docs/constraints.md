@@ -120,3 +120,11 @@ group and reading the screen by eye and the group with `terminal-notifier -list`
 - **`-list` run right after a post can miss the card.** Once, a `-list` immediately after a post
   printed nothing, and the same call 2 seconds later listed the card. Seen a single time, so the
   delay is not known; nothing should read `-list` right after posting to confirm the post.
+
+## tmux
+
+- **tmux 3.8a refuses a command longer than about 16 KB.** A `new-window -e` whose environment
+  value was 16,000 bytes was accepted, and one of 16,300 bytes was refused with `command too long`
+  (measured 2026-12-21 on a tmux server of its own). Hub hands each session its system prompt that
+  way, through `HUB_SYSTEM_PROMPT`, so a prompt that grows with tracker data has to stay well under
+  it.

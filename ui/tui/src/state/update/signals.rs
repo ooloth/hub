@@ -334,15 +334,15 @@ pub(crate) fn selected_launch(app: &App) -> Option<Launch> {
 /// session that recommends the goal's next step, and on any other row, its signal's investigation.
 fn launch_for(row: &ListRow) -> Option<Launch> {
     match (&row.item, &row.mark) {
-        (StatusItem::Issue(epic), Some(GoalMark::Epic(goal))) => {
+        (StatusItem::Issue(issue), Some(GoalMark::Epic(goal))) => {
             assert_eq!(
-                epic.issue_ref(),
+                issue.issue_ref(),
                 goal.issue,
                 "a goal's mark sits on its epic's own row"
             );
             Some(Launch::Goal {
-                epic: goal.issue.clone(),
-                author: epic.author.clone(),
+                epic: issue.issue_ref(),
+                author: issue.author.clone(),
             })
         }
         (item, _) => investigation_for(item),
@@ -392,7 +392,7 @@ mod tests {
     use workflows::status::StatusItem;
 
     use super::launch_for;
-    use crate::display::{build_unified, Filter, GoalMark, ListRow};
+    use crate::display::{build_unified, Filter, ListRow};
     use crate::state::Launch;
     use crate::test_support::rows;
 
@@ -420,13 +420,13 @@ mod tests {
         #[case] epic: u64,
     ) {
         let row = row_of(items, epic);
-        let Some(GoalMark::Epic(shown)) = &row.mark else {
-            panic!("#{epic}'s row carries no goal: {:?}", row.mark);
-        };
         assert_eq!(
             launch_for(&row),
             Some(Launch::Goal {
-                epic: shown.issue.clone(),
+                epic: domain::goals::IssueRef::GitHub {
+                    repo: domain::RepoSlug::new("ooloth", "hub"),
+                    number: epic,
+                },
                 author: "ooloth".to_string(),
             })
         );

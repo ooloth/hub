@@ -5,7 +5,7 @@ use domain::InvestigationPrompt;
 
 use super::LaunchConfig;
 
-/// The session that runs `prioritize` on `epic`, which reads the goal from the tracker itself.
+/// The session that runs `prioritize` on `epic`.
 ///
 /// Takes only the epic, so hub could build the same session without a keypress, as decision 036
 /// does for reviews.

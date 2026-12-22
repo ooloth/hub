@@ -431,9 +431,8 @@ pub(crate) enum Launch {
         workflow: String,
         run_url: String,
     },
-    /// A session that recommends a goal's next step, from the goal its row stands for.
+    /// A session that recommends a goal's next step, run on the goal's epic.
     Goal {
-        /// The goal's epic.
         epic: domain::goals::IssueRef,
         /// Who opened the goal's epic.
         author: String,
