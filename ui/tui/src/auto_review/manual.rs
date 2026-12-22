@@ -8,16 +8,30 @@ use crate::investigations;
 use crate::state::{App, PrReview, PrReviewTarget};
 use crate::terminal;
 
-/// How a `v` press on a request records its session.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum HandStart {
-    /// A session for it is starting, here or in another hub process, so the press opens nothing.
-    AlreadyStarting,
-    /// The record has another shape, so the session opens unrecorded.
-    Unrecorded,
-    /// The press claims the row, replacing it when its launch failed or its `launching` row is
-    /// older than the launch deadline.
-    Record(store::agent_sessions::Replace),
+/// What a `v` press on a request does before it opens anything.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum PressStart {
+    /// A session for the request is starting, here or in another hub process, so the press opens
+    /// nothing.
+    AlreadyStarting(domain::pr_id::PrId),
+    /// The press opens a session, recorded as this says.
+    Open(PressRecording),
+}
+
+/// How a `v` press records its session, once no start this TUI knows of is running (the claim can
+/// still find one).
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum PressRecording {
+    /// `investigations::pr::review_record` records no row for this press, so nothing is recorded.
+    NoRecord,
+    /// The `agent_sessions` table has another shape than this build writes, so the session opens
+    /// unrecorded.
+    TableHasOtherShape,
+    /// The press claims this row, replacing it as `replace` allows.
+    Claim {
+        record: domain::NewSession,
+        replace: store::agent_sessions::Replace,
+    },
 }
 
 /// What a `v` press does once its claim on the row has answered.
@@ -57,21 +71,29 @@ pub(crate) fn after_claim(claim: anyhow::Result<store::agent_sessions::Claim>) -
     }
 }
 
-/// How a `v` press records its session, from what automatic reviews last said about its request
-/// (`disposition`), whether this TUI is launching it and the table's shape.
-pub(crate) fn hand_start(
+/// What a `v` press does, from the row `investigations::pr::review_record` would record for it
+/// (`record`), what automatic reviews last said about its request (`disposition`), whether this
+/// TUI is launching it and the table's shape.
+pub(crate) fn press_start(
+    record: Option<domain::NewSession>,
     disposition: Option<&Disposition>,
     in_flight: bool,
     table: store::agent_sessions::TableShape,
-) -> HandStart {
-    if in_flight || disposition == Some(&Disposition::Starting) {
-        return HandStart::AlreadyStarting;
-    }
-    match table {
-        store::agent_sessions::TableShape::Other => HandStart::Unrecorded,
-        store::agent_sessions::TableShape::Ready => {
-            HandStart::Record(store::agent_sessions::Replace::FailedOrInterrupted)
+) -> PressStart {
+    match record {
+        None => PressStart::Open(PressRecording::NoRecord),
+        Some(record) if in_flight || disposition == Some(&Disposition::Starting) => {
+            PressStart::AlreadyStarting(record.key.signal)
         }
+        Some(record) => match table {
+            store::agent_sessions::TableShape::Other => {
+                PressStart::Open(PressRecording::TableHasOtherShape)
+            }
+            store::agent_sessions::TableShape::Ready => PressStart::Open(PressRecording::Claim {
+                record,
+                replace: store::agent_sessions::Replace::FailedOrInterrupted,
+            }),
+        },
     }
 }
 
@@ -120,20 +142,23 @@ pub(crate) fn start_by_hand(
         session,
         &label,
     );
-    let recording = match record {
-        None => PressRecording::NotRecorded,
-        Some(record) => match hand_start(
-            app.data.auto_review.dispositions.get(&record.key.signal),
-            app.data.in_flight.contains_key(&record.key),
-            app.data.agent_sessions_table,
-        ) {
-            HandStart::AlreadyStarting => {
-                app.ui.flash = Some(already_starting(&record.key.signal));
-                return;
-            }
-            HandStart::Unrecorded => PressRecording::Unrecordable,
-            HandStart::Record(replace) => PressRecording::Claim { record, replace },
-        },
+    let disposition = record
+        .as_ref()
+        .and_then(|record| app.data.auto_review.dispositions.get(&record.key.signal));
+    let in_flight = record
+        .as_ref()
+        .is_some_and(|record| app.data.in_flight.contains_key(&record.key));
+    let recording = match press_start(
+        record,
+        disposition,
+        in_flight,
+        app.data.agent_sessions_table,
+    ) {
+        PressStart::AlreadyStarting(signal) => {
+            app.ui.flash = Some(already_starting(&signal));
+            return;
+        }
+        PressStart::Open(recording) => recording,
     };
     let profile = app.profile;
     let config = std::sync::Arc::clone(&keys.config);
@@ -147,19 +172,6 @@ pub(crate) fn start_by_hand(
             recording, profile, config, target, review, project, window, key,
         ),
     );
-}
-
-/// Whether a `v` press records its session, once the loop has ruled out a start already running.
-enum PressRecording {
-    /// The press is not for a pending request, or not for `review-code`, so nothing is recorded.
-    NotRecorded,
-    /// The record has another shape, so the session opens unrecorded.
-    Unrecordable,
-    /// The press claims this row, replacing it as `replace` allows.
-    Claim {
-        record: domain::NewSession,
-        replace: store::agent_sessions::Replace,
-    },
 }
 
 /// The part of a `v` press that waits on other programs: the claim on the row, the launch and
@@ -179,8 +191,8 @@ async fn press(
     key: crate::input::KeyPress,
 ) -> Option<String> {
     let (conn, claimed, mut unrecorded) = match recording {
-        PressRecording::NotRecorded => (None, None, None),
-        PressRecording::Unrecordable => (
+        PressRecording::NoRecord => (None, None, None),
+        PressRecording::TableHasOtherShape => (
             None,
             None,
             Some(format!(
@@ -262,52 +274,105 @@ mod tests {
     use rstest::rstest;
     use store::agent_sessions::{Replace, TableShape};
 
-    use super::{after_claim, hand_start, AfterClaim, HandStart};
+    use super::{after_claim, press_start, AfterClaim, PressRecording, PressStart};
 
-    fn retry() -> HandStart {
-        HandStart::Record(Replace::FailedOrInterrupted)
+    fn record() -> domain::NewSession {
+        domain::NewSession {
+            key: domain::SessionKey {
+                signal: domain::pr_id::PrId {
+                    repo: domain::RepoSlug::new("ooloth", "hub"),
+                    number: 7,
+                },
+                step: domain::AgentStep::Review,
+                trigger: domain::SessionTrigger::ReviewRequest(
+                    domain::ReviewRequestId::parse("RRE_abc").unwrap(),
+                ),
+            },
+            by: StartedBy::Manual,
+            session: domain::AgentSessionId::parse("6f1c1f6e-3b1e-4c6a-9a51-2f8a3c1d9e70").unwrap(),
+            window_label: "hub#7: review-code".to_string(),
+        }
+    }
+
+    fn already_starting() -> PressStart {
+        PressStart::AlreadyStarting(record().key.signal)
+    }
+
+    fn claim() -> PressStart {
+        PressStart::Open(PressRecording::Claim {
+            record: record(),
+            replace: Replace::FailedOrInterrupted,
+        })
     }
 
     #[rstest]
     #[case::starting_opens_nothing(
+        Some(record()),
         Some(Disposition::Starting),
         false,
         TableShape::Ready,
-        HandStart::AlreadyStarting
+        already_starting()
     )]
-    #[case::in_flight_here_opens_nothing(None, true, TableShape::Ready, HandStart::AlreadyStarting)]
+    #[case::in_flight_here_opens_nothing(
+        Some(record()),
+        None,
+        true,
+        TableShape::Ready,
+        already_starting()
+    )]
     #[case::a_failed_start_is_retried(
+        Some(record()),
         Some(Disposition::Failed { by: StartedBy::Auto, reason: "no clone".to_string() }),
         false,
         TableShape::Ready,
-        retry()
+        claim()
     )]
     #[case::a_closed_session_claims_and_the_store_keeps_its_row(
+        Some(record()),
         Some(Disposition::Closed { by: StartedBy::Auto }),
         false,
         TableShape::Ready,
-        retry()
+        claim()
     )]
-    #[case::a_repository_without_automatic_reviews_records(None, false, TableShape::Ready, retry())]
+    #[case::a_repository_without_automatic_reviews_records(
+        Some(record()),
+        None,
+        false,
+        TableShape::Ready,
+        claim()
+    )]
     #[case::another_shape_opens_unrecorded(
+        Some(record()),
         Some(Disposition::manual(ManualReason::Draft)),
         false,
         TableShape::Other,
-        HandStart::Unrecorded
+        PressStart::Open(PressRecording::TableHasOtherShape)
     )]
     #[case::an_open_tab_still_claims(
+        Some(record()),
         Some(Disposition::Open { status: AgentStatus::Reviewing, by: None }),
         false,
         TableShape::Ready,
-        retry()
+        claim()
+    )]
+    #[case::a_press_with_no_record_opens_unrecorded(
+        None,
+        None,
+        false,
+        TableShape::Ready,
+        PressStart::Open(PressRecording::NoRecord)
     )]
     fn a_v_press_records_by_what_automatic_reviews_last_said(
+        #[case] record: Option<domain::NewSession>,
         #[case] disposition: Option<Disposition>,
         #[case] in_flight: bool,
         #[case] table: TableShape,
-        #[case] expected: HandStart,
+        #[case] expected: PressStart,
     ) {
-        assert_eq!(hand_start(disposition.as_ref(), in_flight, table), expected);
+        assert_eq!(
+            press_start(record, disposition.as_ref(), in_flight, table),
+            expected
+        );
     }
 
     /// A press whose row another start holds opens nothing and says so; one whose row holds a

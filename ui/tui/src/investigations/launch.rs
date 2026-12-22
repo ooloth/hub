@@ -63,8 +63,8 @@ pub(crate) struct LaunchConfig {
 ///
 /// # This enum is for interactive sessions opened in a window only
 ///
-/// `WorktreeSpec` is consumed by `launch()`. `open_in_lazygit` and `open_in_octo`
-/// open the PR worktree themselves. See `docs/architecture/worktrees.md` for how
+/// `WorktreeSpec` is consumed by `launch()`. `open_pr_tool` opens the PR worktree
+/// itself. See `docs/architecture/worktrees.md` for how
 /// these worktrees are laid out and cleaned up.
 ///
 /// # Choosing the right variant
@@ -341,56 +341,51 @@ impl EphemeralWorktree {
     }
 }
 
-pub(crate) async fn open_in_lazygit(
-    project: &config::Project,
-    number: u64,
-    authorship: &domain::Authorship,
-    head_branch: &str,
-) -> Result<WindowPlace> {
-    let activity = domain::PrWindowActivity::Lazygit;
-    open_pr_tool(
-        project,
-        number,
-        authorship,
-        head_branch,
-        activity,
-        "opening lazygit",
-        "lazygit".to_string(),
-    )
-    .await
+/// A tool the PR submenu opens in the PR's worktree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PrTool {
+    Lazygit,
+    Octo,
 }
 
-pub(crate) async fn open_in_octo(
-    project: &config::Project,
-    number: u64,
-    authorship: &domain::Authorship,
-    head_branch: &str,
-) -> Result<WindowPlace> {
-    let shell = format!("NVIM_APPNAME=nvim-ide nvim +'Octo pr edit {number}'");
-    let activity = domain::PrWindowActivity::Octo;
-    open_pr_tool(
-        project,
-        number,
-        authorship,
-        head_branch,
-        activity,
-        "opening in neovim",
-        shell,
-    )
-    .await
+impl PrTool {
+    /// What the tool's window does, which names the window.
+    pub(crate) const fn activity(self) -> domain::PrWindowActivity {
+        match self {
+            Self::Lazygit => domain::PrWindowActivity::Lazygit,
+            Self::Octo => domain::PrWindowActivity::Octo,
+        }
+    }
+
+    /// What the TUI was doing, which an error names when the terminal it needs is missing.
+    const fn what(self) -> &'static str {
+        match self {
+            Self::Lazygit => "opening lazygit",
+            Self::Octo => "opening in neovim",
+        }
+    }
+
+    /// The command the tool's window runs for PR `number`.
+    fn shell(self, number: u64) -> String {
+        match self {
+            Self::Lazygit => "lazygit".to_string(),
+            Self::Octo => format!("NVIM_APPNAME=nvim-ide nvim +'Octo pr edit {number}'"),
+        }
+    }
 }
 
-/// Opens `shell` in a window for `activity` on PR `number`, in the PR's worktree, or brings the
-/// window into view when it is already open.
-async fn open_pr_tool(
+/// Opens `tool` in a window on PR `number`, in the PR's worktree, or returns where it is when it
+/// is already open, as `terminal::claim` decides.
+pub(crate) async fn open_pr_tool(
     project: &config::Project,
     number: u64,
     authorship: &domain::Authorship,
     head_branch: &str,
-    activity: domain::PrWindowActivity,
-    what: &'static str,
-    shell: String,
+    tool: PrTool,
 ) -> Result<WindowPlace> {
+    let activity = tool.activity();
+    let what = tool.what();
+    let shell = tool.shell(number);
     let window =
         domain::InvestigationWindow::pr(&project.window_project(), number, authorship, activity);
     let vacant = match tokio::task::spawn_blocking(move || claim(&window, what))

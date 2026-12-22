@@ -1,7 +1,7 @@
 //! Hub TUI — the human-facing terminal dashboard for signal triage and launching investigations.
 
-// The TUI owns the terminal's alternate screen, so anything printed while it runs is garbled into
-// the screen and wiped at the next redraw: a failure reaches the status bar instead.
+// The TUI owns the terminal's alternate screen, so anything printed while it runs is drawn over the
+// dashboard until those cells are redrawn: a failure reaches the status bar instead.
 #![deny(clippy::print_stderr, clippy::print_stdout)]
 use anyhow::{Context, Result};
 use chrono::Utc;
@@ -451,7 +451,15 @@ async fn handle_effect(
             author,
             head_branch,
         } => {
-            handle_open_pr_tool(app, keys, PrTool::Octo, &repo, number, &author, head_branch);
+            handle_open_pr_tool(
+                app,
+                keys,
+                investigations::PrTool::Octo,
+                &repo,
+                number,
+                &author,
+                head_branch,
+            );
         }
         Effect::OpenInLazygit {
             repo,
@@ -462,7 +470,7 @@ async fn handle_effect(
             handle_open_pr_tool(
                 app,
                 keys,
-                PrTool::Lazygit,
+                investigations::PrTool::Lazygit,
                 &repo,
                 number,
                 &author,
@@ -867,17 +875,10 @@ fn handle_launch_log_error(
     );
 }
 
-/// A tool the PR submenu opens in the PR's worktree.
-#[derive(Clone, Copy)]
-enum PrTool {
-    Octo,
-    Lazygit,
-}
-
 fn handle_open_pr_tool(
     app: &mut App,
     keys: &key_launch::Keys,
-    tool: PrTool,
+    tool: investigations::PrTool,
     repo: &str,
     number: u64,
     author: &str,
@@ -890,24 +891,18 @@ fn handle_open_pr_tool(
     let Some(project) = tracked_project(app, config, &signal_repo(repo)) else {
         return;
     };
-    let activity = match tool {
-        PrTool::Octo => domain::PrWindowActivity::Octo,
-        PrTool::Lazygit => domain::PrWindowActivity::Lazygit,
-    };
-    let label =
-        domain::InvestigationWindow::pr(&project.window_project(), number, &authorship, activity)
-            .label()
-            .as_str()
-            .to_string();
+    let label = domain::InvestigationWindow::pr(
+        &project.window_project(),
+        number,
+        &authorship,
+        tool.activity(),
+    )
+    .label()
+    .as_str()
+    .to_string();
     key_launch::spawn(app, &keys.launched, label, async move {
-        let result = match tool {
-            PrTool::Octo => {
-                investigations::open_in_octo(&project, number, &authorship, &head_branch).await
-            }
-            PrTool::Lazygit => {
-                investigations::open_in_lazygit(&project, number, &authorship, &head_branch).await
-            }
-        };
+        let result =
+            investigations::open_pr_tool(&project, number, &authorship, &head_branch, tool).await;
         terminal::launch_notice(result)
     });
 }

@@ -393,7 +393,7 @@ pub(crate) fn review_text(
     let id = domain::pr_id::PrId::of(pr);
     match dispositions.get(&id) {
         Some(disposition) => disposition.row_text(),
-        None => statuses.get(&id).map(|status| status.label().to_string()),
+        None => statuses.get(&id).map(|status| status.label()),
     }
 }
 

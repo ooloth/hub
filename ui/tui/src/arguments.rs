@@ -25,8 +25,8 @@ pub(crate) enum Command {
     /// for approval before a send (decision 036). Reads the call from stdin.
     #[command(name = HOOK_ARG, hide = true)]
     AskBeforeSending,
-    /// Removes an investigation's worktree unless something in it would be lost, and otherwise
-    /// says why it kept it and exits 1.
+    /// Removes an investigation's worktree when nothing in it would be lost and no process works
+    /// in it, and otherwise says why it kept it and exits 1.
     #[command(name = REMOVE_WORKTREE_ARG, hide = true)]
     RemoveWorktreeIfUnused {
         /// The bare clone the worktree belongs to.

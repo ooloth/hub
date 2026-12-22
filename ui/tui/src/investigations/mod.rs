@@ -33,5 +33,5 @@ pub(crate) mod media;
 
 pub(crate) use launch::launch;
 pub(crate) use launch::{
-    open_in_lazygit, open_in_octo, LaunchConfig, LaunchedBy, SupportingData, WorktreeSpec,
+    open_pr_tool, LaunchConfig, LaunchedBy, PrTool, SupportingData, WorktreeSpec,
 };

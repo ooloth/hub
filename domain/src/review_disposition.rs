@@ -92,7 +92,7 @@ impl Disposition {
             | Self::Manual {
                 session: Some(status),
                 ..
-            } => Some(status.label().to_string()),
+            } => Some(status.label()),
             Self::Failed { .. } => Some("agent failed · v retries".to_string()),
             Self::Closed { .. } => None,
         }
@@ -124,7 +124,7 @@ impl Disposition {
             Self::Open {
                 status,
                 by: Some(StartedBy::Auto),
-            } => format!("automatic, {}", status_words(*status)),
+            } => format!("automatic, {}", status.words()),
             Self::Open { status, by: None } => format!(
                 "automatic, waits for the open session to close, which {}",
                 open_session_words(*status)
@@ -141,16 +141,6 @@ impl Disposition {
                 by: StartedBy::Auto,
             } => "automatic, closed".to_string(),
         }
-    }
-}
-
-/// What an agent is doing, without the `agent ` the row puts before it.
-const fn status_words(status: AgentStatus) -> &'static str {
-    match status {
-        AgentStatus::Reviewing => "reviewing",
-        AgentStatus::NeedsYou => "needs you",
-        AgentStatus::ReviewReady => "review ready",
-        AgentStatus::Open => "session open",
     }
 }
 
@@ -245,16 +235,30 @@ mod tests {
         assert_eq!(ordinal(n), expected);
     }
 
-    /// A request waiting behind an open review says what that review is doing.
-    #[test]
-    fn a_waiting_requests_detail_names_the_open_sessions_status() {
+    #[rstest]
+    #[case(
+        AgentStatus::Reviewing,
+        "automatic, waits for the open session to close, which is reviewing"
+    )]
+    #[case(
+        AgentStatus::NeedsYou,
+        "automatic, waits for the open session to close, which needs you"
+    )]
+    #[case(
+        AgentStatus::ReviewReady,
+        "automatic, waits for the open session to close, which has its review ready"
+    )]
+    #[case(
+        AgentStatus::Open,
+        "automatic, waits for the open session to close, which is open"
+    )]
+    fn a_waiting_requests_detail_names_the_open_sessions_status(
+        #[case] status: AgentStatus,
+        #[case] expected: &str,
+    ) {
         assert_eq!(
-            Disposition::Open {
-                status: AgentStatus::NeedsYou,
-                by: None
-            }
-            .detail_text(),
-            "automatic, waits for the open session to close, which needs you"
+            Disposition::Open { status, by: None }.detail_text(),
+            expected
         );
     }
 }
