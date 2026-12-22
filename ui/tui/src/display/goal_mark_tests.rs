@@ -161,6 +161,10 @@ proptest::proptest! {
             let (Some(GoalMark::InGoal { goal, .. }), StatusItem::Issue(issue)) = (&row.mark, &row.item) else {
                 continue;
             };
+            proptest::prop_assert!(
+                goal_rows(&shown).iter().any(|&(epic, _)| epic == number_of(goal)),
+                "#{} names {:?}, which heads no goal row", issue.number, goal
+            );
             let holder = trees.iter().find(|tree| &tree.issue == goal);
             proptest::prop_assert!(holder.is_some(), "#{} names {:?}, which find puts at the head of no goal", issue.number, goal);
             proptest::prop_assert!(

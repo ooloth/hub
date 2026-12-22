@@ -123,7 +123,11 @@ group and reading the screen by eye and the group with `terminal-notifier -list`
 
 ## tmux
 
-- **tmux 3.8a refuses a command longer than about 16 KB.** A `new-window -e` whose environment
-  value was 16,000 bytes was accepted, and one of 16,300 bytes was refused with `command too long`
-  (measured 2026-12-21 on a tmux server of its own). Hub hands each session its system prompt that
-  way, through `HUB_SYSTEM_PROMPT`, so every system prompt has to stay well under it.
+- **tmux 3.8a refuses a command longer than about 16 KB, counting every argument.** Beside a short
+  shell command, a `new-window -e` value of 16,300 bytes was accepted and one of 16,350 bytes was
+  refused with `command too long`. A value of 16,000 bytes beside a 2,400-byte shell command was
+  refused too (measured 2026-12-21 on a tmux server of its own). In tmux, hub passes a session's
+  system prompt, task prompt and other `HUB_*` values as `-e` values of one `new-window`, so they
+  and the shell command together have to fit under it. Rex takes the same values as `env K=V`
+  arguments and allows a request of 64 KB
+  ([decision 029](decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)).
