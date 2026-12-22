@@ -10,12 +10,8 @@ use super::LaunchConfig;
 /// Takes only the epic, so hub could build the same session without a keypress, as decision 036
 /// does for reviews.
 pub(crate) fn config(epic: &IssueRef) -> LaunchConfig {
-    // The last sentence is the exception `docs/standards/agent-prompts.md` records for a goal
-    // session's prompt.
     LaunchConfig {
-        system_prompt: format!(
-            "Goal: {epic}.\n\nThe user starts each step hub lists with `i` on its row in hub."
-        ),
+        system_prompt: format!("Goal: {epic}."),
         prompt: InvestigationPrompt::new().instruction(format!("/prioritize {epic}")),
         supporting_data: None,
         model: "opus".to_string(),
@@ -39,10 +35,7 @@ mod tests {
 
     #[test]
     fn a_goal_sessions_system_prompt_names_only_its_epic() {
-        assert_eq!(
-            config(&epic()).system_prompt,
-            "Goal: ooloth/hub#327.\n\nThe user starts each step hub lists with `i` on its row in hub."
-        );
+        assert_eq!(config(&epic()).system_prompt, "Goal: ooloth/hub#327.");
     }
 
     #[test]
