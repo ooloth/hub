@@ -476,7 +476,7 @@ fn with_goal_mark(mut parts: LineParts, row: &ListRow) -> LineParts {
                 .secondary
                 .push(format!("in {} {title}", goal_ref_text(goal, &row.item)).into());
         }
-        Some(GoalMark::Epic(_)) => {
+        Some(GoalMark::Epic { .. }) => {
             // Kept searchable so `-issue` leaves out a goal and its steps together.
             let replaced = std::mem::replace(&mut parts.category, GOAL.to_string());
             parts.search_only.push(replaced);

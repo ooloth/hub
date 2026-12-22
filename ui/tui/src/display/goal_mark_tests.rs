@@ -2,27 +2,23 @@
 
 use std::collections::BTreeSet;
 
-use domain::goals::{IssueRef, OpenIssue, Readiness};
+use domain::goals::{IssueRef, OpenIssue, TrackedIssue};
 use workflows::status::StatusItem;
 
 use super::*;
 use crate::test_support::rows;
 
-/// The goal each goal row in `items` carries.
-fn goals(items: &[DisplayItem]) -> Vec<OpenIssue> {
+/// Each goal row in `items`, as its epic's number and the steps its mark says are left.
+fn goal_rows(items: &[DisplayItem]) -> Vec<(u64, u32)> {
     rows(items)
         .into_iter()
-        .filter_map(|row| match row.mark {
-            Some(GoalMark::Epic(goal)) => Some(*goal),
+        .filter_map(|row| match (row.item, row.mark) {
+            (StatusItem::Issue(epic), Some(GoalMark::Epic { steps_left })) => {
+                Some((epic.number, steps_left))
+            }
             _ => None,
         })
         .collect()
-}
-
-fn number_of(issue: &IssueRef) -> u64 {
-    match issue {
-        IssueRef::GitHub { number, .. } => *number,
-    }
 }
 
 fn hub(number: u64) -> IssueRef {
@@ -32,47 +28,25 @@ fn hub(number: u64) -> IssueRef {
     }
 }
 
-fn open(number: u64, readiness: Readiness, children: Vec<OpenIssue>) -> OpenIssue {
-    OpenIssue {
-        issue: hub(number),
-        readiness,
-        children,
-        unread_children: 0,
+fn number_of(issue: &IssueRef) -> u64 {
+    match issue {
+        IssueRef::GitHub { number, .. } => *number,
     }
 }
 
-/// #327 as `goal_and_loose_issues` holds it: #361 can start, two open issues block #366, task
-/// #400 holds #402 and #401 in the order they arrived, and #403, which needs me, stays in the tree.
-fn goal_327() -> OpenIssue {
-    let ready = Readiness::Ready;
-    open(
-        327,
-        ready,
-        vec![
-            open(361, ready, vec![]),
-            open(366, Readiness::Blocked, vec![]),
-            open(
-                400,
-                ready,
-                vec![open(402, ready, vec![]), open(401, ready, vec![])],
-            ),
-            open(403, ready, vec![]),
-        ],
-    )
-}
-
+/// #327 in `goal_and_loose_issues` has five steps left: #361, #366, #401, #402 and #403.
 #[test]
-fn a_goal_row_carries_every_open_issue_under_its_epic() {
+fn a_goal_row_says_how_many_steps_its_goal_has_left() {
     let shown = build_unified(
         crate::test_support::goal_and_loose_issues(),
         &Filter::default(),
         |_| None,
     );
-    assert_eq!(goals(&shown), vec![goal_327()]);
+    assert_eq!(goal_rows(&shown), vec![(327, 5)]);
 }
 
 #[test]
-fn a_goal_row_carries_its_whole_goal_when_a_search_hides_its_issues() {
+fn a_goal_row_counts_every_step_when_a_search_hides_them() {
     let filter = Filter {
         category: None,
         query: Some("notice when".to_string()),
@@ -82,7 +56,7 @@ fn a_goal_row_carries_its_whole_goal_when_a_search_hides_its_issues() {
         &filter,
         |_| None,
     );
-    assert_eq!(goals(&shown), vec![goal_327()]);
+    assert_eq!(goal_rows(&shown), vec![(327, 5)]);
 }
 
 /// Epic #1 holds #2, which needs me and holds #3, and #4.
@@ -132,10 +106,7 @@ fn an_epic_that_needs_me_still_heads_its_goal() {
         StatusItem::Issue(crate::test_support::hub_issue(2, "step", Some(1))),
     ];
     let shown = build_unified(items, &Filter::default(), |_| None);
-    let goal_numbers: Vec<u64> = goals(&shown)
-        .iter()
-        .map(|goal| number_of(&goal.issue))
-        .collect();
+    let goal_numbers: Vec<u64> = goal_rows(&shown).iter().map(|(epic, _)| *epic).collect();
     assert_eq!(goal_numbers, vec![1]);
 }
 
@@ -174,8 +145,18 @@ proptest::proptest! {
             items.push(StatusItem::Issue(child));
         }
 
+        let tracked: Vec<TrackedIssue> = items
+            .iter()
+            .filter_map(|item| match item {
+                StatusItem::Issue(issue) => Some(TrackedIssue {
+                    issue: issue.issue_ref(),
+                    relations: issue.relations.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
+        let trees = domain::goals::find(&tracked).goals;
         let shown = build_unified(items, &Filter::default(), |_| None);
-        let trees = goals(&shown);
         for row in rows(&shown) {
             let (Some(GoalMark::InGoal { goal, .. }), StatusItem::Issue(issue)) = (&row.mark, &row.item) else {
                 continue;

@@ -334,17 +334,10 @@ pub(crate) fn selected_launch(app: &App) -> Option<Launch> {
 /// session that recommends the goal's next step, and on any other row, its signal's investigation.
 fn launch_for(row: &ListRow) -> Option<Launch> {
     match (&row.item, &row.mark) {
-        (StatusItem::Issue(issue), Some(GoalMark::Epic(goal))) => {
-            assert_eq!(
-                issue.issue_ref(),
-                goal.issue,
-                "a goal's mark sits on its epic's own row"
-            );
-            Some(Launch::Goal {
-                epic: issue.issue_ref(),
-                author: issue.author.clone(),
-            })
-        }
+        (StatusItem::Issue(issue), Some(GoalMark::Epic { .. })) => Some(Launch::Goal {
+            epic: issue.issue_ref(),
+            author: issue.author.clone(),
+        }),
         (item, _) => investigation_for(item),
     }
 }

@@ -261,7 +261,7 @@ fn prune(
             children,
         } => {
             let below = match head.as_ref().and_then(|head| head.mark.as_ref()) {
-                Some(GoalMark::Epic(_)) => Nesting::UnderGoal,
+                Some(GoalMark::Epic { .. }) => Nesting::UnderGoal,
                 Some(GoalMark::Ready | GoalMark::InGoal { .. }) | None => nesting,
             };
             let mut kept: Vec<DisplayItem> = children
@@ -367,7 +367,9 @@ impl Placement {
     /// `goal` as a group headed by its epic, or as the epic's row alone when every open issue
     /// under it was pulled onto a row of its own, so no group opens onto nothing.
     fn goal_item(&self, goal: &OpenIssue) -> DisplayItem {
-        let mark = Some(GoalMark::Epic(Box::new(goal.clone())));
+        let mark = Some(GoalMark::Epic {
+            steps_left: goal.steps_left(),
+        });
         let children = self.nested_items(goal);
         if children.is_empty() {
             return DisplayItem::Single(self.row(&goal.issue, mark));
