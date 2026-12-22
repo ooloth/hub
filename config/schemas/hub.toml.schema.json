@@ -312,7 +312,7 @@
         "auto_review": {
           "type": "boolean",
           "default": false,
-          "description": "While the TUI is open, start a review-code session beside it, without a keypress, for requests for your review by name in this repository, those already waiting when this turns on included. Only pull requests opened by an owner, member or collaborator of the repository, or by Dependabot, start one, because the session loads that pull request's Claude Code hooks and instructions on this machine. domain::decide in domain/src/auto_review.rs decides the rest, and docs/decisions/036 says why. exclude_authors does not stop a request by name. Any TUI on the default profile does this, as the installed hub runs it. A TUI on the dev profile, as every just recipe runs it, does this only with HUB_AUTO_REVIEW=1. HUB_AUTO_REVIEW=0 stops any TUI from doing this."
+          "description": "While the TUI is open, start a review-code session beside it, without a keypress, for requests for your review by name in this repository, those already waiting when this turns on included. Only pull requests opened by an owner, member or collaborator of the repository, or by Dependabot, start one, because the session loads that pull request's Claude Code hooks and instructions on this machine. domain::decide in domain/src/auto_review.rs decides the rest, and docs/decisions/036 says why. exclude_authors does not stop a request by name. domain::AutoReviewSwitch::parse decides from the profile and HUB_AUTO_REVIEW whether a TUI does this."
         }
       }
     },

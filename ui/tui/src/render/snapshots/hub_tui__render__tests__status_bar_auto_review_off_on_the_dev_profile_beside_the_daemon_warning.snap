@@ -2,4 +2,4 @@
 source: ui/tui/src/render/mod.rs
 expression: status_row(&buf)
 ---
- ↩ details · p prs · O issues · e errors · / search                   dev · ! no background refresh yet, notifications off · auto-review off on the dev profile
+ ↩ details · p prs · O issues · e errors · / search           dev · ! no background refresh yet, notifications off · auto-review off on dev (HUB_AUTO_REVIEW=1)

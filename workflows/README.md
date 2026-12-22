@@ -4,8 +4,8 @@ Orchestrated operations — the "what this tool does."
 
 **Rules:**
 - Each file is one end-to-end operation (e.g. `status`, `fetch`)
-- Composes clients and store calls. Most files do no I/O of their own; `fetch.rs` and `git.rs` run
-  `git` subprocesses and touch the filesystem for investigation worktrees
+- Composes clients and store calls. Most files do no I/O of their own; git starts only through
+  `clone_lock`, which the `git_runner` repository check holds
 - Imported by ui/; never imports ui/
 
 **Lives here:** the named things hub can do, expressed as sequences of client fetches, store reads/writes, and domain logic.

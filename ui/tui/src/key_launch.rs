@@ -13,15 +13,15 @@ use crate::state::App;
 
 /// What work the loop starts off itself needs from it: where each kind reports, and the
 /// configuration.
-pub(crate) struct Keys<'a> {
+pub(crate) struct Keys {
     /// Where a launch reports what became of it.
-    pub(crate) launched: &'a mpsc::Sender<KeyLaunchReport>,
+    pub(crate) launched: mpsc::Sender<KeyLaunchReport>,
     /// Where `s` reports what the status bar says.
-    pub(crate) shown: &'a mpsc::Sender<Option<String>>,
+    pub(crate) shown: mpsc::Sender<Option<String>>,
     /// Where an update of the repository clones reports what it found.
-    pub(crate) clones: &'a mpsc::Sender<crate::ClonesUpdated>,
+    pub(crate) clones: mpsc::Sender<crate::ClonesUpdated>,
     /// The configuration, shared with the tasks.
-    pub(crate) config: &'a Arc<config::Config>,
+    pub(crate) config: Arc<config::Config>,
 }
 
 /// Starts `work`, which opens the window labelled `label` and returns what the status bar says,

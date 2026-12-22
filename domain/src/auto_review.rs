@@ -157,8 +157,9 @@ fn off_reason(switch: AutoReviewSwitch, rules: &AutoReviewRules) -> Option<OffRe
 
 /// What hub does about the requests for my review, given `snapshot`.
 ///
-/// Every request's disposition comes from [`verdict`], whatever the mode. A pause only keeps the
-/// requests that could start from starting.
+/// While starts are paused or ready, each request's disposition comes from [`verdict`], and the
+/// gate decides only whether an eligible request starts, queues or is left for me. Off or
+/// starting up, no request has one.
 ///
 /// # Panics
 /// Panics if an assertion in `check` fails, which only a bug here can cause.
@@ -266,7 +267,8 @@ enum Gate {
     Paused(PauseReason),
 }
 
-/// Whether starts may run, or `None` while the terminal has not answered yet.
+/// Whether starts may run, or `None` while the terminal has not answered and nothing else pauses
+/// starts.
 fn gate(snapshot: &AutoReviewSnapshot) -> Option<Gate> {
     if let Some(trouble) = recent_start_trouble(snapshot) {
         return Some(Gate::Paused(PauseReason::Start(trouble.reason.clone())));

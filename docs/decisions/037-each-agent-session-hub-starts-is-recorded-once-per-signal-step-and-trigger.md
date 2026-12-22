@@ -46,18 +46,17 @@ A row is unique on `signal`, `step`, `trigger_kind` and `trigger_id`. The instru
 and the agent tool are not recorded, so changing either never makes an old trigger new. hub writes
 the row with outcome `launching` before it launches. A session hub starts on its own launches only
 if that write added the row, and it never writes over a row that is there. So two TUIs on one
-profile cannot both start one trigger on their own, and a refresh never starts a trigger a `v`
-press recorded. A session started with `v` for a pending request is recorded the same way when it
-can be: its write replaces a row whose launch failed, or whose `launching` row is older than the
-longest a launch may take, which is how `v` retries. `ui/tui/src/auto_review/manual.rs` decides
-what a press does in every other case, and a press on a row whose session opened starts a second,
-unrecorded session. A launch that outlives that limit fails, so every hub process reading the
+profile cannot both start one trigger on their own, and a refresh never starts a trigger a `v` press
+recorded. A session started with `v` for a pending request is recorded the same way when it can be:
+its write replaces a row whose launch failed, or whose `launching` row is older than the longest a
+launch may take, which is how `v` retries. `ui/tui/src/auto_review/manual.rs` decides what a press
+does in every other case. A launch that outlives that limit fails, so every hub process reading the
 record agrees on whether a launch is still starting. The launch outcome is the one fact about a
 session nothing else knows; whether its tab is open is read from the terminal each time, by its
 `window_label`, so a session stays tracked after its pull request leaves the list. In the TUI that
 started it, an automatic launch that reported `opened` counts as starting until a listing of the
-terminal taken after its report shows whether its tab is there. In any other hub process, and for
-a `v` launch, an `opened` row is read from the terminal's tabs alone.
+terminal taken after its report shows whether its tab is there. In any other hub process, and for a
+`v` launch, an `opened` row is read from the terminal's tabs alone.
 
 When the table's shape differs from the one this build writes, hub stops starting sessions on its
 own and says so, rather than dropping the table. A change to the shape comes with a migration.

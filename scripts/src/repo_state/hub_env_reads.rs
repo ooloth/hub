@@ -6,10 +6,10 @@ use super::shipped_code::{code_lines_matching, relative, shipped_rust_files};
 /// startup, so the rest of hub takes the value, not the variable.
 const CONFIG: &str = "config/src";
 
-/// Each line of `source`, before its tests and outside comments, that reads a `HUB_` environment
+/// Each line of `source`, outside its test-only items and comments, that reads a `HUB_` environment
 /// variable.
-fn hub_env_reads(source: &str) -> Vec<(usize, String)> {
-    code_lines_matching(source, |text| {
+fn hub_env_reads(file: &str, source: &str) -> Vec<(usize, String)> {
+    code_lines_matching(file, source, |text| {
         (text.contains("env::var(") || text.contains("env::var_os(")) && text.contains("HUB_")
     })
 }
@@ -30,11 +30,12 @@ fn only_config_reads_hubs_environment_variables() {
     let reads: Vec<String> = files
         .iter()
         .flat_map(|file| {
+            let name = relative(file);
             let source = std::fs::read_to_string(file)
-                .unwrap_or_else(|error| panic!("failed to read {}: {error}", file.display()));
-            hub_env_reads(&source)
+                .unwrap_or_else(|error| panic!("failed to read {name}: {error}"));
+            hub_env_reads(&name, &source)
                 .into_iter()
-                .map(move |(line, text)| format!("  {}:{line}: {text}", relative(file)))
+                .map(move |(line, text)| format!("  {name}:{line}: {text}"))
         })
         .collect();
 
@@ -50,7 +51,7 @@ fn only_config_reads_hubs_environment_variables() {
 fn a_read_in_a_comment_or_test_module_is_not_counted() {
     let source = "/// reads `std::env::var(\"HUB_PROFILE\")`\nfn real() {\n    let _ = std::env::var(\"HUB_X\");\n    let _ = std::env::var_os(HUB_AUTO_REVIEW);\n    let _ = std::env::var(\"HOME\");\n}\n#[cfg(test)]\nmod tests {\n    let _ = std::env::var(\"HUB_Y\");\n}\n";
     assert_eq!(
-        hub_env_reads(source)
+        hub_env_reads("x.rs", source)
             .into_iter()
             .map(|(line, _)| line)
             .collect::<Vec<_>>(),
