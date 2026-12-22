@@ -10,12 +10,12 @@
 # Resolved at startup — no op run wrapper needed.
 
 [credentials]
-github_token    = "op://Scripts/GitHub/personal-access-token"
+github_token    = "op://Example/GitHub/personal-access-token"
 github_username = "your-github-username"                      # the login that owns github_token; decides whose move each PR is
-# linear_token  = "op://Scripts/Linear/api-key"   # hub asks Linear only when this is set
-# loki_token    = "op://Scripts/Loki/token"        # optional; omit for VPN-only endpoints
+# linear_token  = "op://Example/Linear/api-key"   # hub asks Linear only when this is set
+# loki_token    = "op://Example/Loki/token"        # optional; omit for VPN-only endpoints
 # jira_email    = "me@example.com"                 # with [jira] only, as plain text
-# jira_token    = "op://Scripts/Jira/token"        # with [jira] only; an API token created with scopes, choosing read:jira-work
+# jira_token    = "op://Example/Jira/token"        # with [jira] only; an API token created with scopes, choosing read:jira-work
 
 # ── Jira ──────────────────────────────────────────────────────────────────────
 # hub asks Jira only when this table is present. Write each project key in

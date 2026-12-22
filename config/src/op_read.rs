@@ -240,7 +240,7 @@ mod tests {
 
         let failure = so_far
             .answered_within(
-                "op://Scripts/GitHub/token",
+                "op://Example/GitHub/token",
                 OP_DEADLINE,
                 OpSpawn::Inherited,
                 std::future::pending::<Result<String>>(),
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(failure.cause(), CredentialCause::MacosPromptWaitingForYou);
         assert!(
             failure.reason().as_str().starts_with(
-                "1Password did not answer within 90s reading op://Scripts/GitHub/token; "
+                "1Password did not answer within 90s reading op://Example/GitHub/token; "
             ),
             "{}",
             failure.reason()
