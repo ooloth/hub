@@ -38,9 +38,9 @@ pub(crate) enum StatusLeft {
     },
 }
 
-/// Offered only when the selected signal has a launch.
-fn investigate_hint() -> KeyHint {
-    KeyHint::new("i", "investigate")
+/// Offered only when the selected row has a launch, saying what that launch does.
+fn launch_hint(launch: &crate::state::Launch) -> KeyHint {
+    KeyHint::new("i", launch.hint())
 }
 
 /// Returns the number of wrapped lines the body text produces at the given width.
@@ -152,7 +152,7 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 Some(KeyHint::new("O", "issues")),
                 Some(KeyHint::new("e", "errors")),
                 Some(KeyHint::new("/", "search")),
-                launch.is_some().then(investigate_hint),
+                launch.as_ref().map(launch_hint),
                 (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("v", "review")),
                 (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
@@ -165,24 +165,30 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
             .collect()
         }
         DetailMode::Visible { .. } => match app.current_screen().selected_item_kind() {
-            crate::display::SelectedItemKind::Pr => vec![
-                KeyHint::new("o", "open"),
-                KeyHint::new("d", "diff"),
-                KeyHint::new("v", "review"),
-                KeyHint::new("m", "merge"),
-                KeyHint::new("i", "ask"),
-                KeyHint::new("s", "session"),
-                KeyHint::new("Esc", "back"),
-            ],
-            crate::display::SelectedItemKind::Issue => vec![
-                KeyHint::new("o", "open"),
-                KeyHint::new("a", "approve"),
-                KeyHint::new("i", "investigate"),
-                KeyHint::new("Esc", "back"),
-            ],
+            crate::display::SelectedItemKind::Pr => [
+                Some(KeyHint::new("o", "open")),
+                Some(KeyHint::new("d", "diff")),
+                Some(KeyHint::new("v", "review")),
+                Some(KeyHint::new("m", "merge")),
+                launch.as_ref().map(launch_hint),
+                Some(KeyHint::new("s", "session")),
+                Some(KeyHint::new("Esc", "back")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            crate::display::SelectedItemKind::Issue => [
+                Some(KeyHint::new("o", "open")),
+                Some(KeyHint::new("a", "approve")),
+                launch.as_ref().map(launch_hint),
+                Some(KeyHint::new("Esc", "back")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             crate::display::SelectedItemKind::Other => [
                 Some(KeyHint::new("o", "open")),
-                launch.is_some().then(investigate_hint),
+                launch.as_ref().map(launch_hint),
                 Some(KeyHint::new("Esc", "back")),
             ]
             .into_iter()

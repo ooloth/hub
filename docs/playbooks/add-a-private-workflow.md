@@ -53,7 +53,7 @@ signals, so nothing fails when the bump is missed.
 ## 5. Add TUI display
 
 Add the new variants to the matches on `StatusItem` in `ui/tui/src/display/`, each arm under
-`#[cfg(feature = "private")]`, and to `launch_for` in `ui/tui/src/state/update/signals.rs` when `i`
+`#[cfg(feature = "private")]`, and to `investigation_for` in `ui/tui/src/state/update/signals.rs` when `i`
 should open an investigation for them (see step 4 of [Add a Workflow](add-a-workflow.md)).
 `hub-private/ui/tui/src/` holds only private investigations, such as the media one. The TUI is the
 only surface that renders items.

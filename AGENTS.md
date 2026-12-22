@@ -14,7 +14,7 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
-An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`.
+An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`, and `i` on a goal's row starts a session that runs `prioritize` on the epic to recommend its next step.
 
 Its three binaries serve three distinct audiences:
 
@@ -262,8 +262,8 @@ tmux -L "$QA" capture-pane -t qa:tui -p | tail -1          # the status bar: not
 ```
 
 Then clean up every time: `tmux -L "$QA" kill-server`, then run the two `find` commands again. Killing
-`qa` ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
-security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+`qa` ends the investigation before its own cleanup runs, so a launch whose window opened in a new
+`investigation-*` worktree always leaves that worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `target/debug/hub-tui
 remove-worktree-if-unused ~/.hub/repos/<repo> <path>`, which removes it only when nothing in it
 would be lost, and report a worktree it keeps. When

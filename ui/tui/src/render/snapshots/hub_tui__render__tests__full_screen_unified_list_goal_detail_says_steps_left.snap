@@ -31,4 +31,4 @@ expression: screen_text(&buf)
 │                                                                                                                      │
 │                                                                                                                      │
 ╰ 5 steps left ────────────────────────────────────────────────────────────────────────────────────────── @ooloth · 2d ╯
- o open · a approve · i investigate · Esc back
+ o open · a approve · i next step · Esc back

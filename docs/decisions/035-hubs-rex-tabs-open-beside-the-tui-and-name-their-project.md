@@ -51,6 +51,7 @@ projects:
 | A PR or issue you opened | `hub#205: investigate` |
 | A PR or issue someone else opened | `portal#305 (alice): investigate` |
 | A review | `hub#205: review-code`, `review-converge` or `review-pr-comments-converge` |
+| A goal's next step | `hub#508: prioritize` |
 | lazygit, Octo, the diff | `hub#205: lazygit`, `octo` or `diff` |
 | CI | `hub CI test-suite: investigate` |
 | A Loki or GCP alert | `hub Loki prod <excerpt>: investigate` or `hub GCP prod <excerpt>: investigate` |

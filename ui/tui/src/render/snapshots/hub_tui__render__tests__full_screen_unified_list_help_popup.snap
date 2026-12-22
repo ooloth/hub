@@ -3,22 +3,22 @@ source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
 ╭ All ──────────────────────────────────────────────────────────────────── 1/1 ╮
-│CI ┌ Keybinds ───────────────────────────────────────────────────────────┐ now│
-│   │  ?                 toggle help                                      │    │
-│   │  k / j             up / down                                        │    │
-│   │  gg / G            go to top / bottom                               │    │
-│   │  Ctrl-u / Ctrl-d   page up / down                                   │    │
-│   │  h / l             collapse / expand group; h in a group closes it  │    │
-│   │  Enter             details                                          │    │
-│   │  i                 investigate                                      │    │
-│   │  v                 review a PR                                      │    │
-│   │  s                 show the PR's agent session                      │    │
-│   │  p / e / O         filter PRs / Errors / Issues & security          │    │
-│   │  o                 open in browser                                  │    │
-│   │  /                 search                                           │    │
-│   │  a / Esc           clear filter                                     │    │
-│   │  r                 refresh                                          │    │
-│   │  q / Ctrl-C        quit                                             │    │
-│   └─────────────────────────────────────────────────────────────────────┘    │
+┌ Keybinds ────────────────────────────────────────────────────────────────────┐
+│  ?                 toggle help                                               │
+│  k / j             up / down                                                 │
+│  gg / G            go to top / bottom                                        │
+│  Ctrl-u / Ctrl-d   page up / down                                            │
+│  h / l             collapse / expand group; h in a group closes it           │
+│  Enter             details                                                   │
+│  i                 investigate; ask about a PR; recommend a goal's next step │
+│  v                 review a PR                                               │
+│  s                 show the PR's agent session                               │
+│  p / e / O         filter PRs / Errors / Issues & security                   │
+│  o                 open in browser                                           │
+│  /                 search                                                    │
+│  a / Esc           clear filter                                              │
+│  r                 refresh                                                   │
+│  q / Ctrl-C        quit                                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↩ details · p prs · O issues · e errors · / search · i investigate

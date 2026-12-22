@@ -85,8 +85,10 @@ is mutated:
    `Effect::Launch` and handled in `handle_launch()`, and an effect that opens a PR tool, such
    as the diff, lazygit or Octo, is an `Effect` variant of its own. Both matches list every
    variant, so an effect nobody handles fails the build. Which signal `i` launches what for is
-   decided by `launch_for` in `state/update/signals.rs`, which names every variant, so a new
-   signal fails the build there until it gets an arm, `None` when `i` has nothing to launch.
+   decided by `launch_for` in `state/update/signals.rs`: a goal's row gets the session that
+   recommends its next step, and every other row the investigation `investigation_for` picks,
+   which names every variant, so a new signal fails the build there until it gets an arm, `None`
+   when `i` has nothing to launch.
 
 ## Render model
 
@@ -226,8 +228,10 @@ serves both GCP and Loki. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
-`include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
-which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function,
+`include_str!` from `prompts/`, except a pull request's, a vulnerable package's and a goal's,
+which `pr.rs`, `security.rs` and `goal.rs` write themselves. `goal.rs` starts the session `i`
+opens on a goal's row: it runs `prioritize` on the epic, told every open issue under it as a
+tree, from the goal its row stands for. `launch.rs` holds the shared launch function,
 `command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
 automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
@@ -242,7 +246,7 @@ work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Any investigation in a repository, since any of them can end in a fix | CI, Issue, Security, Loki, GCP |
+| `EphemeralFresh`| Any session in a repository that is not about one pull request: an investigation can end in a fix, and a goal's session reads the code its steps touch | every launch but a pull request's and a media row's |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
@@ -364,7 +368,7 @@ An open issue whose parent hub doesn't list, with open sub-issues in the repos a
 | Ctrl-u     | page up                                         |
 | Enter      | open split detail pane (or no-op if already open) |
 | Esc        | close split detail pane (if open), otherwise clear filter |
-| i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
+| i          | investigate (auto-routes by item type; on a goal's row, starts a session that recommends its next step; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | v          | open review picker (PR only; see PR sessions)   |
 | s          | bring the PR's agent session into view: its review, else its investigation (Rex needs Remote Control; flashes "No agent session open" when none is) |

@@ -33,8 +33,8 @@ pub(crate) fn render_split_detail_pane(
                 );
             }
             workflows::status::StatusItem::Issue(issue) => {
-                let steps_left = match row.mark {
-                    Some(crate::display::GoalMark::StepsLeft(steps)) => Some(steps),
+                let steps_left = match &row.mark {
+                    Some(crate::display::GoalMark::Epic(goal)) => Some(goal.steps_left()),
                     _ => None,
                 };
                 super::issue::render_issue_detail(frame, issue, steps_left, detail_scroll, area);

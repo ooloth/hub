@@ -1155,7 +1155,7 @@ fn a_goal_whose_only_open_issue_needs_me_is_a_row_of_its_own_beside_it() {
     let DisplayItem::Single(epic_row) = &shown[1] else {
         panic!("expected the epic as a row of its own, got {:?}", shown[1]);
     };
-    assert_eq!(epic_row.mark, Some(GoalMark::StepsLeft(1)));
+    assert!(matches!(&epic_row.mark, Some(GoalMark::Epic(goal)) if goal.steps_left() == 1));
 }
 
 #[test]
@@ -1431,4 +1431,12 @@ fn low_issues_in_no_goal_fold_per_repository_and_a_lone_one_stays_a_row() {
             "#5".to_string(),
         ]
     );
+}
+
+#[rstest]
+#[case::none(0, "0 steps left")]
+#[case::one(1, "1 step left")]
+#[case::several(5, "5 steps left")]
+fn a_goal_says_how_many_steps_are_left(#[case] steps: u32, #[case] note: &str) {
+    assert_eq!(steps_left_note(steps), note);
 }
