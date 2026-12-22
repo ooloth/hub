@@ -27,62 +27,94 @@ pub(super) fn shipped_rust_files(exempt: &str) -> Vec<PathBuf> {
 }
 
 /// Each line of `source` outside its test-only items and outside comments, numbered from 1, that
-/// `matches`.
+/// `matches`. `file` names the source in a panic.
 ///
 /// # Panics
 /// Panics when a `#[cfg(test)]` item has no end, which `cargo fmt` would not leave.
 pub(super) fn code_lines_matching(
+    file: &str,
     source: &str,
     matches: impl Fn(&str) -> bool,
 ) -> Vec<(usize, String)> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(text) = lines.get(at) {
-        let text = text.trim_start();
-        if text.starts_with("#[cfg(test)]") {
-            at = end_of_test_only_item(&lines, at) + 1;
-            continue;
-        }
-        if !text.starts_with("//") && matches(text) {
-            found.push((at + 1, text.trim_end().to_string()));
-        }
-        at += 1;
-    }
-    found
+    blank_test_items(file, source)
+        .lines()
+        .enumerate()
+        .map(|(at, line)| (at + 1, line.trim()))
+        .filter(|(_, text)| !text.starts_with("//") && matches(text))
+        .map(|(line, text)| (line, text.to_string()))
+        .collect()
 }
 
-/// The index of the last line of the item the `#[cfg(test)]` at `attribute` gates, read from the
-/// layout `cargo fmt` gives it: an item whose line ends in `;`, `,` or `}`, such as a field, is
-/// that line, and any other
-/// item ends at the next line holding only a closing brace at the attribute's indent.
-fn end_of_test_only_item(lines: &[&str], attribute: usize) -> usize {
-    let indent_of = |line: &str| line.len() - line.trim_start().len();
-    let no_end = || -> usize {
-        panic!(
-            "the #[cfg(test)] at line {} gates an item with no closing brace at its indent",
-            attribute + 1
-        )
+/// `source` with every line of each test-only item replaced by an empty line, so the lines left
+/// keep their numbers. `file` names the source in a panic.
+///
+/// # Panics
+/// Panics when a `#[cfg(test)]` item has no end, which `cargo fmt` would not leave.
+pub(super) fn blank_test_items(file: &str, source: &str) -> String {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        if line.trim_start().starts_with("#[cfg(test)]") {
+            let end = end_of_test_only_item(file, &lines, at);
+            kept.extend(std::iter::repeat_n("", end + 1 - at));
+            at = end + 1;
+        } else {
+            kept.push(line);
+            at += 1;
+        }
+    }
+    kept.join("\n")
+}
+
+/// The index of the last line of the item the `#[cfg(test)]` at `attribute` gates. Relies on the
+/// layout `cargo fmt` gives an item: past any further attributes and comments, an item whose first
+/// line ends in `;`, `,` or `}` is that one line, and any other item ends at the next line at the
+/// attribute's indent that holds only closing brackets, with an optional `;` or `,` after them.
+fn end_of_test_only_item(file: &str, lines: &[&str], attribute: usize) -> usize {
+    let indent = indent_of(lines[attribute]);
+    let at_indent_ending = |from: usize, ends: fn(&str) -> bool| {
+        (from..lines.len())
+            .find(|&at| indent_of(lines[at]) == indent && ends(lines[at].trim()))
+            .unwrap_or_else(|| no_end(file, attribute))
     };
-    let mut rest = lines.iter().enumerate().skip(attribute);
-    let Some((_, attribute_line)) = rest.next() else {
-        return no_end();
-    };
-    let indent = indent_of(attribute_line);
-    let Some((item, item_line)) = rest.find(|(_, line)| !line.trim_start().starts_with("#["))
-    else {
-        return no_end();
-    };
-    let item_line = item_line.trim_end();
-    if item_line.ends_with(';') || item_line.ends_with(',') || item_line.ends_with('}') {
+    let mut item = attribute + 1;
+    loop {
+        let text = match lines.get(item) {
+            Some(line) => line.trim(),
+            None => no_end(file, attribute),
+        };
+        if text.starts_with("#[") {
+            if !text.ends_with(']') {
+                item = at_indent_ending(item + 1, |text| text.ends_with(']'));
+            }
+        } else if !text.starts_with("//") {
+            break;
+        }
+        item += 1;
+    }
+    let item_text = lines[item].trim();
+    if item_text.ends_with(';') || item_text.ends_with(',') || item_text.ends_with('}') {
         return item;
     }
-    match rest
-        .find(|(_, line)| indent_of(line) == indent && matches!(line.trim(), "}" | "};" | "},"))
-    {
-        Some((end, _)) => end,
-        None => no_end(),
-    }
+    at_indent_ending(item + 1, closes_an_item)
+}
+
+/// Whether `text` is one or more closing brackets, with an optional `;` or `,` after them.
+fn closes_an_item(text: &str) -> bool {
+    let brackets = text.strip_suffix([';', ',']).unwrap_or(text);
+    !brackets.is_empty() && brackets.chars().all(|c| matches!(c, '}' | ']' | ')'))
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+fn no_end(file: &str, attribute: usize) -> ! {
+    panic!(
+        "{file}: the #[cfg(test)] at line {} gates an item with no closing line at its indent",
+        attribute + 1
+    )
 }
 
 /// `file` as a path from the repository root.
@@ -95,10 +127,12 @@ pub(super) fn relative(file: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn lines_naming(source: &str, word: &str) -> Vec<usize> {
-        code_lines_matching(source, |text| text.contains(word))
+        code_lines_matching("src/x.rs", source, |text| text.contains(word))
             .into_iter()
             .map(|(line, _)| line)
             .collect()
@@ -140,13 +174,44 @@ mod tests {
         assert_eq!(lines_naming(source, "HIT"), vec![8]);
     }
 
+    #[rstest]
+    #[case::an_array_closing_with_a_bracket(
+        "#[cfg(test)]\nconst X: &[u8] = &[\n    1,\n];\n\nfn real() {\n    HIT\n}\n",
+        7
+    )]
+    #[case::a_call_closing_with_a_brace_and_a_paren(
+        "#[cfg(test)]\nstatic Y: Lazy<u8> = Lazy::new(|| {\n    1\n});\n\nfn real() {\n    HIT\n}\n",
+        7
+    )]
+    #[case::a_tuple_struct_closing_with_a_paren(
+        "#[cfg(test)]\nstruct Probe(\n    u8,\n    u8,\n);\n\nfn real() {\n    HIT\n}\n",
+        8
+    )]
+    #[case::a_tuple_variant_closing_with_a_paren(
+        "enum E {\n    #[cfg(test)]\n    Probe(\n        u8,\n    ),\n    Real,\n}\n\nfn real() {\n    HIT\n}\n",
+        10
+    )]
+    fn code_after_a_test_only_item_closing_with_any_bracket_is_read(
+        #[case] source: &str,
+        #[case] hit: usize,
+    ) {
+        assert_eq!(lines_naming(source, "HIT"), vec![hit]);
+    }
+
     #[test]
-    #[should_panic(expected = "line 1")]
-    fn a_test_only_block_with_no_closing_line_panics() {
+    fn a_test_module_under_a_multi_line_attribute_is_skipped() {
+        let source = "#[cfg(test)]\n#[allow(\n    clippy::unwrap_used,\n    reason = \"tests\"\n)]\nmod tests {\n    HIT\n}\n\nfn real() {\n    HIT\n}\n";
+        assert_eq!(lines_naming(source, "HIT"), vec![11]);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "src/x.rs: the #[cfg(test)] at line 1 gates an item with no closing line at its indent"
+    )]
+    fn a_test_only_block_with_no_closing_line_panics_naming_its_file() {
         let _ = lines_naming("#[cfg(test)]\nmod tests {\n    HIT\n", "HIT");
     }
 
-    /// Real files with an early test-only item are read past it.
     #[test]
     fn the_scan_reads_past_early_test_only_items_in_real_files() {
         let read = |path: &str, word: &str| {
