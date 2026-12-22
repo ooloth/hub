@@ -133,6 +133,10 @@ pub(crate) fn plan(hub_root: &Path, hub_private: &Path, device: &Device) -> Vec<
             target: hub_private.join(media),
             at: hub_root.join(media),
         });
+        links.push(Link {
+            target: hub_private.join("prompts/media-investigate.md"),
+            at: hub_root.join("prompts/investigations/media.md"),
+        });
     }
     links
 }
@@ -310,19 +314,24 @@ mod tests {
     }
 
     #[test]
-    fn the_media_device_also_gets_the_media_module() {
+    fn the_media_device_also_gets_the_media_module_and_its_prompt() {
         let (_dir, hub, private) = checkouts(&["home-laptop"]);
 
         let links = plan(&hub, &private, &device(&private, "home-laptop"));
 
         assert_eq!(
-            links.last(),
-            Some(&link(
-                &private.join("ui/tui/src/investigations/media.rs"),
-                &hub.join("ui/tui/src/investigations/media.rs"),
-            ))
+            links[4..],
+            [
+                link(
+                    &private.join("ui/tui/src/investigations/media.rs"),
+                    &hub.join("ui/tui/src/investigations/media.rs"),
+                ),
+                link(
+                    &private.join("prompts/media-investigate.md"),
+                    &hub.join("prompts/investigations/media.md"),
+                ),
+            ]
         );
-        assert_eq!(links.len(), 5);
     }
 
     #[test]
