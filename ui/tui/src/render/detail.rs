@@ -20,8 +20,8 @@ pub(crate) fn render_split_detail_pane(
     border_style: Style,
     dispositions: &std::collections::HashMap<domain::pr_id::PrId, domain::Disposition>,
 ) {
-    match selected_row {
-        Some(FlatRow::Single(item) | FlatRow::GroupChild { item, .. }) => match item {
+    match selected_row.and_then(FlatRow::signal) {
+        Some(row) => match &row.item {
             workflows::status::StatusItem::Pr(pr) => {
                 super::pr::render_pr_detail(
                     frame,
@@ -33,14 +33,18 @@ pub(crate) fn render_split_detail_pane(
                 );
             }
             workflows::status::StatusItem::Issue(issue) => {
-                super::issue::render_issue_detail(frame, issue, detail_scroll, area);
+                let steps_left = match &row.mark {
+                    Some(crate::display::GoalMark::Epic { steps_left }) => Some(*steps_left),
+                    _ => None,
+                };
+                super::issue::render_issue_detail(frame, issue, steps_left, detail_scroll, area);
             }
             workflows::status::StatusItem::LogError(kind) => {
                 super::log_kind::render_log_kind_detail(frame, kind, detail_scroll, area);
             }
             _ => render_detail_placeholder(frame, area),
         },
-        Some(FlatRow::GroupHeader { .. }) | None => render_detail_placeholder(frame, area),
+        None => render_detail_placeholder(frame, area),
     }
 }
 

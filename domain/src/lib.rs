@@ -32,6 +32,8 @@ pub mod dependabot_alert;
 pub mod file_patch;
 /// A GitHub login: the shape of the name GitHub gives an account.
 pub mod github_login;
+/// Goals, and which of the issues in them can start.
+pub mod goals;
 /// The program every investigation starts in place of `claude`, chosen per device.
 pub mod investigation_launcher;
 /// The MCP servers an investigation may use, chosen per device.

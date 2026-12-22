@@ -40,6 +40,9 @@ mod terminal;
 mod test_support;
 
 #[cfg(feature = "private")]
+// rustfmt opens this file whatever the features and fails without hub-private linked, so hub
+// skips it and hub-private formats its own code.
+#[rustfmt::skip]
 mod private;
 
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
@@ -515,6 +518,7 @@ fn handle_launch(launch: Launch, key: input::KeyPress, app: &mut App, keys: &key
             workflow,
             run_url,
         } => handle_launch_ci(app, keys, &repo, &workflow, &run_url, key),
+        Launch::Goal { epic, author } => handle_launch_goal(app, keys, &epic, &author, key),
         Launch::Issue {
             repo,
             number,
@@ -729,6 +733,32 @@ fn handle_launch_issue(
         app,
         keys,
         investigations::issue::config(repo, number),
+        window,
+        investigations::WorktreeSpec::EphemeralFresh { project },
+        key,
+    );
+}
+
+fn handle_launch_goal(
+    app: &mut App,
+    keys: &key_launch::Keys,
+    epic: &domain::goals::IssueRef,
+    author: &str,
+    key: input::KeyPress,
+) {
+    let config: &config::Config = keys.config;
+    let domain::goals::IssueRef::GitHub { repo, number } = epic;
+    let Some(authorship) = authorship(app, config, author, &format!("issue #{number}")) else {
+        return;
+    };
+    let Some(project) = tracked_project(app, config, repo) else {
+        return;
+    };
+    let window = domain::InvestigationWindow::goal(&project.window_project(), *number, &authorship);
+    launch_in_view(
+        app,
+        keys,
+        investigations::goal::config(epic),
         window,
         investigations::WorktreeSpec::EphemeralFresh { project },
         key,

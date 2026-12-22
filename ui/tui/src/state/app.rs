@@ -156,7 +156,7 @@ mod tests {
 
     fn list_app(item_count: usize, selected: usize) -> App {
         let items: Vec<_> = (0..item_count)
-            .map(|_| crate::display::DisplayItem::Single(stub_item()))
+            .map(|_| crate::display::DisplayItem::single(stub_item()))
             .collect();
         let expanded = HashSet::new();
         let flat_rows = flatten(&items, &expanded);

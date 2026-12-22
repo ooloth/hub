@@ -449,7 +449,7 @@ mod tests {
 
     fn split_view_scrolled_to(item: StatusItem, detail_scroll: u16) -> App {
         app_on_list(
-            vec![DisplayItem::Single(item)],
+            vec![DisplayItem::single(item)],
             Filter::default(),
             DetailMode::Visible { detail_scroll },
         )
@@ -530,6 +530,7 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec!["status:needs-human-review".to_string()],
             body: Some("Issue body text.".to_string()),
+            relations: domain::goals::Relations::default(),
         })
     }
 
@@ -635,7 +636,7 @@ mod tests {
 
     #[test]
     fn investigating_a_ci_failure_launches_a_ci_session() {
-        let app = app_with_items(vec![DisplayItem::Single(ci_failure())]);
+        let app = app_with_items(vec![DisplayItem::single(ci_failure())]);
         assert_eq!(
             selected_launch(&app),
             Some(Launch::Ci {
@@ -648,7 +649,7 @@ mod tests {
 
     #[test]
     fn investigating_an_issue_launches_an_issue_session() {
-        let app = app_with_items(vec![DisplayItem::Single(StatusItem::Issue(
+        let app = app_with_items(vec![DisplayItem::single(StatusItem::Issue(
             domain::Issue {
                 number: 31,
                 title: "TUI investigation".to_string(),
@@ -659,6 +660,7 @@ mod tests {
                 urgency: domain::Urgency::Low,
                 labels: vec![],
                 body: None,
+                relations: domain::goals::Relations::default(),
             },
         ))]);
         assert_eq!(
@@ -673,7 +675,7 @@ mod tests {
 
     #[test]
     fn investigating_a_security_row_launches_with_the_whole_row() {
-        let app = app_with_items(vec![DisplayItem::Single(
+        let app = app_with_items(vec![DisplayItem::single(
             crate::test_support::cross_spawn_security(),
         )]);
         assert_eq!(
@@ -729,7 +731,7 @@ mod tests {
         #[case] activity: domain::pr_activity::PrActivity,
         #[case] ownership: PrOwnership,
     ) {
-        let app = app_with_items(vec![DisplayItem::Single(StatusItem::Pr(
+        let app = app_with_items(vec![DisplayItem::single(StatusItem::Pr(
             domain::PullRequest {
                 kind,
                 author: author.to_string(),
@@ -754,7 +756,7 @@ mod tests {
     #[cfg(feature = "private")]
     #[test]
     fn investigating_blocked_media_launches_a_media_session() {
-        let app = app_with_items(vec![DisplayItem::Single(
+        let app = app_with_items(vec![DisplayItem::single(
             crate::test_support::media_blocked(),
         )]);
         assert_eq!(
@@ -768,7 +770,7 @@ mod tests {
 
     #[test]
     fn investigating_a_gcp_error_launches_a_gcp_session() {
-        let app = app_with_items(vec![DisplayItem::Single(gcp_item())]);
+        let app = app_with_items(vec![DisplayItem::single(gcp_item())]);
         assert_eq!(
             selected_launch(&app),
             Some(Launch::LogError {
@@ -780,7 +782,7 @@ mod tests {
     #[test]
     fn investigating_a_loki_error_launches_a_session_on_its_kind() {
         let kind = crate::test_support::loki_error_kind();
-        let app = app_with_items(vec![DisplayItem::Single(StatusItem::LogError(
+        let app = app_with_items(vec![DisplayItem::single(StatusItem::LogError(
             kind.clone(),
         ))]);
         assert_eq!(selected_launch(&app), Some(Launch::LogError { kind }));
@@ -789,7 +791,7 @@ mod tests {
     /// `i` on a signal no investigation covers launches nothing and says so.
     #[test]
     fn investigating_a_signal_with_no_investigation_flashes_and_launches_nothing() {
-        let mut app = app_with_items(vec![DisplayItem::Single(
+        let mut app = app_with_items(vec![DisplayItem::single(
             crate::test_support::linear_issue(),
         )]);
         let effects = app.update(Action::Investigate, KeyPress::for_test());
@@ -804,7 +806,7 @@ mod tests {
     #[case::media_health(crate::test_support::media_health())]
     #[case::media_backlog(crate::test_support::media_backlog())]
     fn a_media_signal_without_an_investigation_offers_no_launch(#[case] item: StatusItem) {
-        let app = app_with_items(vec![DisplayItem::Single(item)]);
+        let app = app_with_items(vec![DisplayItem::single(item)]);
         assert_eq!(selected_launch(&app), None);
     }
 
@@ -852,10 +854,10 @@ mod tests {
     // --- Groups ---
 
     fn a_group_of_two(item: fn() -> StatusItem) -> App {
-        app_with_items(vec![DisplayItem::Group {
-            label: GroupKey::new("hub".to_string()),
-            items: vec![item(), item()],
-        }])
+        app_with_items(vec![DisplayItem::group(
+            GroupKey::new("hub".to_string()),
+            vec![item(), item()],
+        )])
     }
 
     #[test]
@@ -906,6 +908,86 @@ mod tests {
         let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
         assert_eq!(app.active_list_len(), 1);
+    }
+
+    /// Goal #327 holds #361, then task #400 with subtasks #401 and #402.
+    fn a_goal_with_a_task() -> App {
+        let issue =
+            |number, parent| StatusItem::Issue(crate::test_support::hub_issue(number, "t", parent));
+        app_with_items(crate::display::build_unified(
+            vec![
+                issue(327, None),
+                issue(361, Some(327)),
+                issue(400, Some(327)),
+                issue(401, Some(400)),
+                issue(402, Some(400)),
+            ],
+            &crate::display::Filter::default(),
+            |_| None,
+        ))
+    }
+
+    #[test]
+    fn a_task_in_an_expanded_goal_expands_to_show_its_subtasks() {
+        let mut app = a_goal_with_a_task();
+        apply(
+            &mut app,
+            &[Action::ExpandGroup, Action::MoveDown, Action::MoveDown],
+        );
+        assert_eq!(app.active_list_len(), 3);
+        let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
+        assert_eq!(app.active_list_len(), 5);
+    }
+
+    #[test]
+    fn collapse_on_a_collapsed_task_closes_its_goal_and_jumps_to_it() {
+        let mut app = a_goal_with_a_task();
+        apply(
+            &mut app,
+            &[Action::ExpandGroup, Action::MoveDown, Action::MoveDown],
+        );
+        assert_eq!(selected(&app), 2);
+        let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
+        assert_eq!(selected(&app), 0);
+        assert_eq!(app.active_list_len(), 1);
+    }
+
+    #[test]
+    fn enter_on_a_goal_row_opens_its_epics_detail_pane() {
+        let mut app = a_goal_with_a_task();
+        let _ = app.update(Action::Enter, KeyPress::for_test());
+        assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
+        let shown = app.current_screen().selected_status_item();
+        assert!(
+            matches!(&shown, Some(StatusItem::Issue(issue)) if issue.number == 327),
+            "the pane shows {shown:?}"
+        );
+    }
+
+    #[test]
+    fn open_on_a_goal_row_opens_its_epic() {
+        let mut app = a_goal_with_a_task();
+        let effects = app.update(Action::OpenUrl, KeyPress::for_test());
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::OpenUrl(url)] if url == "https://github.com/ooloth/hub/issues/327"
+        ));
+    }
+
+    #[test]
+    fn investigating_a_goal_row_starts_the_session_on_its_epic() {
+        let mut app = a_goal_with_a_task();
+        let effects = app.update(Action::Investigate, KeyPress::for_test());
+        let [Effect::Launch(Launch::Goal { epic, .. }, _)] = effects.as_slice() else {
+            panic!("expected one Launch::Goal");
+        };
+        assert_eq!(
+            *epic,
+            domain::goals::IssueRef::GitHub {
+                repo: domain::RepoSlug::new("ooloth", "hub"),
+                number: 327,
+            }
+        );
     }
 
     // --- Refresh and tick ---
@@ -1087,8 +1169,8 @@ mod tests {
     #[test]
     fn refresh_in_unified_list_preserves_selection_when_list_unchanged() {
         let mut app = app_with_items(vec![
-            DisplayItem::Single(ci_failure()),
-            DisplayItem::Single(stub_issue()),
+            DisplayItem::single(ci_failure()),
+            DisplayItem::single(stub_issue()),
         ]);
         apply(&mut app, &[Action::MoveDown]);
         let _ = handle_msg(
@@ -1102,10 +1184,10 @@ mod tests {
     #[test]
     fn refresh_in_unified_list_clamps_selection_when_list_shrinks() {
         let mut app = app_with_items(vec![
-            DisplayItem::Single(ci_failure()),
-            DisplayItem::Single(ci_failure()),
-            DisplayItem::Single(ci_failure()),
-            DisplayItem::Single(stub_issue()),
+            DisplayItem::single(ci_failure()),
+            DisplayItem::single(ci_failure()),
+            DisplayItem::single(ci_failure()),
+            DisplayItem::single(stub_issue()),
         ]);
         // The cursor is on row 3; the refresh brings two rows, so it clamps to 1.
         apply(&mut app, &[Action::MoveToBottom]);
@@ -1184,7 +1266,10 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert!(matches!(
             &items[0],
-            DisplayItem::Single(StatusItem::Issue(_))
+            DisplayItem::Single(crate::display::ListRow {
+                item: StatusItem::Issue(_),
+                ..
+            })
         ));
     }
 
@@ -1409,7 +1494,7 @@ mod tests {
     // --- Vim navigation ---
 
     fn items_n(n: usize) -> Vec<DisplayItem> {
-        (0..n).map(|_| DisplayItem::Single(ci_failure())).collect()
+        (0..n).map(|_| DisplayItem::single(ci_failure())).collect()
     }
 
     #[test]
@@ -1486,7 +1571,7 @@ mod tests {
     #[case::an_issue(stub_issue())]
     #[case::a_ci_failure(ci_failure())]
     fn enter_on_an_item_opens_its_detail_pane_at_the_top(#[case] item: StatusItem) {
-        let mut app = app_with_items(vec![DisplayItem::Single(item)]);
+        let mut app = app_with_items(vec![DisplayItem::single(item)]);
         let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
     }
@@ -1532,8 +1617,8 @@ mod tests {
     #[test]
     fn back_from_issue_detail_restores_selection() {
         let mut app = app_with_items(vec![
-            DisplayItem::Single(ci_failure()),
-            DisplayItem::Single(stub_issue()),
+            DisplayItem::single(ci_failure()),
+            DisplayItem::single(stub_issue()),
         ]);
         apply(&mut app, &[Action::MoveDown, Action::Enter, Action::Back]);
         assert_eq!(selected(&app), 1);
@@ -1542,7 +1627,7 @@ mod tests {
     #[test]
     fn clear_filter_while_hidden_clears_filter_and_leaves_detail_hidden() {
         let mut app = app_on_list(
-            vec![DisplayItem::Single(ci_failure())],
+            vec![DisplayItem::single(ci_failure())],
             Filter {
                 category: Some(Category::Prs),
                 query: None,
@@ -1584,7 +1669,7 @@ mod tests {
 
     #[test]
     fn scroll_detail_down_while_hidden_is_noop() {
-        let mut app = app_with_items(vec![DisplayItem::Single(ci_failure())]);
+        let mut app = app_with_items(vec![DisplayItem::single(ci_failure())]);
         let _ = app.update(Action::ScrollDetailDown, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Hidden);
     }
@@ -1765,7 +1850,10 @@ mod tests {
         };
         assert!(matches!(
             parent.items[0],
-            DisplayItem::Single(StatusItem::Ci(_))
+            DisplayItem::Single(crate::display::ListRow {
+                item: StatusItem::Ci(_),
+                ..
+            })
         ));
     }
 
@@ -1842,7 +1930,7 @@ mod tests {
 
     #[test]
     fn investigating_a_pr_launches_with_its_authors_login() {
-        let mut app = app_with_items(vec![DisplayItem::Single(pr_by_alice())]);
+        let mut app = app_with_items(vec![DisplayItem::single(pr_by_alice())]);
         let effects = app.update(Action::Investigate, KeyPress::for_test());
         let [Effect::Launch(Launch::Pr { author, .. }, _)] = effects.as_slice() else {
             panic!("expected one Launch::Pr");
@@ -1852,7 +1940,7 @@ mod tests {
 
     #[test]
     fn investigating_an_issue_launches_with_its_authors_login() {
-        let mut app = app_with_items(vec![DisplayItem::Single(stub_issue())]);
+        let mut app = app_with_items(vec![DisplayItem::single(stub_issue())]);
         let effects = app.update(Action::Investigate, KeyPress::for_test());
         let [Effect::Launch(Launch::Issue { author, .. }, _)] = effects.as_slice() else {
             panic!("expected one Launch::Issue");
@@ -1862,7 +1950,7 @@ mod tests {
 
     #[test]
     fn open_review_picker_on_a_non_pr_row_leaves_the_submenu_closed() {
-        let mut app = app_with_items(vec![DisplayItem::Single(ci_failure())]);
+        let mut app = app_with_items(vec![DisplayItem::single(ci_failure())]);
         let _ = app.update(Action::OpenReviewPicker, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
     }
@@ -1943,7 +2031,7 @@ mod tests {
     /// pane closed.
     #[test]
     fn the_review_picker_opens_and_cancels_from_the_list_with_the_pane_closed() {
-        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        let mut app = app_with_items(vec![DisplayItem::single(stub_pr())]);
         assert_eq!(armed_picker(&mut app).number, 7);
         let effects = app.update(Action::CancelReview, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
@@ -2260,7 +2348,7 @@ mod tests {
 
     #[test]
     fn show_session_on_a_pull_request_asks_to_show_its_session() {
-        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        let mut app = app_with_items(vec![DisplayItem::single(stub_pr())]);
         let effects = app.update(Action::ShowSession, KeyPress::for_test());
         assert!(matches!(
             effects.as_slice(),
@@ -2279,7 +2367,7 @@ mod tests {
 
     #[test]
     fn open_url_on_item_with_url_emits_open_url_effect() {
-        let mut app = app_with_items(vec![DisplayItem::Single(stub_pr())]);
+        let mut app = app_with_items(vec![DisplayItem::single(stub_pr())]);
         let effects = app.update(Action::OpenUrl, KeyPress::for_test());
         assert!(matches!(
             effects.as_slice(),

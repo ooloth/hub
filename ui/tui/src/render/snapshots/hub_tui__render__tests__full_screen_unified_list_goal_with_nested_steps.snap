@@ -1,0 +1,24 @@
+---
+source: ui/tui/src/render/mod.rs
+expression: screen_text(&buf)
+---
+╭ All ─────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/11 ╮
+│Issue · Fix the status bar #11                                                                                hub · 2d│
+│Issue · Rank my turns by age #403 · ready · in #327 Notice when it's my turn                                  hub · 2d│
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│Issue ▾ No goal (2)                                                                                           hub · 2d│
+│Issue  │ Document the runtime tree #10                                                                        hub · 2d│
+│Issue  └ Rename a parameter #9                                                                                hub · 2d│
+│Goal ▾ Notice when it's my turn (5) · #327                                                                    hub · 2d│
+│Issue  │ Confirm the daemon started #361 · ready                                                              hub · 2d│
+│Issue  │ The TUI never fetches #366                                                                           hub · 2d│
+│Issue  └▾ Notifications (2) · #400                                                                            hub · 2d│
+│Issue    │ Name the reasons #402 · ready                                                                      hub · 2d│
+│Issue    └ Count by reason #401 · ready                                                                       hub · 2d│
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ↩ details · p prs · O issues · e errors · / search · i investigate

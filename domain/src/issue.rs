@@ -66,9 +66,22 @@ pub struct Issue {
     pub urgency: Urgency,
     /// GitHub labels currently applied to the issue.
     pub labels: Vec<String>,
-    /// Issue body text, if fetched.
+    /// Issue body text.
     #[serde(default)]
     pub body: Option<String>,
+    /// The issue's place among others, as [`crate::goals::Relations`] holds it.
+    pub relations: crate::goals::Relations,
+}
+
+impl Issue {
+    /// Which issue this is, as goals name it.
+    #[must_use]
+    pub fn issue_ref(&self) -> crate::goals::IssueRef {
+        crate::goals::IssueRef::GitHub {
+            repo: self.repo.clone(),
+            number: self.number,
+        }
+    }
 }
 
 /// A Linear issue surfaced as a hub signal.

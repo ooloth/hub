@@ -85,8 +85,10 @@ is mutated:
    `Effect::Launch` and handled in `handle_launch()`, and an effect that opens a PR tool, such
    as the diff, lazygit or Octo, is an `Effect` variant of its own. Both matches list every
    variant, so an effect nobody handles fails the build. Which signal `i` launches what for is
-   decided by `launch_for` in `state/update/signals.rs`, which names every variant, so a new
-   signal fails the build there until it gets an arm, `None` when `i` has nothing to launch.
+   decided by `launch_for` in `state/update/signals.rs`: a goal's row gets the session that
+   recommends its next step, and every other row the investigation `investigation_for` picks,
+   which names every variant, so a new signal fails the build there until it gets an arm, `None`
+   when `i` has nothing to launch.
 
 ## Render model
 
@@ -169,6 +171,8 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `full_screen_unified_list_group_selected` | collapsed group row, with `l expand` in the status bar |
 | `full_screen_unified_list_security_alerts_collapsed_under_their_repo` | a repo's security rows folded into one row that names the repo |
 | `full_screen_unified_list_my_jira_issue_beside_others_collapsed_by_status` | my Jira issue as its own row, and others' issues folded under a header naming their status |
+| `full_screen_unified_list_goal_with_nested_steps` | a goal as its epic's row, labelled `Goal`, with its open sub-issues nested under it, `ready` on steps that can start, an issue ranked above Low on its own row naming its epic, and Low issues in no goal folded under `No goal` |
+| `full_screen_unified_list_goal_detail_says_steps_left` | a goal's row selected with its epic's detail pane, whose bottom border says how many steps are left |
 | `full_screen_unified_list_pr_selected` | PR item selected with the investigate and review hints, "2/2" on the list border; the session hint does not fit in 80 columns |
 | `full_screen_unified_list_empty_filter_result` | category filter with no matching items, "Nothing matches." in the body |
 | `full_screen_unified_list_category_filter` | focus-colour border + category label in title |
@@ -224,8 +228,9 @@ serves both GCP and Loki. Each exposes
 a function that returns a `LaunchConfig` (`config()` for most; `ask_config()`
 and `review_config()` for pull requests) with a system prompt, a context-specific
 prompt string, and tool/model settings. The system prompt is loaded via
-`include_str!` from `prompts/`, except a pull request's and a vulnerable package's,
-which `pr.rs` and `security.rs` write themselves. `launch.rs` holds the shared launch function,
+`include_str!` from `prompts/`, except a pull request's, a vulnerable package's and a goal's,
+which `pr.rs`, `security.rs` and `goal.rs` write themselves. `goal.rs` builds the session `i`
+opens on a goal's row: it runs `prioritize` on the epic. `launch.rs` holds the shared launch function,
 `command.rs` builds the command it runs, and `unattended.rs` holds the hook that makes an
 automatic session ask before it sends anything. `src/terminal/` opens the window in tmux or Rex,
 whichever encloses the TUI ([Decision 029](../../docs/decisions/029-hub-opens-windows-in-whichever-of-tmux-or-rex-encloses-it.md)). A Rex tab opens in the background, in the session that holds the TUI's pane, labelled with its project and its signal, which is how a later launch finds it again ([Decision 035](../../docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)).
@@ -240,7 +245,7 @@ work needs a repository at all, and whether it is PR-specific.
 
 | Variant         | When to use                                                    | Examples       |
 | --------------- | -------------------------------------------------------------- | -------------- |
-| `EphemeralFresh`| Any investigation in a repository, since any of them can end in a fix | CI, Issue, Security, Loki, GCP |
+| `EphemeralFresh`| Any session in a repository that is not about one pull request: an investigation can end in a fix, and a goal's session reads the code its steps touch | every launch but a pull request's and a media row's |
 | `PullRequest`   | PR-specific branch; persistent across re-opens                 | All PR types   |
 | `CurrentDir`    | No repository needed; runs in the TUI's working directory      | MediaBlocked   |
 
@@ -320,8 +325,8 @@ live fetch, discarding the stale row. The once-a-minute database read skips a mi
 keeps the signals on screen.
 
 Today both the TUI (its own refresh, when the signals on screen are older than
-`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Phase 5 of [#327](https://github.com/ooloth/hub/issues/327) removes the TUI's fetch
-(Decision 022), leaving the daemon as the only writer.
+`REFRESH_INTERVAL_SECS`) and `hub-daemon` write this same row. Decision 021 makes the daemon the
+row's only writer; decision 022's status line says how much of that is built.
 
 **Bump `SCHEMA_VERSION` whenever `StatusReport` or any nested type changes in
 a way that would break deserialization of a cached row.** Forgetting to bump
@@ -346,26 +351,28 @@ Rules of thumb:
 
 The list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 
-**UnifiedList** — urgency-ranked flat list of all signals
+**UnifiedList** — every signal ranked by urgency, with related signals folded into groups that `l` and `h` open and close
+
+An open issue whose parent hub doesn't list, with open sub-issues in the repos and projects hub reads, is a goal. Its row is the epic's own, labelled `Goal` where any other GitHub issue's says `Issue`, with the usual ` (N)` count of the rows nested under it after its title, and its open sub-issues nest under it at every level, in the order its tracker shows them. A step that nothing open blocks, nor any parent between it and its epic, shows `ready`; when hub doesn't list the epic's own parent (it is closed, or sits where hub doesn't read), the epic's blockers and those of every open issue above it but the top one count too. An issue ranked above Low leaves its goal, with its open sub-issues, for a row of its own that shows `in #N` and the epic's title. The epic's detail pane says how many steps are left (`domain::goals::OpenIssue::steps_left`), which can differ from the row's count. `domain::goals::find` decides which issues each goal holds and which steps are ready. A goal whose open issues all left it shows as the epic's row alone, with no ` (N)` after its title. When a repository has more than one Low issue in no goal, they fold under a `No goal` group for it. A search keeps each matching row with the rows above it that lead to it, a goal whose epic matches keeps everything under it, and every other row is filtered before it joins a group, so it keeps its rank. A search for `issue` matches a goal's row too. `goal` counts for every row under a goal, so `-goal` leaves out whole goals and `goal ready` finds their ready steps. `display::pipeline::build_unified` decides where each row goes and which a search keeps.
 
 | Key        | Action                                          |
 | ---------- | ----------------------------------------------- |
 | j / ↓      | next item                                       |
 | k / ↑      | prev item                                       |
 | l          | expand group                                    |
-| h          | collapse group                                  |
+| h          | collapse group (on a row inside one, or a collapsed group inside one, collapse the group above it) |
 | g g        | move to top                                     |
 | G          | move to bottom                                  |
 | Ctrl-d     | page down                                       |
 | Ctrl-u     | page up                                         |
 | Enter      | open split detail pane (or no-op if already open) |
 | Esc        | close split detail pane (if open), otherwise clear filter |
-| i          | investigate (auto-routes by item type; flashes "No investigation mapped" for a signal with none) |
+| i          | investigate (auto-routes by item type; on a goal's row, starts a session that recommends its next step; flashes "No investigation mapped" for a signal with none) |
 | o          | open URL in browser                             |
 | v          | open review picker (PR only; see PR sessions)   |
 | s          | bring the PR's agent session into view: its review, else its investigation (Rex needs Remote Control; flashes "No agent session open" when none is) |
 | p          | filter to PRs                                   |
-| O          | filter to issues and security alerts            |
+| O          | filter to issues (GitHub, Linear and Jira) and security alerts |
 | e          | filter to errors                                |
 | a          | clear filter                                    |
 | /          | start query filter                              |

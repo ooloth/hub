@@ -179,7 +179,7 @@ Current:
 | Workflow          | What it tracks                                                              |
 | ----------------- | --------------------------------------------------------------------------- |
 | GitHub PRs        | PRs awaiting my review, my open and draft PRs, others' PRs in watched repos |
-| GitHub issues     | Open issues assigned to me or open in watched repos                         |
+| GitHub issues     | Open issues in watched repos under their epics, those that need me on rows of their own |
 | GitHub CI         | Failing workflow runs on watched repos                                      |
 | Jira              | Issues not done in listed projects: mine as rows, the rest by status        |
 | Linear            | Incomplete issues assigned to me                                            |

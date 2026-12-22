@@ -14,11 +14,13 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
+An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`, and `i` on a goal's row starts a session that runs `prioritize` on the epic to recommend its next step.
+
 Its three binaries serve three distinct audiences:
 
 - **`hub-tui`** (Ratatui dashboard) — the **human-facing surface**. Read signals and launch investigation sessions.
 - **`hub`** (CLI) — the **agent's toolkit** (stub). The task subcommand (`hub task *`) was removed with the task model (ADR 019). Future agent-facing subcommands will be added here as the filesystem session model is built out.
-- **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop. The TUI becoming a client of the daemon and the PR attention model are the rest of [#327](https://github.com/ooloth/hub/issues/327).
+- **`hub-daemon`** — the **unattended surface** (ADR 020). Refreshes the signal cache with nobody present. It refreshes every 15 minutes (`--interval`), one daemon per profile, and `--once` runs a single pass. Each pass is recorded in a health record in the profile's database, and after each refresh that finds pull requests that are my turn, one macOS notification through `terminal-notifier` counts them by reason. `just daemon-start` runs the installed binary under launchd at every login. The TUI's status bar warns when the daemon's refreshes stop.
 
 The core value is cross-domain triage plus agent delegation: signals from different systems are ranked together in one list, and pressing `i` on a signal launches a Claude Code session with injected context, for every kind of signal but Linear and Jira issues and some private ones. That session opens in its own tmux window or Rex tab, whichever encloses the TUI, named after the signal by `domain::InvestigationWindow`, so several investigations run side by side: in tmux it joins the TUI's window list, and in Rex it opens in the background beside the TUI, in the session that holds its pane, labelled with its project and signal ([decision 035](docs/decisions/035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md)). In repositories that opt in, a TUI on the `default` profile, as the installed hub runs it, also starts a `review-code` session on its own for requests for your review ([decision 036](docs/decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)). `domain::decide` (`domain/src/auto_review.rs`) decides which requests start one and in what order. The session opens in the background without changing what you see. Each such request's row shows what hub does about it (`domain::Disposition`), the detail pane's `review` field says why, the status bar warns while automatic reviews are paused or turned off, and `s` brings a PR's session into view.
 
@@ -259,8 +261,8 @@ just qa-tmux capture-pane -t qa:tui -p | tail -1          # the status bar: noth
 ```
 
 Then clean up every time: `just qa-tmux kill-server`, then run the two `find` commands again. Killing
-the loop's server ends the investigation before its own cleanup runs, so a launch that opened a CI, issue,
-security, Loki or GCP window always leaves its worktree behind. Remove a worktree or data file
+the loop's server ends the investigation before its own cleanup runs, so a launch whose window opened
+in a new `investigation-*` worktree always leaves that worktree behind. Remove a worktree or data file
 only when exactly one appeared since the listings before `i`. Remove a worktree with `target/debug/hub-tui
 remove-worktree-if-unused ~/.hub/repos/<repo> <path>`, which removes it only when nothing in it
 would be lost, and report a worktree it keeps. When

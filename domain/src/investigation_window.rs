@@ -107,6 +107,18 @@ impl InvestigationWindow {
         })
     }
 
+    /// Window for a session that recommends a goal's next step, named by the goal's epic and
+    /// labelled by who opened it.
+    ///
+    /// # Panics
+    /// Panics if `number` is zero.
+    #[must_use]
+    pub fn goal(project: &WindowProject, number: u64, authorship: &Authorship) -> Self {
+        Self::numbered(project, "goal", number, |short| {
+            RexLabel::numbered(short, number, authorship, "prioritize")
+        })
+    }
+
     /// Window for an investigation of a failing CI workflow.
     ///
     /// Named by workflow rather than by run, so re-running a failing workflow
@@ -586,6 +598,22 @@ mod tests {
         let window = pr(&short("h"), &hub_repo(), 7);
         assert_eq!(window.to_string(), "h:pr:7");
         assert_eq!(window.label().as_str(), "h#7 (alice): investigate");
+    }
+
+    /// A goal's session is named and labelled apart from its epic's issue investigation, so a
+    /// later `i` on the goal's row finds the goal's session and not the epic's other window.
+    #[rstest]
+    #[case::someone_elses_epic(alice(), "hub:goal:508", "hub#508 (alice): prioritize")]
+    #[case::my_epic(Authorship::Mine, "hub:goal:508", "hub#508: prioritize")]
+    fn a_goal_window_is_named_for_its_epic_and_labelled_prioritize(
+        #[case] authorship: Authorship,
+        #[case] name: &str,
+        #[case] label: &str,
+    ) {
+        let window =
+            InvestigationWindow::goal(&project(&short("hub"), &hub_repo()), 508, &authorship);
+        assert_eq!(window.to_string(), name);
+        assert_eq!(window.label().as_str(), label);
     }
 
     /// My own pull requests and issues leave the author out of the label.

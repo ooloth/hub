@@ -1,0 +1,30 @@
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    issues(states: OPEN, first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        title
+        url
+        createdAt
+        body
+        author { login }
+        labels(first: 100) { nodes { name } }
+        assignees(first: 20) { nodes { login } }
+        # The whole chain above: GitHub nests sub-issues at most eight levels deep.
+        parent { ...Above parent { ...Above parent { ...Above parent { ...Above parent { ...Above parent { ...Above parent { ...Above parent { ...Above } } } } } } } }
+        subIssuesSummary { total completed }
+        subIssues(first: 100) { nodes { number repository { nameWithOwner } } }
+        issueDependenciesSummary { blockedBy }
+      }
+    }
+  }
+}
+
+fragment Above on Issue {
+  number
+  repository { nameWithOwner }
+  state
+  issueDependenciesSummary { blockedBy }
+}

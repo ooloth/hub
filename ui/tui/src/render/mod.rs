@@ -366,11 +366,8 @@ mod tests {
         // Frame 1: group selected → hints ending in "l expand"
         // Frame 2: single CI item selected → longer left text ending in the i hint.
         // Catches stale characters if the longer left text isn't fully overwritten.
-        let group = DisplayItem::Group {
-            label: GroupKey::new("errors".to_string()),
-            items: vec![ci_item()],
-        };
-        let single = DisplayItem::Single(ci_item());
+        let group = DisplayItem::group(GroupKey::new("errors".to_string()), vec![ci_item()]);
+        let single = DisplayItem::single(ci_item());
 
         let mut app1 = unified_list_app(vec![group]);
         let mut app2 = unified_list_app(vec![single]);
@@ -383,7 +380,7 @@ mod tests {
         // Frame 1: CI item selected → long left text with ↩ in it.
         // Frame 2: empty list → left shows the list hints; right is empty.
         // Isolates whether ↩ causes misalignment that persists into the next frame.
-        let mut app1 = unified_list_app(vec![DisplayItem::Single(ci_item())]);
+        let mut app1 = unified_list_app(vec![DisplayItem::single(ci_item())]);
         let mut app2 = unified_list_app(vec![]);
         let buf = draw_two(&mut app1, &mut app2, 120, 5);
         insta::assert_snapshot!(status_row(&buf));
@@ -397,7 +394,7 @@ mod tests {
     #[test]
     fn status_bar_single_frame_ci_selected() {
         // CI item selected: left shows the list hints and the i hint; right is empty.
-        let mut app = unified_list_app(vec![DisplayItem::Single(ci_item())]);
+        let mut app = unified_list_app(vec![DisplayItem::single(ci_item())]);
         let buf = draw(&mut app, 120, 5);
         insta::assert_snapshot!(status_row(&buf));
     }
@@ -449,11 +446,11 @@ mod tests {
         first.summary = "Ranked first".to_string();
         let second = crate::test_support::jira_issue("PROJ-7");
         let mut app = unified_list_app(vec![
-            DisplayItem::Single(StatusItem::Jira(mine)),
-            DisplayItem::Group {
-                label: GroupKey::new("jira · PROJ · Ready".to_string()),
-                items: vec![StatusItem::Jira(first), StatusItem::Jira(second)],
-            },
+            DisplayItem::single(StatusItem::Jira(mine)),
+            DisplayItem::group(
+                GroupKey::new("jira · PROJ · Ready".to_string()),
+                vec![StatusItem::Jira(first), StatusItem::Jira(second)],
+            ),
         ]);
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -502,12 +499,80 @@ mod tests {
         app_on(make_screen(items, 0, Filter::default()))
     }
 
+    /// The list `goal_and_loose_issues` makes, with the goal, its task #400 and the folded `ooloth/hub`
+    /// issues expanded, `selected` selected, and the detail pane as `detail_mode` says.
+    fn goal_app(selected: usize, detail_mode: DetailMode) -> App {
+        let items = crate::display::build_unified(
+            crate::test_support::goal_and_loose_issues(),
+            &Filter::default(),
+            |_| None,
+        );
+        let expanded = HashSet::from([
+            GroupKey::new("goal · ooloth/hub#327".to_string()),
+            GroupKey::new("goal · ooloth/hub#400".to_string()),
+            GroupKey::new("Issues · ooloth/hub".to_string()),
+        ]);
+        app_on(list_screen(
+            items,
+            selected,
+            Filter::default(),
+            expanded,
+            detail_mode,
+        ))
+    }
+
+    /// A goal shows as its epic's row with its count, its open sub-issues nested under it (#327's
+    /// in the tracker's order, #400's in the order they arrived), the steps that can start marked
+    /// ready, an issue ranked above Low on its own row naming its epic, and the Low issues in no
+    /// goal folded under their repo.
+    #[test]
+    fn full_screen_unified_list_goal_with_nested_steps() {
+        let mut app = goal_app(0, DetailMode::Hidden);
+        let buf = draw(&mut app, 120, 20);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// The detail pane of a goal's row is its epic's, and says how many steps are left.
+    #[test]
+    fn full_screen_unified_list_goal_detail_says_steps_left() {
+        let mut app = goal_app(5, DetailMode::Visible { detail_scroll: 0 });
+        let buf = draw(&mut app, 120, 30);
+        insta::assert_snapshot!(screen_text(&buf));
+    }
+
+    /// With the goal expanded and its task #400 collapsed and selected, the status bar offers `l`
+    /// to open #400 and `h` to close the goal above it.
+    #[test]
+    fn a_collapsed_group_inside_another_offers_h_beside_l() {
+        let items = crate::display::build_unified(
+            crate::test_support::goal_and_loose_issues(),
+            &Filter::default(),
+            |_| None,
+        );
+        let expanded = HashSet::from([GroupKey::new("goal · ooloth/hub#327".to_string())]);
+        let task = crate::display::flatten(&items, &expanded)
+            .iter()
+            .position(|row| {
+                matches!(row, FlatRow::GroupHeader { key, .. } if *key == GroupKey::new("goal · ooloth/hub#400".to_string()))
+            })
+            .unwrap();
+        let mut app = app_on(list_screen(
+            items,
+            task,
+            Filter::default(),
+            expanded,
+            DetailMode::Hidden,
+        ));
+        let buf = draw(&mut app, 120, 20);
+        let text = screen_text(&buf);
+        let status = text.lines().last().unwrap();
+        assert!(status.contains("l expand"), "{status}");
+        assert!(status.contains("h collapse"), "{status}");
+    }
+
     fn expanded_group_app(group_items: Vec<StatusItem>, selected: usize) -> App {
         let key = GroupKey::new("hub errors".to_string());
-        let items = vec![DisplayItem::Group {
-            label: key.clone(),
-            items: group_items,
-        }];
+        let items = vec![DisplayItem::group(key.clone(), group_items)];
         app_on(list_screen(
             items,
             selected,
@@ -529,14 +594,14 @@ mod tests {
     /// The list offers `v` exactly where it opens the review picker: on a pull request's row.
     #[test]
     fn the_list_offers_the_review_key_on_a_pull_request_only() {
-        let pr = unified_list_app(vec![DisplayItem::Single(StatusItem::Pr(
+        let pr = unified_list_app(vec![DisplayItem::single(StatusItem::Pr(
             crate::test_support::pull_request(),
         ))]);
-        let ci = unified_list_app(vec![DisplayItem::Single(ci_item())]);
-        let group = unified_list_app(vec![DisplayItem::Group {
-            label: GroupKey::new("errors".to_string()),
-            items: vec![ci_item()],
-        }]);
+        let ci = unified_list_app(vec![DisplayItem::single(ci_item())]);
+        let group = unified_list_app(vec![DisplayItem::group(
+            GroupKey::new("errors".to_string()),
+            vec![ci_item()],
+        )]);
 
         assert!(
             hint_keys(&pr).contains(&"v".to_string()),
@@ -635,7 +700,7 @@ mod tests {
     ) {
         let mut app = App {
             ui: UiState {
-                screen: make_screen(vec![DisplayItem::Single(ci_item())], 0, filter),
+                screen: make_screen(vec![DisplayItem::single(ci_item())], 0, filter),
                 query_input: query_input.map(str::to_string),
                 ..UiState::default()
             },
@@ -659,9 +724,9 @@ mod tests {
                     author: "alice".to_string(),
                     review_request: None,
                 }),
-                ..unified_list_app(vec![DisplayItem::Single(pr())]).ui
+                ..unified_list_app(vec![DisplayItem::single(pr())]).ui
             },
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         }
     }
 
@@ -669,9 +734,9 @@ mod tests {
         App {
             ui: UiState {
                 submenu: SubmenuState::PrActions,
-                ..unified_list_app(vec![DisplayItem::Single(pr())]).ui
+                ..unified_list_app(vec![DisplayItem::single(pr())]).ui
             },
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         }
     }
 
@@ -981,7 +1046,7 @@ mod tests {
                 unknown_authors: vec![domain::AuthorLogin::parse("alcie").unwrap()],
                 ..data_with_a_current_daemon()
             },
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         };
         let buf = draw(&mut app, 120, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1002,7 +1067,7 @@ mod tests {
                 ),
                 ..data_with_a_current_daemon()
             },
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         };
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1040,7 +1105,7 @@ mod tests {
     fn full_screen_unified_list_dev_profile() {
         let mut app = App {
             profile: Profile::Dev,
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         };
         let buf = draw(&mut app, 120, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1053,7 +1118,7 @@ mod tests {
     fn status_bar_keeps_a_gap_before_the_profile_when_hints_truncate() {
         let mut app = App {
             profile: Profile::Dev,
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         };
         let bar = status_row(&draw(&mut app, 80, 15));
 
@@ -1072,7 +1137,7 @@ mod tests {
     fn status_bar_keeps_a_gap_before_a_warning_when_hints_truncate() {
         let mut app = App {
             data: DataState::default(),
-            ..unified_list_app(vec![DisplayItem::Single(pr())])
+            ..unified_list_app(vec![DisplayItem::single(pr())])
         };
         let bar = status_row(&draw(&mut app, 80, 15));
 
@@ -1086,8 +1151,8 @@ mod tests {
     fn full_screen_unified_list_mixed_urgency() {
         // U2: High-urgency CI item + Low-urgency PR → urgency divider between them.
         let mut app = unified_list_app(vec![
-            DisplayItem::Single(ci_item()),
-            DisplayItem::Single(pr()),
+            DisplayItem::single(ci_item()),
+            DisplayItem::single(pr()),
         ]);
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1096,10 +1161,10 @@ mod tests {
     #[test]
     fn full_screen_unified_list_group_selected() {
         // U3: A collapsed group is selected — the status bar offers `l expand`.
-        let mut app = unified_list_app(vec![DisplayItem::Group {
-            label: GroupKey::new("hub errors".to_string()),
-            items: vec![ci_item()],
-        }]);
+        let mut app = unified_list_app(vec![DisplayItem::group(
+            GroupKey::new("hub errors".to_string()),
+            vec![ci_item()],
+        )]);
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1120,11 +1185,11 @@ mod tests {
             )],
         );
         let mut app = unified_list_app(vec![
-            DisplayItem::Single(ci_item()),
-            DisplayItem::Group {
-                label: GroupKey::new("dependabot · owner/repo".to_string()),
-                items: vec![crate::test_support::cross_spawn_security(), glob],
-            },
+            DisplayItem::single(ci_item()),
+            DisplayItem::group(
+                GroupKey::new("dependabot · owner/repo".to_string()),
+                vec![crate::test_support::cross_spawn_security(), glob],
+            ),
         ]);
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1134,7 +1199,7 @@ mod tests {
     fn full_screen_unified_list_category_filter() {
         // U4: Category filter active — focus-colour border + category label in the title.
         let mut app = app_on(make_screen(
-            vec![DisplayItem::Single(ci_item())],
+            vec![DisplayItem::single(ci_item())],
             0,
             Filter {
                 category: Some(Category::Errors),
@@ -1150,7 +1215,7 @@ mod tests {
         // U5: Search query being typed — yellow border + query text in the title.
         let mut app = App {
             ui: UiState {
-                screen: make_screen(vec![DisplayItem::Single(ci_item())], 0, Filter::default()),
+                screen: make_screen(vec![DisplayItem::single(ci_item())], 0, Filter::default()),
                 query_input: Some("hub".to_string()),
                 ..UiState::default()
             },
@@ -1163,7 +1228,7 @@ mod tests {
     #[test]
     fn full_screen_unified_list_narrow_terminal() {
         // U6: 40-column terminal — long item text is truncated to the width.
-        let mut app = unified_list_app(vec![DisplayItem::Single(ci_item())]);
+        let mut app = unified_list_app(vec![DisplayItem::single(ci_item())]);
         let buf = draw(&mut app, 40, 10);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1243,7 +1308,7 @@ mod tests {
             },
         ]
         .into_iter()
-        .map(|pr| DisplayItem::Single(StatusItem::Pr(pr)))
+        .map(|pr| DisplayItem::single(StatusItem::Pr(pr)))
         .collect()
     }
 
@@ -1339,7 +1404,7 @@ mod tests {
     /// automatic reviews.
     #[test]
     fn split_view_pr_queued_for_an_automatic_review() {
-        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         app.data.auto_review.dispositions = std::collections::HashMap::from([(
             domain::pr_id::PrId::of(&review_request()),
             domain::Disposition::Queued { position: 2 },
@@ -1351,7 +1416,7 @@ mod tests {
     /// A failed start's reason wraps in the detail pane's `review` field rather than being cut.
     #[test]
     fn split_view_pr_whose_automatic_review_failed() {
-        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         app.data.auto_review.dispositions = std::collections::HashMap::from([(
             domain::pr_id::PrId::of(&review_request()),
             domain::Disposition::Failed {
@@ -1444,7 +1509,7 @@ mod tests {
         // U7: Help popup overlaid on the list.
         let mut app = App {
             ui: UiState {
-                screen: make_screen(vec![DisplayItem::Single(ci_item())], 0, Filter::default()),
+                screen: make_screen(vec![DisplayItem::single(ci_item())], 0, Filter::default()),
                 show_help: true,
                 ..UiState::default()
             },
@@ -1462,7 +1527,7 @@ mod tests {
         // Tests that: (a) the status bar offers `i investigate`, since every PR has a launch;
         // (b) the list border shows "2/2".
         let mut app = app_on(make_screen(
-            vec![DisplayItem::Single(ci_item()), DisplayItem::Single(pr())],
+            vec![DisplayItem::single(ci_item()), DisplayItem::single(pr())],
             1,
             Filter::default(),
         ));
@@ -1475,7 +1540,7 @@ mod tests {
         // U9: 15 PR items, last item selected — list must scroll to show it.
         // Tests that the scroll offset logic renders only the visible window
         // and the selected item appears at the bottom of the viewport.
-        let items: Vec<DisplayItem> = (0..15).map(|_| DisplayItem::Single(pr())).collect();
+        let items: Vec<DisplayItem> = (0..15).map(|_| DisplayItem::single(pr())).collect();
         let mut app = app_on(make_screen(items, 14, Filter::default()));
         let buf = draw(&mut app, 80, 15);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1503,7 +1568,7 @@ mod tests {
         // U11: Query committed (filter.query set, query_input None) — focus-colour
         // border + query in title. Distinct from U5 (query_input set → yellow border).
         let mut app = app_on(make_screen(
-            vec![DisplayItem::Single(ci_item())],
+            vec![DisplayItem::single(ci_item())],
             0,
             Filter {
                 category: None,
@@ -1653,13 +1718,14 @@ mod tests {
             urgency: domain::Urgency::Low,
             labels: vec!["status:needs-human-review".to_string()],
             body: Some("This is the issue body.\n\nIt has multiple paragraphs.".to_string()),
+            relations: domain::goals::Relations::default(),
         })
     }
 
     // SV1: Split view with a PR selected, scroll 0.
     #[test]
     fn split_view_pr_selected() {
-        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1679,7 +1745,7 @@ mod tests {
             ),
             ..review_request()
         };
-        let mut app = split_view_app(vec![DisplayItem::Single(StatusItem::Pr(pr))], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(StatusItem::Pr(pr))], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1687,7 +1753,7 @@ mod tests {
     // SV2: Split view with an issue selected.
     #[test]
     fn split_view_issue_selected() {
-        let mut app = split_view_app(vec![DisplayItem::Single(issue_item())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(issue_item())], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1744,7 +1810,7 @@ mod tests {
     #[test]
     fn split_view_log_error_kind_selected() {
         let mut app = split_view_app(
-            vec![DisplayItem::Single(StatusItem::LogError(traceback_kind()))],
+            vec![DisplayItem::single(StatusItem::LogError(traceback_kind()))],
             0,
             0,
         );
@@ -1772,7 +1838,7 @@ mod tests {
                 ..example
             }
         });
-        let mut app = split_view_app(vec![DisplayItem::Single(StatusItem::LogError(kind))], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(StatusItem::LogError(kind))], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1780,7 +1846,7 @@ mod tests {
     // SV3: Split view with a CI item selected (no detail view → placeholder).
     #[test]
     fn split_view_placeholder_for_ci_item() {
-        let mut app = split_view_app(vec![DisplayItem::Single(ci_item())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(ci_item())], 0, 0);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1806,7 +1872,7 @@ mod tests {
     // SV4: Split view with detail_scroll > 0.
     #[test]
     fn split_view_pr_scrolled() {
-        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 5);
+        let mut app = split_view_app(vec![DisplayItem::single(pr())], 0, 5);
         let buf = draw(&mut app, 120, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1814,7 +1880,7 @@ mod tests {
     // SV5: Split view on a narrow terminal (80 cols).
     #[test]
     fn split_view_narrow_terminal() {
-        let mut app = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let mut app = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         let buf = draw(&mut app, 80, 30);
         insta::assert_snapshot!(screen_text(&buf));
     }
@@ -1822,7 +1888,7 @@ mod tests {
     // SV6: Fullscreen list after Esc (regression — Hidden mode unchanged).
     #[test]
     fn fullscreen_list_after_esc_from_split_view() {
-        let items = vec![DisplayItem::Single(pr()), DisplayItem::Single(ci_item())];
+        let items = vec![DisplayItem::single(pr()), DisplayItem::single(ci_item())];
         let mut app = unified_list_app(items);
         let buf = draw(&mut app, 120, 20);
         insta::assert_snapshot!(screen_text(&buf));
@@ -1831,7 +1897,7 @@ mod tests {
     // SL5: PrActions submenu shows in status bar.
     #[test]
     fn status_bar_pending_pr_action_shows_submenu() {
-        let split = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let split = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         let mut app = App {
             ui: UiState {
                 submenu: SubmenuState::PrActions,
@@ -1844,7 +1910,7 @@ mod tests {
     }
 
     fn armed_review_picker(ownership: crate::state::PrOwnership) -> App {
-        let split = split_view_app(vec![DisplayItem::Single(pr())], 0, 0);
+        let split = split_view_app(vec![DisplayItem::single(pr())], 0, 0);
         App {
             ui: UiState {
                 submenu: SubmenuState::ReviewPicker(crate::state::PrReviewTarget {
@@ -1897,7 +1963,9 @@ mod tests {
         #[case] viewport_height: u16,
         #[case] expected: u16,
     ) {
-        let rows: Vec<FlatRow> = (0..item_count).map(|_| FlatRow::Single(pr())).collect();
+        let rows: Vec<FlatRow> = (0..item_count)
+            .map(|_| FlatRow::Single(pr().into()))
+            .collect();
         assert_eq!(
             split_list_height(&rows, &Filter::default(), viewport_height),
             expected
@@ -1917,8 +1985,8 @@ mod tests {
     #[test]
     fn split_list_height_counts_urgency_dividers() {
         let rows = vec![
-            FlatRow::Single(pr_with_urgency(domain::Urgency::High)),
-            FlatRow::Single(pr()),
+            FlatRow::Single(pr_with_urgency(domain::Urgency::High).into()),
+            FlatRow::Single(pr().into()),
         ];
         // 2 items + 1 divider (High → Low) + 2 borders = 5; cap(150) = 30
         assert_eq!(split_list_height(&rows, &Filter::default(), 150), 5);
@@ -1927,9 +1995,9 @@ mod tests {
     #[test]
     fn split_list_height_counts_multiple_urgency_dividers() {
         let rows = vec![
-            FlatRow::Single(pr_with_urgency(domain::Urgency::Critical)),
-            FlatRow::Single(pr_with_urgency(domain::Urgency::High)),
-            FlatRow::Single(pr()),
+            FlatRow::Single(pr_with_urgency(domain::Urgency::Critical).into()),
+            FlatRow::Single(pr_with_urgency(domain::Urgency::High).into()),
+            FlatRow::Single(pr().into()),
         ];
         // 3 items + 2 dividers (Critical→High, High→Low) + 2 borders = 7; cap(150) = 30
         assert_eq!(split_list_height(&rows, &Filter::default(), 150), 7);
@@ -1941,7 +2009,7 @@ mod tests {
             item_count in 0usize..=100,
             viewport_height in 0u16..=200,
         ) {
-            let rows: Vec<FlatRow> = (0..item_count).map(|_| FlatRow::Single(pr())).collect();
+            let rows: Vec<FlatRow> = (0..item_count).map(|_| FlatRow::Single(pr().into())).collect();
             let result = split_list_height(&rows, &Filter::default(), viewport_height);
             assert!(result <= viewport_height * 20 / 100);
         }
@@ -1951,9 +2019,9 @@ mod tests {
     #[test]
     fn split_view_multi_urgency_tiers() {
         let items = vec![
-            DisplayItem::Single(pr_with_urgency(domain::Urgency::High)),
-            DisplayItem::Single(pr()),
-            DisplayItem::Single(pr()),
+            DisplayItem::single(pr_with_urgency(domain::Urgency::High)),
+            DisplayItem::single(pr()),
+            DisplayItem::single(pr()),
         ];
         let mut app = split_view_app(items, 0, 0);
         let buf = draw(&mut app, 120, 40);
@@ -1964,7 +2032,7 @@ mod tests {
     // 120×50 terminal: cap = 50 * 20 / 100 = 10 rows; 20 items + 2 borders = 22 > cap.
     #[test]
     fn split_view_list_capped_at_20_percent_of_viewport_height() {
-        let items: Vec<DisplayItem> = (0..20).map(|_| DisplayItem::Single(pr())).collect();
+        let items: Vec<DisplayItem> = (0..20).map(|_| DisplayItem::single(pr())).collect();
         let mut app = split_view_app(items, 0, 0);
         let buf = draw(&mut app, 120, 50);
         insta::assert_snapshot!(screen_text(&buf));

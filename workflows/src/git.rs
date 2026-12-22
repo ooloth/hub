@@ -54,8 +54,17 @@ pub(crate) mod test_helpers {
         succeeds(Command::new("git").current_dir(dir).args(args), args).await;
     }
 
+    /// Runs `git` with an identity of its own, so a commit in any repository a test makes works
+    /// on a machine with no git identity configured, such as a CI runner.
     async fn succeeds(git: &mut Command, args: &[&str]) {
-        let out = git.output().await.expect("git not found");
+        let out = git
+            .env("GIT_AUTHOR_NAME", "hub test")
+            .env("GIT_AUTHOR_EMAIL", "test@hub.invalid")
+            .env("GIT_COMMITTER_NAME", "hub test")
+            .env("GIT_COMMITTER_EMAIL", "test@hub.invalid")
+            .output()
+            .await
+            .expect("git not found");
         assert!(
             out.status.success(),
             "git {} failed: {}",
