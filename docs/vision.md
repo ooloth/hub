@@ -4,26 +4,64 @@
 > points back here. `architecture/` describes what is *built today*; this
 > document and the `decisions/` ADRs describe where we are *going*.
 
-## The problem
+## What I want
 
-I have two bottlenecks, not one.
+This section lasts. Judge every choice in hub against it.
 
-**Triage.** Too many places to check — GitHub notifications, production
-errors, log dashboards, issue trackers, PR queues. Each is a separate
-context switch, and together they make it easy to miss what actually
-matters. "What do I need to act on today?" has no single answer.
+I want my attention on one or two goals that need real thought, moving
+forward every day in small steps, while everything else gets finished
+without me carrying it.
 
-**Throughput.** Even once I know what to do, the work goes through agents
-I have to steer synchronously — kick off a session, wait for a turn,
-context-switch to something else, come back, redirect, repeat. That
-babysitting is draining and it caps the total terrain I can cover before
-I'm out of focus for the day. The ceiling isn't my typing speed; it's how
-much I can personally supervise.
+Three things stop that:
 
-Hub attacks both: it ranks signals across domains so triage is one glance,
-and it builds agents I can *trust* to make choices as good as or better
-than my own — so the constraint moves from _my attention_ to _my review
-throughput_, which is a far higher ceiling.
+- **Finding what needs me.** It is spread over notifications,
+  dashboards, trackers, pull requests and a long row of terminal tabs,
+  and I have to reopen each one to remember what it was about.
+- **Nudging.** Agents do the work, then wait for me at every step, and
+  the answer is usually yes. Any session can create more work, but only
+  I can finish it.
+- **Upkeep.** Safe, obvious fixes wait for weeks behind bigger things.
+
+The way out is to turn my judgement into a method. Wherever work waits
+for me, there is a decision I make by feel. For each one I want to work
+out what I should be looking at, what evidence counts and how to choose,
+write that down, and check it against choices I've already made. Then an
+agent can decide as I would on my best day, every time, and the method
+can be tuned. Quality goes up as my involvement goes down. A step that
+gets faster and worse has failed.
+
+Hub is working when:
+
+- I start the day with one short list, not a tour of tabs
+- My main goal moved today, even if the day was busy
+- I can stop at the end of the day because nothing is waiting on a nudge
+- I trust what was done because I can see what was proven, and I can
+  stop all of it at once
+
+## What we're trying now
+
+This section is today's best guess. Follow it, and when it gets in the
+way of what I want, say so and propose changing it.
+
+- **Four screens: Today, Goals, Loops and Signals.** Today is what needs
+  me. Goals is what I'm working towards. Loops is what runs by itself.
+  Signals is the complete list.
+- **Goals and loops build on each other.** A loop does one kind of step
+  reliably. A goal is steps heading somewhere, with the next one always
+  chosen fresh from what was just learned. The more steps loops can do,
+  the more of a goal moves without me.
+- **One step at a time.** A step is handed over once its method is
+  written, tried on past decisions, and run beside me for a while. Hub
+  records what was recommended and what I chose, so we can see when it's
+  ready.
+- **Hub notices, starts, shows and records. Skills decide how the work
+  is done.** Hub's part is built once for every step. Each skill is
+  improved on its own, and also works in sessions hub never sees.
+- **I say yes before anything merges or is sent to other people.** That
+  loosens for one kind of work at a time, as its record earns it.
+- **The terminal comes first.** Hub's logic and data sit apart from its
+  screens, so a page for a browser or a phone stays possible if being
+  away from the terminal is what keeps work waiting.
 
 ## What hub is
 
@@ -48,7 +86,7 @@ This is the core loop and the reason hub exists. Each turn makes the next
 turn cheaper, because the agents get better at making the choices I'd make.
 
 ```
-1. DEFINE   a signal becomes an agent session (launched with `i` or `v`, or by hub for a review request)
+1. DEFINE   a signal becomes an agent session (started by me with a key, or by a loop)
 2. RUN      an agent works async; I watch live, resume if needed
 3. REVIEW   I judge the work PRODUCT on its native surface (the PR/issue),
             fast — because the agent supplied proof it's correct
@@ -67,16 +105,16 @@ not because I typed faster, but because I trusted more.
 
 The **signal** is the unit of work — a PR to review, a CI failure to fix, an
 alert to investigate. Hub does not wrap a signal in a second identity (a
-TASK-XXXX); an agent **session** is simply work done *on* a signal, launched
-with `i`. A session makes that work **visible** (the signal row badges when
+TASK-XXXX); an agent **session** is simply work done *on* a signal,
+whoever started it. A session makes that work **visible** (the signal row badges when
 sessions exist for it), **resumable** (its tmux window or Rex tab stays open — attach to
 course-correct), **reviewable** (its `report.md` and the artifact it produced
 lead me to the agent's reasoning), and **mineable** (its `prompt.md`,
 `report.md`, and transcript are raw material for improving future agents).
 
-This is *not* a parallel project-management layer — no kanban board, no second
-inbox, no bookkeeping. The session record is just the join point between a
-signal, an agent run, and the resulting artifact. See
+This is *not* a parallel project-management layer: hub keeps no second copy of
+the work. The session record is just the join point between a signal, an agent
+run, and the resulting artifact. See
 [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 
 ### No second touchpoint, by construction
@@ -112,22 +150,20 @@ does not need me to hand-write feedback — it needs to _fetch and diff_. What
 makes this computable is knowing which artifact a session produced; rather than
 recording a typed link during the run, hub reconstructs it post-hoc from the
 session's transcript (the `gh pr create` / `git push` tool calls) and from
-GitHub state. See
+GitHub state. What neither holds, such as a recommendation I turned down, is
+for hub to record. See
 [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 
 ### Trust-gated scaling
 
-Running ten sessions at once is a _trust outcome_, not a feature to switch on.
-Concurrency is throttled: I start as many `i` sessions as I can review, and
-hub starts review sessions on its own only in repositories I opt in, up to a
-limit I set ([Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)).
-Further machine-initiated dispatch (scheduled routines, not yet built) and auto-merge follow
-earned trust, never the reverse: enabling them before the flywheel has
-turned enough just ships bad changes faster.
+Hub may prepare any work I've turned on, up to limits I set, because nothing it
+prepares takes effect until I say yes. Agreeing to something once is enough: when
+I agree a design, that covers building it, pushing its branch and opening its
+draft PR.
 
-So the build order optimizes the loop first — define → review → mine →
-improve — and lets capacity and autonomy ramp _per workflow-kind_ as each
-proves itself. Hub accelerates the trust-building; it does not grant trust.
+What has to earn trust is acting without that yes: merging, deleting, or sending
+something to other people. That loosens one kind of work at a time, as the record
+shows I would have said yes anyway.
 
 ## Cross-domain triage
 
@@ -144,7 +180,7 @@ The design principle: **workflows classify, hub aggregates.** Each
 workflow emits items with an urgency tier it defines — a production error
 is always higher urgency than a PR waiting for review, and that's domain
 knowledge the workflow holds, not something a central system can infer.
-Hub sorts by urgency, then by age within each urgency, and renders.
+The list of signals sorts by urgency, then by age within each urgency.
 
 Urgency tiers: `Critical → High → Medium → Low`. Rules come first;
 AI-assisted scoring is a natural later layer when rules feel limiting.
@@ -152,9 +188,10 @@ AI-assisted scoring is a natural later layer when rules feel limiting.
 ### The two failure modes
 
 **Shows everything.** Tools that show everything become graveyards — you
-stop checking because they're always full. Hub stays opinionated: items
-that don't need action today shouldn't appear. Each workflow filters its
-own noise before emitting.
+stop checking because they're always full. So the first screen is
+meant to be short: what needs me now, up to a limit I set. The complete list
+of signals stays one key away and hides nothing, so I can always check. That
+first screen is not built yet.
 
 **Only mirrors what you'd see elsewhere.** A tool that wraps GitHub,
 Linear, and Grafana without adding a triage or agency layer is just slower
@@ -217,10 +254,8 @@ This is the primary place to interact with hub.
 
 **Daemon (`hub-daemon`)** — the unattended surface. It polls on an interval
 with no one watching, owns the cache the TUI reads, and notifies when the ball
-lands in my court. It makes no Claude calls; it detects, and
-the TUI starts every session: on a keypress, or for the review requests
-[Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
-lets it start on its own. See
+lands in my court. It detects, and the TUI starts sessions, on a keypress or by
+itself. See
 [Decision 020](decisions/020-hub-runs-an-unattended-surface.md) and
 [Decision 021](decisions/021-daemon-owns-signal-refresh.md).
 
@@ -237,9 +272,6 @@ render target, not where logic lives. See
 
 ## What hub is not
 
-- **A web app** — no server, no browser, no HTML. The terminal is where I
-  already work; the constraints are a feature. See
-  [Decision 007](decisions/007-tui-over-web-app.md).
 - **A team tool** — single-user, single-device, no sharing.
 - **A notification firehose** — hub interrupts when the ball lands in my
   court and stays quiet the rest of the time. Everything else waits for me
@@ -251,18 +283,13 @@ And, specifically, what the flywheel does **not** build:
 
 - **A kanban / todo board** — hub isn't a todo app; work lives on its signal,
   not in swim lanes.
-- **A bidirectional comment thread** — a session's `report.md` is an
-  agent→human account, not a chat. Dialogue happens by attaching to the
-  session's tmux window or Rex tab, not by typing back. See
-  [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 - **A quality gate** — clearing a signal means "I acknowledged and closed
   this," not "I certify this is correct." GitHub PR review and merge is the
   real quality signal.
 - **A manual signal↔artifact correlation UI** — I never hand-match work to the
-  PR it produced; the link is reconstructed from the session transcript and
-  GitHub state.
-- **Auto-merge — for now** — merging stays on GitHub. Autonomy ramps only
-  as a workflow-kind earns trust (see Trust-gated scaling).
+  PR it produced.
+- **Merging without my yes** — until a kind of change has earned it (see
+  Trust-gated scaling).
 
 See [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md) for the
 filesystem session model that replaces the task model.

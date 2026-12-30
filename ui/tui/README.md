@@ -277,8 +277,8 @@ was tried and removed in `9f402d6` for being too prescriptive, so treat a reques
 to make `i` "smarter" as a change of direction rather than a fix.
 
 `v` opens the review picker, which is the only place a person selects a skill. Which
-reviews it offers depends on who wrote the PR, because a session launched on
-someone else's branch must not edit it:
+reviews it offers depends on who wrote the PR, because a session on another person's
+branch must not edit it:
 
 | Key | Your PR (`Mine`, drafts too)   | Someone else's (`Peer`)                 |
 | --- | ------------------------------ | --------------------------------------- |

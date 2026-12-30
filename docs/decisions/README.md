@@ -13,15 +13,18 @@ One file per decision, `NNN-kebab-title.md`, numbered in the order written — a
 renumbered (no tool here checks the broken links a renumber would create, so don't rely on being
 able to fix them all).
 
-**A decision that changes is superseded by a new record, not edited into a different one.** What
-was believed at the time survives, even once it's wrong. Fixing a wrong figure, a broken link, or
-an unclear sentence is still just an edit — the test is whether the reasoning would read the same
-to someone who disagreed with it. Note a substantive amendment with an `amended:` date in
+**A record never keeps telling readers something that's no longer true.** When part of a decision
+changes, or its wording claims more than was decided, rewrite that part in place. When the whole
+decision goes, a new record supersedes it, and the old one is cut down to a note saying so. Git
+keeps what was believed at the time. Note a substantive amendment with an `amended:` date in
 frontmatter, or — matching existing practice here — a status line under the title (e.g. `> Status:
 Superseded by Decision 012`) and/or an `## Addendum (YYYY-MM-DD) — topic` section appended at the
 end.
 
 ## What doesn't go here
+
+A record settles one question, for the feature that raised it. It isn't a law for features nobody
+had thought of yet, and a limit chosen for one feature binds only that feature.
 
 A record captures an **architectural** decision: one that changes the system's boundaries or
 constrains long-term technical options. Plenty of things get settled in the course of the work
@@ -45,8 +48,9 @@ still need somewhere to live — record them in the issue that implements the be
 ## Before you decide
 
 Start with a listing of this folder — every title states what's now true, so the listing is the
-checklist of settled constraints. Read `vision.md` too: promises and direction stated there bind as
-hard as anything here and won't show up in this listing.
+checklist of settled constraints. Read `vision.md` too. Judge a choice against **What I want**.
+**What we're trying now** is a guess: follow it, and when it gets in the way of what I want, say so
+and propose changing it.
 
 Invoke `uphold-standards` before deciding, even if already read this session — a remembered summary
 produces a decision that fits the format and breaks a rule.

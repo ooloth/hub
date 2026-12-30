@@ -59,6 +59,9 @@ Work is ranked by its cost of delay. In hub that cost is high when:
   notifications carry the same failure to the user
 - a credential, or anything else the user did not mean to share, can leave the machine
 - the cache, an investigation session or a worktree can be lost
+- my attention goes on finding, starting or nudging work that could move without me. An open
+  milestone groups the epics that end this, and its description gives their intended order, which is
+  a starting point for ranking and not a fixed plan
 
 ## Project Structure
 
@@ -437,6 +440,11 @@ rg "not yet implemented" docs/decisions/
 is the list of designs that are settled and pending. Read it before writing code
 against anything an ADR describes, and delete an ADR's line in the change that
 builds it.
+
+**An open milestone says where hub is going, and a decision record says what held when it was
+written.** When an epic in an open milestone asks for something a record rules out, I've already
+chosen to go that way. Don't refuse, and don't build around the record. Say which record it is and
+what harm it was preventing, design for that harm, and amend the record in the same change.
 
 | Doc                                      | Covers                                                                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

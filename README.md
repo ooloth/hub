@@ -37,9 +37,9 @@ prioritized view with agentic capabilities built in:
 - **Single config source of truth** — `hub.toml` is git-ignored and per-device; onboarding
   a new project to existing workflows is one file edit, no code changes; work and personal
   contexts stay naturally separate
-- **Launch pad, not chat** — hub surfaces signals and launches Claude Code skills or
-  autonomous agents preloaded with the right context; it leverages Claude Code rather than
-  reinventing its interface; see [Decision 007](docs/decisions/007-tui-over-web-app.md)
+- **Launch pad** — hub surfaces signals and launches Claude Code skills or autonomous agents
+  preloaded with the right context, and leaves long conversations with them to Claude Code; see
+  [Decision 007](docs/decisions/007-tui-over-web-app.md)
 - **Extensible** — adding a new workflow follows a short, documented playbook spanning
   `clients/`, `workflows/`, and `config/`; see [add a workflow](docs/playbooks/add-a-workflow.md)
 - **Local-only** — no server, no cloud sync; each profile has its own SQLite database
@@ -47,7 +47,7 @@ prioritized view with agentic capabilities built in:
   runs independently
 - **Rust** — three binaries: `hub` (CLI), `hub-tui` (Ratatui dashboard) and `hub-daemon`
   (refreshes the cache with nobody present, and posts one macOS notification counting the pull
-  requests that are my turn); not a web app
+  requests that are my turn)
 
 ## Docs
 

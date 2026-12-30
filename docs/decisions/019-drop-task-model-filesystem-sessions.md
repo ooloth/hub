@@ -122,22 +122,10 @@ not require detaching: the other sessions keep running in their own windows, and
 the user moves between them with ordinary tmux keybindings. `s` on a pull
 request is how the user returns to its session (decision 038).
 
-**Concurrency is self-throttled, not queued.** There is no `ready` backlog, no
-dispatch tick claiming work, and no concurrency cap. The user runs as many sessions
-as they choose to start — pressing `i` five times runs five — and self-throttles to
-what they can actually review, which is the real constraint. Hub deliberately does
-*not* model a human-initiated task queue. Machine-initiated background work (the
-"runs while I sleep" direction) returns later as *scheduled routines* brought inside
-the hub boundary — a distinct, time-triggered concept — not as a resurrected task
-backlog.
-
-Amended by [036](036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md):
-sessions hub starts on its own wait in a queue, within `[prs] auto_review_max_sessions`.
-
-**What is lost:** The split-pane experience of watching an investigation happen
-alongside the TUI. Reading the session and reading the signal list are separate
-views. This tradeoff is accepted in exchange for concurrent sessions and a
-consistent model (every session gets its own window, regardless of signal type).
+**Nothing queues the sessions I start.** Pressing `i` five times runs five sessions,
+and I start only as many as I can review. What hub starts by itself has its own
+limits, set for each kind of work. The state of that work lives on its ticket or
+pull request, so hub needs no backlog of its own.
 
 ### Filesystem-based session records at `~/.hub/sessions/`
 
@@ -209,7 +197,7 @@ worktrees are cleaned up when the PR closes. Reports must outlive their
 worktrees to be useful as a learning corpus. `~/.hub/sessions/` is permanent by
 default; cleanup policy is deferred.
 
-### Session state is binary: in-progress or done
+### A session is done when it writes its report
 
 With interactive `claude` (no `-p`), the tmux window never closes on its own when
 the agent finishes a turn. "Waiting for input" and "actively working" are not
@@ -217,8 +205,8 @@ reliably distinguishable without agent cooperation.
 
 The practical resolution: **`report.md` is the done signal.** When the agent
 finishes its main work, it writes `report.md` and the session transitions to done.
-The window stays open for follow-up questions. The TUI does not attempt to detect
-internal session state beyond the file's presence.
+The window stays open for follow-up questions. What the terminal reports about a
+session, such as that it is waiting on a question or a permission, can add to this.
 
 Observable states:
 
@@ -229,13 +217,12 @@ Observable states:
 | `prompt.md`, no `report.md` | no | abandoned (user closed window) |
 
 The stall detection mechanism from 014 (polling `~/.claude/sessions/<pid>.json`
-for `updatedAt` staleness → auto-transition to `blocked`) is not reproduced.
-There is no `blocked` state. If the user is concerned a session has stalled, they
-attach to it.
+for `updatedAt` staleness → auto-transition to `blocked`) is not reproduced,
+because it was part of the task lifecycle.
 
-### TUI session visibility: badges, footer count, attach-from-detail
+### TUI session visibility: badges, one place for what is waiting, attach-from-detail
 
-Sessions are surfaced as attributes of signal rows, not as independent rows:
+In the list of signals, a session shows on the row of the signal it works on:
 
 **Signal row badge:** A signal row shows a small indicator when session
 directories exist for it. The TUI scans `~/.hub/sessions/` on each refresh,
@@ -245,14 +232,8 @@ matches it to the current signal list. Possible badge states:
 - checkmark (green): at least one session has a report
 - count: if multiple sessions exist, show how many
 
-**Global session visibility:** The exact mechanism for surfacing in-progress
-sessions globally is flexible — options include a footer count, a dedicated
-group at the top of the unified list, or a filter key that narrows the list to
-signals with active sessions. The right choice will become clear from usage;
-the constraint is that it must be lightweight and not require a separate sessions
-panel or a new row type. "N in-progress sessions" visible at a glance is the
-goal, so the user knows before closing their laptop whether anything is still
-running.
+**Global session visibility:** Every session that is waiting for me shows in one
+place, whoever started it, so I never look through tabs to find them.
 
 **Detail pane (right panel):** When a signal has session history, the right
 detail panel lists sessions newest-first with timestamp, status (done/in-progress/
@@ -265,9 +246,9 @@ tab per session) is a future option but not specified here.
 in-progress session's tmux window by name. If multiple sessions are in-progress
 (unusual), attach targets the most recent.
 
-**No sessions panel, no `t` filter:** Sessions are always encountered through the
-signal they belong to. There is no independent session list and no `AgentSession`
-row in the unified list.
+**No session rows in the list of signals:** A session there would repeat the row of
+the signal it works on. A screen that lists what needs me is a different list, and
+a session belongs on it.
 
 ### Session reports are hub's learning corpus
 
@@ -295,8 +276,8 @@ from anything recorded during the session. `report.md` carries the agent's own
 account of what it did in the meantime, which is sufficient until mining exists.
 
 This supersedes the `agent-session-logs/` convention from 014 and the verdict
-signal model from 017. Mining happens from raw files, not from structured DB
-fields or summary rows.
+signal model from 017. Mining reads the raw files. What no file or tracker holds,
+such as a recommendation I turned down, hub can record.
 
 ### Investigation prompts are the primary investment
 
@@ -308,8 +289,8 @@ been given, the relevant prompt is updated.
 
 Multi-repo context (where an error in one service traces to config in another)
 is handled by including related-repo paths, URLs, and key file locations in the
-investigation context, rather than by checking out multiple repos. Full multi-repo
-workspace support (parallel worktrees under one session directory) is deferred.
+investigation context. Work that changes several repos needs a worktree in each,
+which this record doesn't design.
 
 ---
 
@@ -349,7 +330,7 @@ workspace support (parallel worktrees under one session directory) is deferred.
 - Session directory creation at `i` launch (writes `origin.toml`, `prompt.md`, `session-id.txt`)
 - TUI: filesystem scan on each refresh to match session dirs to signal rows
 - TUI: signal row badge rendering from scan results
-- TUI: footer in-progress session count
+- TUI: one place that shows every session waiting for me
 - TUI: detail pane right-panel session history and report display
 - TUI: attach keybinding in detail pane
 - Investigation prompt content updates to instruct agents to write `report.md`
@@ -360,8 +341,7 @@ workspace support (parallel worktrees under one session directory) is deferred.
 - Cleanup policy for `~/.hub/sessions/` directories
 
 **Resolved during evaluation:**
-- *Agents write files directly; there is no `hub` CLI session-writing helper and no
-  artifact-reporting partnership.* The agent writes `report.md` itself; hub writes
+- *Agents write `report.md` directly.* The agent writes `report.md` itself; hub writes
   `origin.toml`, `prompt.md`, and `session-id.txt` at launch. Produced artifacts
   (branch/PR/issue) are not recorded — they are reconstructed post-hoc from the
   transcript and GitHub when mining is built (see "Session reports are hub's
