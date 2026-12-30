@@ -8,13 +8,9 @@
 > **⚠ Also partially superseded by
 > [Decision 021](021-daemon-owns-signal-refresh.md).** Hub has the daemon this
 > record declined, and it owns signal refresh, so the single-process model the
-> note above preserves now covers only what the TUI itself does. The paragraph
-> below weighing a daemon against "hub's human-initiated philosophy" no longer
-> settles whether hub should have one:
-> [Decision 020](020-hub-runs-an-unattended-surface.md) accepted an unattended
-> surface for detection, leaving investigations human-initiated. What still
-> holds here is the rest of the argument: agent processes live in tmux, and the
-> TUI observes them rather than parenting them.
+> note above preserves now covers only what the TUI itself does. What still
+> holds here is that agent processes live in tmux, and the TUI observes them
+> rather than parenting them.
 
 ## Context
 
@@ -44,13 +40,6 @@ without one:
 - Jump and resume work via tmux and claude commands, with no
   coordinator required.
 
-What a daemon would still uniquely give — always-fresh signals while no
-UI is open, push notifications during those gaps — works against hub's
-[human-initiated philosophy from decision 009](009-no-scheduled-runs.md).
-Hub is opened intentionally when the user wants to work. A "polls and
-is fresh within seconds of opening" experience is indistinguishable in
-practice from "was polling the whole time" for a tool used this way.
-
 ## Decision
 
 Option B. The TUI continues to own the refresh loop and additionally
@@ -78,5 +67,3 @@ The shape and mechanism are deferred to implementation.
   for session output. The TUI reads them as needed.
 - [Decision 007](007-tui-over-web-app.md) is unchanged. The TUI is the
   primary UI.
-- [Decision 009](009-no-scheduled-runs.md) is reinforced. Hub is
-  human-initiated, not always-watching.

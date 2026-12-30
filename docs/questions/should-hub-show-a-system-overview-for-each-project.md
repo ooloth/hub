@@ -8,11 +8,9 @@ resolves_into: decision
 
 ## Why it matters
 
-Hub shows only what needs attention today. The vision names "shows everything" as a failure mode
-and says items that don't need action today shouldn't appear. A system overview (every deployed
-resource, healthy or not, recent runtime logs, and standard actions per project) contradicts that
-as written. Adding one without amending the vision leaves hub's scope unclear. Adding it in the
-wrong place lets healthy-state rows compete with the triage list for attention, which is how the
+The vision names "shows everything" as a failure mode, so the first screen is meant to be short. A
+system overview (every deployed resource, healthy or not, recent runtime logs, and standard actions
+per project) would need a screen of its own. Adding it in the wrong place lets healthy-state rows compete with the triage list for attention, which is how the
 "shows everything" failure starts.
 
 It also tests whether terminal cockpits and agent launchers are worth building for anyone besides

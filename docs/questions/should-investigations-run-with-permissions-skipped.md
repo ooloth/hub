@@ -17,11 +17,7 @@ The second half is the one that decides outcomes. An investigation runs in a wor
 repository, on the machine that holds the credentials, with unattended Bash. The blast radius of a
 successful injection is the same whether the injection was likely or unlikely.
 
-This also gates how far hub can go unattended. [#327](https://github.com/ooloth/hub/issues/327)
-moves hub toward a daemon that notices things without being asked, and the epic's plan of record
-already lists auto-triggered investigations as out of scope. Part of why they are out of scope is
-that nobody is watching when one runs. Answering this question is what would make that
-reconsiderable.
+It matters more as hub starts more sessions by itself, because nobody is watching when one runs.
 
 [Decision 036](../decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md) has since started one kind without a keypress: `review-code`
 sessions in repositories that opt in. They run in auto mode with a hook that asks before each

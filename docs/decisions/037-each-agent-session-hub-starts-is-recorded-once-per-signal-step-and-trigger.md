@@ -2,6 +2,7 @@
 number: 037
 status: accepted
 date: 2026-12-15
+amended: 2026-12-30
 ---
 
 # 037 — Each agent session hub starts is recorded once per signal, step and trigger
@@ -51,8 +52,8 @@ recorded. A session started with `v` for a pending request is recorded the same 
 its write replaces a row whose launch failed, or whose `launching` row is older than the longest a
 launch may take, which is how `v` retries. `ui/tui/src/auto_review/manual.rs` decides what a press
 does in every other case. A launch that outlives that limit fails, so every hub process reading the
-record agrees on whether a launch is still starting. The launch outcome is the one fact about a
-session nothing else knows; whether its tab is open is read from the terminal each time, by its
+record agrees on whether a launch is still starting. The table records the launch outcome because nothing else
+knows it; whether its tab is open is read from the terminal each time, by its
 `window_label`, so a session stays tracked after its pull request leaves the list. In the TUI that
 started it, an automatic launch that reported `opened` counts as starting until a listing of the
 terminal taken after its report shows whether its tab is there. In any other hub process, and for a
@@ -75,8 +76,9 @@ own and says so, rather than dropping the table. A change to the shape comes wit
   sessions move to a process that has no database.
 - **A persisted per-session state column updated on every transition.** Its strongest case: the
   row alone says what the session is doing. Rejected because whether a tab is open is the
-  terminal's fact, and a stored copy is left wrong by a crash or a closed tab. Reverses if the
-  terminal stops reporting tabs.
+  terminal's fact, and a stored copy is left wrong by a crash or a closed tab. This is only about
+  state that changes while a session runs. How a run ended is written once, and recording it is
+  fine. Reverses if the terminal stops reporting tabs.
 
 ## Risk
 

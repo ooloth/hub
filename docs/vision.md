@@ -86,7 +86,7 @@ This is the core loop and the reason hub exists. Each turn makes the next
 turn cheaper, because the agents get better at making the choices I'd make.
 
 ```
-1. DEFINE   a signal becomes an agent session (launched with `i` or `v`, or by hub for a review request)
+1. DEFINE   a signal becomes an agent session (started by me with a key, or by a loop)
 2. RUN      an agent works async; I watch live, resume if needed
 3. REVIEW   I judge the work PRODUCT on its native surface (the PR/issue),
             fast — because the agent supplied proof it's correct
@@ -105,16 +105,16 @@ not because I typed faster, but because I trusted more.
 
 The **signal** is the unit of work — a PR to review, a CI failure to fix, an
 alert to investigate. Hub does not wrap a signal in a second identity (a
-TASK-XXXX); an agent **session** is simply work done *on* a signal, launched
-with `i`. A session makes that work **visible** (the signal row badges when
+TASK-XXXX); an agent **session** is simply work done *on* a signal,
+whoever started it. A session makes that work **visible** (the signal row badges when
 sessions exist for it), **resumable** (its tmux window or Rex tab stays open — attach to
 course-correct), **reviewable** (its `report.md` and the artifact it produced
 lead me to the agent's reasoning), and **mineable** (its `prompt.md`,
 `report.md`, and transcript are raw material for improving future agents).
 
-This is *not* a parallel project-management layer — no kanban board, no second
-inbox, no bookkeeping. The session record is just the join point between a
-signal, an agent run, and the resulting artifact. See
+This is *not* a parallel project-management layer: hub keeps no second copy of
+the work. The session record is just the join point between a signal, an agent
+run, and the resulting artifact. See
 [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 
 ### No second touchpoint, by construction
@@ -150,22 +150,20 @@ does not need me to hand-write feedback — it needs to _fetch and diff_. What
 makes this computable is knowing which artifact a session produced; rather than
 recording a typed link during the run, hub reconstructs it post-hoc from the
 session's transcript (the `gh pr create` / `git push` tool calls) and from
-GitHub state. See
+GitHub state. What neither holds, such as a recommendation I turned down, is
+for hub to record. See
 [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 
 ### Trust-gated scaling
 
-Running ten sessions at once is a _trust outcome_, not a feature to switch on.
-Concurrency is throttled: I start as many `i` sessions as I can review, and
-hub starts review sessions on its own only in repositories I opt in, up to a
-limit I set ([Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)).
-Further machine-initiated dispatch (scheduled routines, not yet built) and auto-merge follow
-earned trust, never the reverse: enabling them before the flywheel has
-turned enough just ships bad changes faster.
+Hub may prepare any work I've turned on, up to limits I set, because nothing it
+prepares takes effect until I say yes. Agreeing to something once is enough: when
+I agree a design, that covers building it, pushing its branch and opening its
+draft PR.
 
-So the build order optimizes the loop first — define → review → mine →
-improve — and lets capacity and autonomy ramp _per workflow-kind_ as each
-proves itself. Hub accelerates the trust-building; it does not grant trust.
+What has to earn trust is acting without that yes: merging, deleting, or sending
+something to other people. That loosens one kind of work at a time, as the record
+shows I would have said yes anyway.
 
 ## Cross-domain triage
 
@@ -182,7 +180,7 @@ The design principle: **workflows classify, hub aggregates.** Each
 workflow emits items with an urgency tier it defines — a production error
 is always higher urgency than a PR waiting for review, and that's domain
 knowledge the workflow holds, not something a central system can infer.
-Hub sorts by urgency, then by age within each urgency, and renders.
+The list of signals sorts by urgency, then by age within each urgency.
 
 Urgency tiers: `Critical → High → Medium → Low`. Rules come first;
 AI-assisted scoring is a natural later layer when rules feel limiting.
@@ -190,9 +188,10 @@ AI-assisted scoring is a natural later layer when rules feel limiting.
 ### The two failure modes
 
 **Shows everything.** Tools that show everything become graveyards — you
-stop checking because they're always full. Hub stays opinionated: items
-that don't need action today shouldn't appear. Each workflow filters its
-own noise before emitting.
+stop checking because they're always full. So the first screen is
+meant to be short: what needs me now, up to a limit I set. The complete list
+of signals stays one key away and hides nothing, so I can always check. That
+first screen is not built yet.
 
 **Only mirrors what you'd see elsewhere.** A tool that wraps GitHub,
 Linear, and Grafana without adding a triage or agency layer is just slower
@@ -255,10 +254,8 @@ This is the primary place to interact with hub.
 
 **Daemon (`hub-daemon`)** — the unattended surface. It polls on an interval
 with no one watching, owns the cache the TUI reads, and notifies when the ball
-lands in my court. It makes no Claude calls; it detects, and
-the TUI starts every session: on a keypress, or for the review requests
-[Decision 036](decisions/036-hub-starts-an-agent-session-without-a-keypress-in-repos-that-opt-in.md)
-lets it start on its own. See
+lands in my court. It detects, and the TUI starts sessions, on a keypress or by
+itself. See
 [Decision 020](decisions/020-hub-runs-an-unattended-surface.md) and
 [Decision 021](decisions/021-daemon-owns-signal-refresh.md).
 
@@ -290,10 +287,9 @@ And, specifically, what the flywheel does **not** build:
   this," not "I certify this is correct." GitHub PR review and merge is the
   real quality signal.
 - **A manual signal↔artifact correlation UI** — I never hand-match work to the
-  PR it produced; the link is reconstructed from the session transcript and
-  GitHub state.
-- **Auto-merge — for now** — merging stays on GitHub. Autonomy ramps only
-  as a workflow-kind earns trust (see Trust-gated scaling).
+  PR it produced.
+- **Merging without my yes** — until a kind of change has earned it (see
+  Trust-gated scaling).
 
 See [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md) for the
 filesystem session model that replaces the task model.

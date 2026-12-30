@@ -441,6 +441,11 @@ is the list of designs that are settled and pending. Read it before writing code
 against anything an ADR describes, and delete an ADR's line in the change that
 builds it.
 
+**An open milestone says where hub is going, and a decision record says what held when it was
+written.** When an epic in an open milestone asks for something a record rules out, I've already
+chosen to go that way. Don't refuse, and don't build around the record. Say which record it is and
+what harm it was preventing, design for that harm, and amend the record in the same change.
+
 | Doc                                      | Covers                                                                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `docs/vision.md`                         | **Read this first** — the why; the trust-building flywheel; what we are and are not building                      |

@@ -13,8 +13,8 @@ in its Consequences, riding along on that headline. A reasonable person could ha
 web app one way and Ratatui over Textual the other, so the framework is a second decision that no
 record argues. It constrains every file in `ui/tui`, and nothing states what would reverse it.
 
-Decision 007 also names the one condition that reopens the UI question: hub becomes an agent
-operations center where parallel runs are reviewed side by side. Under Ratatui, reaching that state
+Decision 007 also names what reopens the UI question: being away from the terminal keeps work
+waiting, or reviewing several agents' work doesn't fit a terminal. Under Ratatui, reaching that state
 means building a second UI. Textual serves the same application to a browser with `textual serve`,
 so the two frameworks differ in what that future costs. That difference is the kind of asymmetry
 that decides a choice, as opposed to which framework is more pleasant today.

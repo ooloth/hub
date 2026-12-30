@@ -2,6 +2,7 @@
 number: 038
 status: accepted
 date: 2026-12-15
+amended: 2026-12-30
 ---
 
 # 038 — hub brings a Rex tab into view through the app's Remote Control
@@ -29,7 +30,8 @@ date: 2026-12-15
 to turn it on, and hub never turns it on itself. Tabs still open with
 `--focus=false`, as [035](035-hubs-rex-tabs-open-beside-the-tui-and-name-their-project.md) says.
 
-This reverses 032's rejection of Remote Control, for this key only.
+This reverses 032's rejection of Remote Control. Any other key that takes me to a session can use it
+the same way.
 
 ## Rejected
 
