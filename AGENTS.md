@@ -59,6 +59,9 @@ Work is ranked by its cost of delay. In hub that cost is high when:
   notifications carry the same failure to the user
 - a credential, or anything else the user did not mean to share, can leave the machine
 - the cache, an investigation session or a worktree can be lost
+- my attention goes on finding, starting or nudging work that could move without me. An open
+  milestone groups the epics that end this, and its description gives their intended order, which is
+  a starting point for ranking and not a fixed plan
 
 ## Project Structure
 

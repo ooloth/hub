@@ -4,26 +4,64 @@
 > points back here. `architecture/` describes what is *built today*; this
 > document and the `decisions/` ADRs describe where we are *going*.
 
-## The problem
+## What I want
 
-I have two bottlenecks, not one.
+This section lasts. Judge every choice in hub against it.
 
-**Triage.** Too many places to check — GitHub notifications, production
-errors, log dashboards, issue trackers, PR queues. Each is a separate
-context switch, and together they make it easy to miss what actually
-matters. "What do I need to act on today?" has no single answer.
+I want my attention on one or two goals that need real thought, moving
+forward every day in small steps, while everything else gets finished
+without me carrying it.
 
-**Throughput.** Even once I know what to do, the work goes through agents
-I have to steer synchronously — kick off a session, wait for a turn,
-context-switch to something else, come back, redirect, repeat. That
-babysitting is draining and it caps the total terrain I can cover before
-I'm out of focus for the day. The ceiling isn't my typing speed; it's how
-much I can personally supervise.
+Three things stop that:
 
-Hub attacks both: it ranks signals across domains so triage is one glance,
-and it builds agents I can *trust* to make choices as good as or better
-than my own — so the constraint moves from _my attention_ to _my review
-throughput_, which is a far higher ceiling.
+- **Finding what needs me.** It is spread over notifications,
+  dashboards, trackers, pull requests and a long row of terminal tabs,
+  and I have to reopen each one to remember what it was about.
+- **Nudging.** Agents do the work, then wait for me at every step, and
+  the answer is usually yes. Any session can create more work, but only
+  I can finish it.
+- **Upkeep.** Safe, obvious fixes wait for weeks behind bigger things.
+
+The way out is to turn my judgement into a method. Wherever work waits
+for me, there is a decision I make by feel. For each one I want to work
+out what I should be looking at, what evidence counts and how to choose,
+write that down, and check it against choices I've already made. Then an
+agent can decide as I would on my best day, every time, and the method
+can be tuned. Quality goes up as my involvement goes down. A step that
+gets faster and worse has failed.
+
+Hub is working when:
+
+- I start the day with one short list, not a tour of tabs
+- My main goal moved today, even if the day was busy
+- I can stop at the end of the day because nothing is waiting on a nudge
+- I trust what was done because I can see what was proven, and I can
+  stop all of it at once
+
+## What we're trying now
+
+This section is today's best guess. Follow it, and when it gets in the
+way of what I want, say so and propose changing it.
+
+- **Four screens: Today, Goals, Loops and Signals.** Today is what needs
+  me. Goals is what I'm working towards. Loops is what runs by itself.
+  Signals is the complete list.
+- **Goals and loops build on each other.** A loop does one kind of step
+  reliably. A goal is steps heading somewhere, with the next one always
+  chosen fresh from what was just learned. The more steps loops can do,
+  the more of a goal moves without me.
+- **One step at a time.** A step is handed over once its method is
+  written, tried on past decisions, and run beside me for a while. Hub
+  records what was recommended and what I chose, so we can see when it's
+  ready.
+- **Hub notices, starts, shows and records. Skills decide how the work
+  is done.** Hub's part is built once for every step. Each skill is
+  improved on its own, and also works in sessions hub never sees.
+- **I say yes before anything merges or is sent to other people.** That
+  loosens for one kind of work at a time, as its record earns it.
+- **The terminal comes first.** Hub's logic and data sit apart from its
+  screens, so a page for a browser or a phone stays possible if being
+  away from the terminal is what keeps work waiting.
 
 ## What hub is
 
@@ -237,9 +275,6 @@ render target, not where logic lives. See
 
 ## What hub is not
 
-- **A web app** — no server, no browser, no HTML. The terminal is where I
-  already work; the constraints are a feature. See
-  [Decision 007](decisions/007-tui-over-web-app.md).
 - **A team tool** — single-user, single-device, no sharing.
 - **A notification firehose** — hub interrupts when the ball lands in my
   court and stays quiet the rest of the time. Everything else waits for me
@@ -251,10 +286,6 @@ And, specifically, what the flywheel does **not** build:
 
 - **A kanban / todo board** — hub isn't a todo app; work lives on its signal,
   not in swim lanes.
-- **A bidirectional comment thread** — a session's `report.md` is an
-  agent→human account, not a chat. Dialogue happens by attaching to the
-  session's tmux window or Rex tab, not by typing back. See
-  [Decision 019](decisions/019-drop-task-model-filesystem-sessions.md).
 - **A quality gate** — clearing a signal means "I acknowledged and closed
   this," not "I certify this is correct." GitHub PR review and merge is the
   real quality signal.

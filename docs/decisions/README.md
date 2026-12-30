@@ -45,8 +45,9 @@ still need somewhere to live — record them in the issue that implements the be
 ## Before you decide
 
 Start with a listing of this folder — every title states what's now true, so the listing is the
-checklist of settled constraints. Read `vision.md` too: promises and direction stated there bind as
-hard as anything here and won't show up in this listing.
+checklist of settled constraints. Read `vision.md` too. Judge a choice against **What I want**.
+**What we're trying now** is a guess: follow it, and when it gets in the way of what I want, say so
+and propose changing it.
 
 Invoke `uphold-standards` before deciding, even if already read this session — a remembered summary
 produces a decision that fits the format and breaks a rule.
