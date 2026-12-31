@@ -188,6 +188,7 @@ mod tests {
                 items: (0..items).map(|_| ci_failure()).collect(),
                 errors: vec![],
                 unknown_authors: vec![],
+                goals: Ok(vec![]),
             },
             sources: sources(&["a"], &[]),
         };
@@ -389,6 +390,7 @@ mod tests {
     #[test]
     fn a_credential_the_refresh_was_given_is_redacted_from_a_pass_failure() {
         let params = workflows::status::StatusParams {
+            read_goals_list: || Ok(vec![]),
             github_token: Secret::new("ghp-token-value".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],

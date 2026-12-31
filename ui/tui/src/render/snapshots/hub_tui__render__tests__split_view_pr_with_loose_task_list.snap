@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
 │PR · review requested · Fix #1 · alice · no reviews                                                         repo · now│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -15,7 +16,6 @@ expression: screen_text(&buf)
 │./compare.sh                                                           │ repo        owner/repo                       │
 │```                                                                    │ branch      feat/fix                         │
 │- [x] Open the plan and expect No changes                              │                                              │
-│                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │

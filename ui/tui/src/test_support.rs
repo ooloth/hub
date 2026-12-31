@@ -405,3 +405,99 @@ pub(crate) fn rows(items: &[crate::display::DisplayItem]) -> Vec<crate::display:
         })
         .collect()
 }
+
+/// `ooloth/hub#<number>`.
+pub(crate) fn hub_ref(number: u64) -> domain::goals::IssueRef {
+    domain::goals::IssueRef::GitHub {
+        repo: domain::RepoSlug::new("ooloth", "hub"),
+        number,
+    }
+}
+
+/// The open epic `ooloth/hub#<number>` called `title`, holding one ticket per status, numbered on
+/// from the epic.
+pub(crate) fn epic(
+    number: u64,
+    title: &str,
+    statuses: &[domain::goals::TicketStatus],
+) -> domain::goals::Epic {
+    domain::goals::Epic {
+        issue: hub_ref(number),
+        title: title.to_string(),
+        url: format!("https://github.com/ooloth/hub/issues/{number}"),
+        author: "ooloth".to_string(),
+        state: domain::goals::IssueState::Open,
+        tickets: (number + 1..)
+            .zip(statuses)
+            .map(|(number, status)| domain::goals::Ticket {
+                issue: hub_ref(number),
+                title: format!("Ticket {number}"),
+                url: format!("https://github.com/ooloth/hub/issues/{number}"),
+                author: "ooloth".to_string(),
+                status: *status,
+            })
+            .collect(),
+    }
+}
+
+/// One goal of every kind: an epic with work left, one closed with none, one with no tickets, and
+/// each reason a goal can have none to show.
+pub(crate) fn every_kind_of_goal() -> Vec<domain::goals::ActiveGoal> {
+    use domain::goals::{ActiveGoal, Epic, IssueState, TicketStatus};
+    let open = TicketStatus::Open { open_blockers: 0 };
+    let blocked = TicketStatus::Open { open_blockers: 1 };
+    let landed = TicketStatus::Landed;
+    let dropped = TicketStatus::ClosedWithoutLanding;
+    vec![
+        ActiveGoal::Read(epic(
+            557,
+            "My active goal always has its next ticket ready for me",
+            &[open, blocked, landed, dropped],
+        )),
+        ActiveGoal::Read(Epic {
+            state: IssueState::Closed,
+            ..epic(327, "Notice when it's my turn", &[landed, landed])
+        }),
+        ActiveGoal::Read(epic(600, "Nobody has broken this down", &[])),
+        ActiveGoal::NotFound(hub_ref(9999)),
+        ActiveGoal::ReadFailed(hub_ref(525)),
+        ActiveGoal::JiraUnsupported(domain::JiraIssueKey::parse("PROJ-12").unwrap()),
+        ActiveGoal::Unrecognized("hub 557".to_string()),
+    ]
+}
+
+/// Serialise the entire buffer as a multi-line string (one line per row).
+/// Each line loses its trailing spaces, which the pre-commit hook would strip from a snapshot.
+pub(crate) fn screen_text(buf: &ratatui::buffer::Buffer) -> String {
+    let w = buf.area.width as usize;
+    let h = buf.area.height as usize;
+    (0..h)
+        .map(|y| {
+            buf.content[y * w..(y + 1) * w]
+                .iter()
+                .map(|cell| {
+                    if cell.symbol().is_empty() {
+                        " "
+                    } else {
+                        cell.symbol()
+                    }
+                })
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A daemon whose last pass started just now, so the status bar says nothing about it. The
+/// screens below are about other things, and a warning would crowd out what they show.
+pub(crate) fn current_daemon() -> domain::daemon_health::DaemonRecord {
+    use domain::daemon_health::{DaemonHealth, DaemonRecord, LastActivity, Schedule};
+    use domain::daemon_pass::PassStatus;
+    DaemonRecord::Recorded(DaemonHealth {
+        started_at: chrono::Utc::now(),
+        schedule: Schedule::every(std::time::Duration::from_mins(15)),
+        activity: LastActivity::Pass(PassStatus::Ok),
+    })
+}

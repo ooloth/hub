@@ -6,6 +6,8 @@ use ratatui::{
 
 use super::stance_color;
 use crate::display::InlineSegment;
+use crate::state::goals_view::GOALS_KEYS;
+use crate::state::NumberedScreen;
 
 pub(crate) const fn urgency_color(u: domain::Urgency) -> Color {
     match u {
@@ -96,7 +98,7 @@ pub(crate) fn push_inline_segments(
     }
 }
 
-pub(crate) const KEYBINDS_LIST: &[(&str, &str)] = &[
+const KEYBINDS_LIST: &[(&str, &str)] = &[
     ("?", "toggle help"),
     ("k / j", "up / down"),
     ("gg / G", "go to top / bottom"),
@@ -123,7 +125,51 @@ pub(crate) const KEYBINDS_MERGE_CONFIRM: &[(&str, &str)] = &[
     ("Ctrl-C", "quit"),
 ];
 
-pub(crate) fn format_keybinds(keybinds: &[(&str, &str)]) -> String {
+/// The number keys as one row of the help, such as `2 / 4`, on every screen that has them.
+fn screens_keybind() -> (String, String) {
+    let joined = |each: fn(NumberedScreen) -> String| {
+        NumberedScreen::ALL
+            .into_iter()
+            .map(each)
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    (
+        joined(|screen| screen.key().to_string()),
+        format!("show {}", joined(|screen| screen.name().to_string())),
+    )
+}
+
+/// The help on Signals.
+pub(crate) fn list_keybinds() -> Vec<(String, String)> {
+    std::iter::once(screens_keybind())
+        .chain(
+            KEYBINDS_LIST
+                .iter()
+                .map(|(keys, does)| ((*keys).to_string(), (*does).to_string())),
+        )
+        .collect()
+}
+
+/// The help on Goals.
+pub(crate) fn goals_keybinds() -> Vec<(String, String)> {
+    let shared = [
+        ("r", "refresh"),
+        ("?", "toggle help"),
+        ("q / Ctrl-C", "quit"),
+    ];
+    std::iter::once(screens_keybind())
+        .chain(
+            GOALS_KEYS
+                .iter()
+                .map(|row| (row.keys, row.help))
+                .chain(shared)
+                .map(|(keys, does)| (keys.to_string(), does.to_string())),
+        )
+        .collect()
+}
+
+pub(crate) fn format_keybinds(keybinds: &[(String, String)]) -> String {
     let key_w = keybinds
         .iter()
         .map(|(k, _)| k.chars().count())

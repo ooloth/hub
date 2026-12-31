@@ -58,11 +58,12 @@ is mutated:
 
 1. `key_to_action(app, key) -> Option<(Action, KeyPress)>` (`input.rs`) — maps a raw
    key event to an `Action` variant, with the `KeyPress` that proves a key asked for it. Only
-   this function makes one, and a launch made as a keypress needs it. Three modes take every key before anything
-   else, in this order: an open submenu (`review_picker_submenu_key` or
+   this function makes one, and a launch made as a keypress needs it. On Goals, the keys every screen shares
+   (`shared_key`) come first, then `goals_view::GOALS_KEYS`. On Signals, three modes take every key
+   before anything else, in this order: an open submenu (`review_picker_submenu_key` or
    `pr_action_submenu_key`), the query being typed (`query_mode_key`), and the
-   merge confirmation (`merge_confirm_key`). Universal keys (quit, help, refresh,
-   back) come next, then `gg`, and the remainder goes to `unified_list_keys`.
+   merge confirmation (`merge_confirm_key`). `shared_key` comes next (quit, help, refresh
+   and the number keys), then back and `gg`, and the remainder goes to `unified_list_keys`.
    Returns `None` for unmapped keys.
 2. `App::update(action, key) -> Vec<Effect>` (`state/update/mod.rs`) — applies the action
    to app state and returns zero or more `Effect` values describing required
@@ -141,8 +142,9 @@ reviewer takes at most two lines.
 
 **Adding a new view:**
 
-1. Add a variant to `Screen` in `state/types.rs`; include a `selected: usize` field if
-   the view has a scrollable list
+1. Add a variant to `Screen` in `state/types.rs` for a view of Signals; include a `selected: usize`
+   field if the view has a scrollable list. A screen with a number key of its own is a variant of
+   `NumberedScreen` instead, with its state in `UiState`
 2. Switch to the new view in `App::update` from the action that opens it
 3. Add a render function in `render/`; extract any decision logic (what to
    show, what hint to display) into a pure function alongside it
@@ -189,6 +191,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
 | `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
 | `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
+| `goals_*`, in `render/goals.rs` | each kind of goal, and each reason the Goals screen has none, at 80 and 40 columns |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -348,7 +351,18 @@ Rules of thumb:
 
 ## Navigation
 
-The list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
+A number key shows a screen, and the line at the top names each one and marks the one showing.
+`state::NumberedScreen` holds the screens that exist: `2` Goals and `4` Signals. A number key is an
+ordinary key while a search is being typed, in a menu, in the help and at the merge confirmation.
+Each screen keeps its own state while another shows, and `UiState::shown` says which one keys, the
+status bar, the help and the drawing act on.
+
+**Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
+tickets are left. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
+keys, which the handler and the help both read. The selection names a goal, not a row, so a refresh
+can't leave a key acting on another one.
+
+**Signals** — the list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 
 **UnifiedList** — every signal ranked by urgency, with related signals folded into groups that `l` and `h` open and close
 

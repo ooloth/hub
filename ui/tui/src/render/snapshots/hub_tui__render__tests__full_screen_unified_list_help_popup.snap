@@ -2,8 +2,9 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
-╭ All ──────────────────────────────────────────────────────────────────── 1/1 ╮
+  2 Goals  4 Signals
 ┌ Keybinds ────────────────────────────────────────────────────────────────────┐
+│  2 / 4             show Goals / Signals                                      │
 │  ?                 toggle help                                               │
 │  k / j             up / down                                                 │
 │  gg / G            go to top / bottom                                        │
@@ -20,5 +21,4 @@ expression: screen_text(&buf)
 │  r                 refresh                                                   │
 │  q / Ctrl-C        quit                                                      │
 └──────────────────────────────────────────────────────────────────────────────┘
-╰──────────────────────────────────────────────────────────────────────────────╯
  ↩ details · p prs · O issues · e errors · / search · i investigate

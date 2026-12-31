@@ -29,9 +29,24 @@ pub(super) struct GraphQlAnswer<T> {
 #[derive(Deserialize)]
 pub(super) struct GraphQlError {
     pub(super) message: String,
+    /// What kind of error GitHub calls it, such as `NOT_FOUND`.
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+impl GraphQlError {
+    /// Whether GitHub says that what the query named doesn't exist, or that the token can't see it.
+    pub(super) fn is_not_found(&self) -> bool {
+        self.kind.as_deref() == Some("NOT_FOUND")
+    }
 }
 
 impl<T> GraphQlAnswer<T> {
+    /// Whether GitHub gave at least one error, and each says something named doesn't exist.
+    pub(super) fn says_only_not_found(&self) -> bool {
+        !self.errors.is_empty() && self.errors.iter().all(GraphQlError::is_not_found)
+    }
+
     /// Every error GitHub reported, as its messages joined by `; `.
     pub(super) fn messages(&self) -> String {
         self.errors

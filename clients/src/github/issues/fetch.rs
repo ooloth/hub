@@ -17,7 +17,7 @@ use serde::Deserialize;
 use super::super::age;
 use super::super::graphql::{post, GraphQlAnswer, MAX_IN_FLIGHT};
 
-const GITHUB_API: &str = "https://api.github.com";
+pub(super) const GITHUB_API: &str = "https://api.github.com";
 
 /// One page of a repository's open issues, newest first, 100 to a page, which is the most
 /// GitHub's `first` accepts. Sub-issues are read up to the same limit, so a goal's order is known
@@ -93,7 +93,7 @@ struct WireNodes<T> {
 }
 
 #[derive(Deserialize)]
-struct WireLogin {
+pub(super) struct WireLogin {
     login: String,
 }
 
@@ -121,7 +121,7 @@ struct WireAncestor {
 }
 
 #[derive(Deserialize)]
-enum WireIssueState {
+pub(super) enum WireIssueState {
     #[serde(rename = "OPEN")]
     Open,
     #[serde(rename = "CLOSED")]
@@ -129,9 +129,9 @@ enum WireIssueState {
 }
 
 #[derive(Deserialize)]
-struct WireRepositoryName {
+pub(super) struct WireRepositoryName {
     #[serde(rename = "nameWithOwner")]
-    name_with_owner: String,
+    pub(super) name_with_owner: String,
 }
 
 #[derive(Deserialize)]
@@ -141,11 +141,11 @@ struct WireSubIssuesSummary {
 }
 
 #[derive(Deserialize)]
-struct WireDependencies {
+pub(super) struct WireDependencies {
     /// Open issues blocking this one. GitHub's schema describes it as the "Count of issues this
     /// issue is blocked by" and `totalBlockedBy` as the count "(open and closed)".
     #[serde(rename = "blockedBy")]
-    blocked_by: u32,
+    pub(super) blocked_by: u32,
 }
 
 // ── What a read returns ───────────────────────────────────────────────────────
@@ -482,17 +482,31 @@ fn to_domain_issue(
         title: item.title,
         repo: repo.clone(),
         url: item.url,
-        // GitHub sends a deleted account as `ghost`; this covers a null it doesn't document.
-        author: match item.author {
-            Some(author) => author.login,
-            None => "ghost".to_string(),
-        },
+        author: author_login(item.author),
         age: age(&item.created_at),
         urgency: classify_urgency(&assignees, &labels, username),
         labels,
         body: item.body,
         relations,
     })
+}
+
+/// The login of whoever opened an issue. GitHub sends a deleted account as `ghost`; this covers a
+/// null it doesn't document.
+pub(super) fn author_login(author: Option<WireLogin>) -> String {
+    match author {
+        Some(author) => author.login,
+        None => "ghost".to_string(),
+    }
+}
+
+impl From<WireIssueState> for IssueState {
+    fn from(state: WireIssueState) -> Self {
+        match state {
+            WireIssueState::Open => Self::Open,
+            WireIssueState::Closed => Self::Closed,
+        }
+    }
 }
 
 /// `parent` and every issue above it, nearest first.
@@ -512,10 +526,7 @@ fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
                 repo: repo_slug(&repository.name_with_owner)?,
                 number,
             },
-            state: match state {
-                WireIssueState::Open => IssueState::Open,
-                WireIssueState::Closed => IssueState::Closed,
-            },
+            state: state.into(),
             open_blockers: dependencies.blocked_by,
         });
         next = parent;
@@ -523,7 +534,7 @@ fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
     Ok(ancestors)
 }
 
-fn repo_slug(name_with_owner: &str) -> Result<RepoSlug> {
+pub(super) fn repo_slug(name_with_owner: &str) -> Result<RepoSlug> {
     RepoSlug::from_str(name_with_owner)
         .map_err(|e| anyhow::anyhow!("GitHub named a repository {name_with_owner:?}: {e}"))
 }

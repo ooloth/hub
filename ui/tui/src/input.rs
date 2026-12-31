@@ -1,7 +1,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::display::{Category, SelectedItemKind};
-use crate::state::{Action, App, PrOwnership, Screen, SubmenuState};
+use crate::state::goals_view::{goals_key, GoalsKeyPress};
+use crate::state::{Action, App, NumberedScreen, PrOwnership, Screen, SubmenuState};
 
 /// Proof that a key the user pressed asked for what follows. Only [`key_to_action`] makes one, so
 /// a launch that needs one cannot be made by a path no key started
@@ -23,6 +24,41 @@ pub(crate) fn key_to_action(app: &App, key: KeyEvent) -> Option<(Action, KeyPres
 }
 
 fn action_for_key(app: &App, key: KeyEvent) -> Option<Action> {
+    match app.ui.shown {
+        NumberedScreen::Goals => goals_screen_key(app, key),
+        NumberedScreen::Signals => signals_screen_key(app, &app.ui.screen, key),
+    }
+}
+
+/// The action of a key every screen shares, if `key` is one.
+fn shared_key(app: &App, key: KeyEvent) -> Option<Action> {
+    match (key.code, key.modifiers) {
+        (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => Some(Action::Quit),
+        (KeyCode::Char('?'), _) => Some(Action::ToggleHelp),
+        (KeyCode::Char('r'), _) => Some(Action::Refresh),
+        (KeyCode::Esc, _) if app.ui.show_help => Some(Action::CloseHelp),
+        (KeyCode::Char(c), _) if !app.ui.show_help => {
+            NumberedScreen::for_key(c).map(Action::ShowScreen)
+        }
+        _ => None,
+    }
+}
+
+fn goals_screen_key(app: &App, key: KeyEvent) -> Option<Action> {
+    if let Some(action) = shared_key(app, key) {
+        return Some(action);
+    }
+    if app.ui.show_help {
+        return None;
+    }
+    match goals_key(key, app.ui.pending_g) {
+        GoalsKeyPress::Action(action) => Some(Action::Goals(action)),
+        GoalsKeyPress::FirstOfTwo => Some(Action::PendingG),
+        GoalsKeyPress::Unknown => None,
+    }
+}
+
+fn signals_screen_key(app: &App, screen: &Screen, key: KeyEvent) -> Option<Action> {
     match &app.ui.submenu {
         SubmenuState::ReviewPicker(target) => {
             return Some(review_picker_submenu_key(key, target.ownership))
@@ -37,29 +73,26 @@ fn action_for_key(app: &App, key: KeyEvent) -> Option<Action> {
     }
 
     // Merge confirmation intercepts all keys (Ctrl-C still quits).
-    if matches!(app.ui.screen, Screen::MergingPr { .. }) {
+    if matches!(screen, Screen::MergingPr { .. }) {
         return merge_confirm_key(key);
     }
 
     let can_go_back = matches!(
-        &app.ui.screen,
+        screen,
         Screen::UnifiedList {
             detail_mode: crate::state::DetailMode::Visible { .. },
             ..
         }
     );
-    let has_filter = match &app.ui.screen {
+    let has_filter = match screen {
         Screen::UnifiedList { filter, .. } => !filter.is_empty(),
         Screen::MergingPr { .. } => false,
     };
 
+    if let Some(action) = shared_key(app, key) {
+        return Some(action);
+    }
     match (key.code, key.modifiers) {
-        (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => {
-            return Some(Action::Quit);
-        }
-        (KeyCode::Char('?'), _) => return Some(Action::ToggleHelp),
-        (KeyCode::Char('r'), _) => return Some(Action::Refresh),
-        (KeyCode::Esc, _) if app.ui.show_help => return Some(Action::CloseHelp),
         (KeyCode::Esc, _) if can_go_back => return Some(Action::Back),
         (KeyCode::Esc, _) if has_filter => return Some(Action::ClearFilter),
         _ => {}
@@ -74,9 +107,9 @@ fn action_for_key(app: &App, key: KeyEvent) -> Option<Action> {
         return Some(Action::MoveToTop);
     }
 
-    match app.current_screen() {
+    match screen {
         Screen::UnifiedList { detail_mode, .. } => {
-            let item_kind = app.current_screen().selected_item_kind();
+            let item_kind = screen.selected_item_kind();
             unified_list_keys(key, detail_mode, item_kind)
         }
         Screen::MergingPr { .. } => unreachable!("handled above"),
@@ -205,9 +238,10 @@ const fn merge_confirm_key(key: KeyEvent) -> Option<Action> {
 mod tests {
     use super::action_for_key;
     use crate::display::{flatten, Category, DisplayItem, Filter, ListSnapshot};
+    use crate::state::goals_view::{GoalsAction, Move};
     use crate::state::{
-        Action, App, DetailMode, PrOwnership, PrReview, PrReviewTarget, Screen, SubmenuState,
-        UiState,
+        Action, App, DetailMode, NumberedScreen, PrOwnership, PrReview, PrReviewTarget, Screen,
+        SubmenuState, UiState,
     };
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use rstest::rstest;
@@ -306,6 +340,79 @@ mod tests {
         };
         assert_eq!(action_for_key(&app, k(KeyCode::Enter)), None);
         assert_eq!(action_for_key(&app, ch('j')), None);
+    }
+
+    fn on_goals() -> App {
+        App {
+            ui: UiState {
+                shown: NumberedScreen::Goals,
+                ..UiState::default()
+            },
+            ..App::default()
+        }
+    }
+
+    #[rstest]
+    #[case::from_signals(App::default())]
+    #[case::from_goals(on_goals())]
+    #[case::with_the_detail_pane_open(split_view_app_with_pr())]
+    fn a_number_key_shows_its_screen(#[case] app: App) {
+        assert_eq!(
+            action_for_key(&app, ch('2')),
+            Some(Action::ShowScreen(NumberedScreen::Goals))
+        );
+        assert_eq!(
+            action_for_key(&app, ch('4')),
+            Some(Action::ShowScreen(NumberedScreen::Signals))
+        );
+        assert_eq!(action_for_key(&app, ch('1')), None);
+        assert_eq!(action_for_key(&app, ch('3')), None);
+    }
+
+    /// Where a key already means something else, or nothing, a number key does what any other
+    /// unused key does.
+    #[rstest]
+    #[case::typing_a_search(querying_app(), Some(Action::AppendQuery('2')))]
+    #[case::in_the_review_menu(picker_app(PrOwnership::Mine), Some(Action::CancelReview))]
+    #[case::in_the_merge_question(merging_app(), None)]
+    #[case::in_the_help(App { ui: UiState { show_help: true, ..UiState::default() }, ..App::default() }, None)]
+    #[case::in_the_help_on_goals(App { ui: UiState { show_help: true, ..on_goals().ui }, ..App::default() }, None)]
+    fn a_number_key_is_an_ordinary_key_elsewhere(#[case] app: App, #[case] action: Option<Action>) {
+        assert_eq!(action_for_key(&app, ch('2')), action);
+    }
+
+    #[rstest]
+    #[case(ch('k'), Some(Action::Goals(GoalsAction::Move(Move::Up))))]
+    #[case(k(KeyCode::Up), Some(Action::Goals(GoalsAction::Move(Move::Up))))]
+    #[case(ch('j'), Some(Action::Goals(GoalsAction::Move(Move::Down))))]
+    #[case(k(KeyCode::Down), Some(Action::Goals(GoalsAction::Move(Move::Down))))]
+    #[case(ch('g'), Some(Action::PendingG))]
+    #[case(
+        KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT),
+        Some(Action::Goals(GoalsAction::Move(Move::Bottom)))
+    )]
+    #[case(ctrl('u'), Some(Action::Goals(GoalsAction::Move(Move::PageUp))))]
+    #[case(ctrl('d'), Some(Action::Goals(GoalsAction::Move(Move::PageDown))))]
+    #[case(ch('r'), Some(Action::Refresh))]
+    #[case(ch('?'), Some(Action::ToggleHelp))]
+    #[case(ch('q'), Some(Action::Quit))]
+    #[case(ctrl('c'), Some(Action::Quit))]
+    #[case::esc_on_the_list(k(KeyCode::Esc), None)]
+    #[case::a_signals_filter(ch('p'), None)]
+    #[case::the_signals_search(ch('/'), None)]
+    #[case::the_signals_diff_menu(ch('d'), None)]
+    fn goals_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
+        assert_eq!(action_for_key(&on_goals(), key), expected);
+    }
+
+    #[test]
+    fn a_second_g_on_goals_goes_to_the_top() {
+        let mut app = on_goals();
+        app.ui.pending_g = true;
+        assert_eq!(
+            action_for_key(&app, ch('g')),
+            Some(Action::Goals(GoalsAction::Move(Move::Top)))
+        );
     }
 
     #[rstest]

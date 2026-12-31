@@ -2,11 +2,11 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/2 ╮
 │PR · review requested · Fix #1 · alice · no reviews                                                         repo · now│
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │CI · check / fmt · failed                                                                                    hub · now│
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

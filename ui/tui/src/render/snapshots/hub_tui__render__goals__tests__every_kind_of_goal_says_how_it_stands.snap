@@ -1,0 +1,33 @@
+---
+source: ui/tui/src/render/goals.rs
+expression: wide_and_narrow(Some(&Ok(every_kind_of_goal())))
+---
+  2 Goals  4 Signals
+╭ Goals ────────────────────────────────────────────────────────────────── 1/7 ╮
+│ My active goal always has its next ticket r…  ooloth/hub#557     2 of 4 left │
+│ Notice when it's my turn                      ooloth/hub#327          closed │
+│ Nobody has broken this down                   ooloth/hub#600  no tickets yet │
+│ ooloth/hub#9999 · GitHub finds no such issue, or hub's token can't see it    │
+│ ooloth/hub#525 · couldn't be read; press r to try again                      │
+│ PROJ-12 · hub can't read Jira goals yet                                      │
+│ hub 557 · isn't written as owner/repo#123                                    │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ r refresh · ? keys
+
+  2 Goals  4 Signals
+╭ Goals ────────────────────────── 1/7 ╮
+│ My active goal alwa…     2 of 4 left │
+│ Notice when it's my…          closed │
+│ Nobody has broken t…  no tickets yet │
+│ ooloth/hub#9999 · GitHub finds no su…│
+│ ooloth/hub#525 · couldn't be read; p…│
+│ PROJ-12 · hub can't read Jira goals …│
+│ hub 557 · isn't written as owner/rep…│
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ r refresh · ? keys

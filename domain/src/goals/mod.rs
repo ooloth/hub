@@ -4,14 +4,20 @@
 //! A tracker's client reads its issues' places in the tracker into [`Relations`], and goals are
 //! built from those alone, so the rules hold the same for any tracker whose client does.
 
+mod active_goal;
+mod epic;
 mod find;
 mod goal;
 mod issue_ref;
+mod listed_goal;
 mod relations;
 mod tracked_issue;
 
+pub use active_goal::ActiveGoal;
+pub use epic::{Epic, EpicLookup, Ticket, TicketProgress, TicketStatus};
 pub use find::find;
 pub use goal::{Goals, OpenIssue, Readiness};
 pub use issue_ref::IssueRef;
+pub use listed_goal::{GoalListProblem, ListedGoal};
 pub use relations::{Ancestor, IssueState, Relations};
 pub use tracked_issue::TrackedIssue;

@@ -72,6 +72,7 @@ mod tests {
                 items,
                 errors: failed.iter().map(|name| (*name).to_string()).collect(),
                 unknown_authors: vec![],
+                goals: Ok(vec![]),
             },
             sources: SourceOutcomes::new(
                 answered.iter().map(|name| (*name).to_string()).collect(),

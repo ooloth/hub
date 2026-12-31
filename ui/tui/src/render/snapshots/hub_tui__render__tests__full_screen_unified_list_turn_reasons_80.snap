@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────── 1/7 ╮
 │PR · review requested · Notify when a pull request is my turn, with…  hub · 3h│
 │PR · no review requested · The status bar shows when signals were l…  hub · 3h│
@@ -10,6 +11,5 @@ expression: screen_text(&buf)
 │PR · draft · My pull request is my turn when someone leaves feedbac…  hub · 3h│
 │PR · checks failing · Pull requests that are my turn are listed by …  hub · 3h│
 │PR · conflicts · An investigation tells the agent why it waits on m…  hub · 3h│
-│                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
  ↩ details · p prs · O issues · e errors · / search · i ask · v review · s sess

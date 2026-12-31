@@ -2,11 +2,11 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────── 1/2 ╮
 │Jira · In Review · Fix the login page PROJ-12                        PROJ · 2d│
 ├──────────────────────────────────────────────────────────────────────────────┤
 │Jira · Ready ▸ 2 issues                                              PROJ · 2d│
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

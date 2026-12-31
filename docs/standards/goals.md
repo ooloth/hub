@@ -4,6 +4,13 @@ A goal is an open issue whose parent hub doesn't read, together with the open is
 hub does read, built by `domain::goals::find` from what each tracker's client puts in
 `domain::goals::Relations`.
 
+An active goal is an epic `hub.toml` lists under `[goals]`, open or closed, with every ticket
+directly under it, open and closed. How many are left counts the open ones, where a goal's row on
+Signals counts the steps at the bottom of its tree. Its tracker's client reads each ticket's status
+as open, landed or closed without landing, so no rule or screen reads a tracker's own close reason.
+`domain::goals::find` decides which of its open tickets are blocked, as it does for every other
+goal.
+
 ## Should
 
 **Goal rules read only an issue's `Relations`, never a tracker's own fields.**

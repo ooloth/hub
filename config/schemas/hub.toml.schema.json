@@ -81,6 +81,18 @@
       "description": "Codebases to observe on this device.",
       "items": { "$ref": "#/definitions/project" }
     },
+    "goals": {
+      "type": "object",
+      "description": "The epics you're working towards, which the Goals screen shows. hub reads this list again at every refresh, so a change needs no restart.",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Each epic as GitHub writes it, such as 'owner/repo#123', in the order the screen shows them. An entry hub can't use says why on its row."
+        }
+      }
+    },
     "prs": {
       "type": "object",
       "description": "Author lists the github-prs workflows share. teammates decide what shows only in a teammates_only project; exclude_authors applies in every project that does not include the author.",

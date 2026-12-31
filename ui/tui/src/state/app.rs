@@ -1,11 +1,19 @@
 use chrono::{DateTime, Utc};
 use workflows::status::StatusItem;
 
+use crate::state::goals_view::{Goals, GoalsView};
+use crate::state::numbered_screen::NumberedScreen;
 use crate::state::types::{Screen, SubmenuState};
 
 #[derive(Debug, Default)]
 pub(crate) struct UiState {
+    /// The Signals screen's own state, kept while another screen shows. Keys, the status bar, the
+    /// help and the drawing match on [`Self::shown`] before they read it.
     pub(crate) screen: Screen,
+    /// Which screen is showing.
+    pub(crate) shown: NumberedScreen,
+    /// The Goals screen's own state, kept while another screen shows.
+    pub(crate) goals: GoalsView,
     pub(crate) show_help: bool,
     pub(crate) flash: Option<String>,
     pub(crate) query_input: Option<String>,
@@ -16,6 +24,8 @@ pub(crate) struct UiState {
 
 #[derive(Debug, Default)]
 pub(crate) struct DataState {
+    /// The goals the last refresh shown found, or `None` before any has been shown.
+    pub(crate) goals: Option<Goals>,
     pub(crate) raw_items: Vec<StatusItem>,
     pub(crate) refresh_state: crate::state::types::RefreshState,
     pub(crate) last_updated: Option<DateTime<Utc>>,

@@ -2,9 +2,9 @@
 
 ## The invariant
 
-A source that checks `hub.toml` rather than fetching signals, such as the `github pr authors`
-check, is named neither among the sources that answered nor among those that failed when GitHub
-answers it, whatever it found.
+A source that brings no signals, such as the `github pr authors` check on `hub.toml` or the read of a
+goal, is named neither among the sources that answered nor among those that failed when it finishes
+its work, whatever it found.
 
 ## Why it must hold
 
@@ -34,6 +34,10 @@ failed: that is an outage like any other.
   it to neither list.
   `a_check_that_answers_leaves_an_outage_of_every_source_with_none_answered` checks that a check
   naming an unknown author beside a failed source leaves no source answered.
+- A goal that hub read in full, or that GitHub says doesn't exist, is named in neither list. A goal
+  whose read failed is named as failed, including when GitHub's answer was incomplete or hub
+  couldn't interpret it.
+  `goals_that_were_read_leave_an_outage_of_every_source_with_none_answered` checks the first.
 - `unknown_authors_reach_the_report_without_counting_as_a_failure` in `workflows/src/status.rs`
   checks that a refresh whose only problem is an unknown author replaces the cache.
 

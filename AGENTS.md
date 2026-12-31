@@ -16,6 +16,8 @@ Hub is a personal command center that aggregates signals from multiple sources â
 
 An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`, and `i` on a goal's row starts a session that runs `prioritize` on the epic to recommend its next step.
 
+The Goals screen shows the epics `hub.toml` lists under `[goals]`, with every ticket under each. `NumberedScreen` lists the TUI's screens and their keys. `config::goals::read` reads that list, and every refresh calls it as it starts, so nothing else holds a copy.
+
 Its three binaries serve three distinct audiences:
 
 - **`hub-tui`** (Ratatui dashboard) â€” the **human-facing surface**. Read signals and launch investigation sessions.

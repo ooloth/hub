@@ -1,12 +1,113 @@
 ---
 source: workflows/src/status.rs
-expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\": report, })"
+expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payload\": report,\n    \"goals_when_the_list_cannot_be_read\":\n    every_goal_list_problem().into_iter().map(Err::<Vec<ActiveGoal>,\n    _>).collect::<Vec<_>>(),\n})"
 ---
 {
+  "goals_when_the_list_cannot_be_read": [
+    {
+      "Err": {
+        "FileUnreadable": {
+          "reason": "denied"
+        }
+      }
+    },
+    {
+      "Err": {
+        "InvalidToml": {
+          "line": 5
+        }
+      }
+    },
+    {
+      "Err": "WrongShape"
+    }
+  ],
   "payload": {
     "errors": [
       "github issues"
     ],
+    "goals": {
+      "Ok": [
+        {
+          "Read": {
+            "author": "alice",
+            "issue": {
+              "GitHub": {
+                "number": 20,
+                "repo": "owner/repo"
+              }
+            },
+            "state": "Closed",
+            "tickets": [
+              {
+                "author": "alice",
+                "issue": {
+                  "GitHub": {
+                    "number": 21,
+                    "repo": "owner/repo"
+                  }
+                },
+                "status": {
+                  "Open": {
+                    "open_blockers": 1
+                  }
+                },
+                "title": "a ticket",
+                "url": "https://github.com/owner/repo/issues/21"
+              },
+              {
+                "author": "alice",
+                "issue": {
+                  "GitHub": {
+                    "number": 22,
+                    "repo": "owner/repo"
+                  }
+                },
+                "status": "Landed",
+                "title": "a ticket",
+                "url": "https://github.com/owner/repo/issues/22"
+              },
+              {
+                "author": "alice",
+                "issue": {
+                  "GitHub": {
+                    "number": 23,
+                    "repo": "owner/repo"
+                  }
+                },
+                "status": "ClosedWithoutLanding",
+                "title": "a ticket",
+                "url": "https://github.com/owner/repo/issues/23"
+              }
+            ],
+            "title": "an epic",
+            "url": "https://github.com/owner/repo/issues/20"
+          }
+        },
+        {
+          "NotFound": {
+            "GitHub": {
+              "number": 30,
+              "repo": "owner/repo"
+            }
+          }
+        },
+        {
+          "ReadFailed": {
+            "GitHub": {
+              "number": 31,
+              "repo": "owner/repo"
+            }
+          }
+        },
+        {
+          "JiraUnsupported": "PROJ-1"
+        },
+        {
+          "Unrecognized": "hub 5"
+        }
+      ]
+    },
     "items": [
       {
         "Pr": {
@@ -316,5 +417,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 36
+  "schema_version": 37
 }

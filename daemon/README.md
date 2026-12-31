@@ -227,6 +227,8 @@ just daemon-stop       # stop it until the next login; the LaunchAgent stays ins
 just daemon-uninstall  # stop it and remove the LaunchAgent, so it no longer starts at login
 ```
 
+The `[goals]` list is the exception: every refresh reads it again.
+
 `just install` ends by restarting a running daemon, so it runs the binary just installed. A stopped
 daemon stays stopped and loads the new binary at the next login, and a device that never ran
 `just daemon-start` is left alone.

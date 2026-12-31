@@ -408,6 +408,7 @@ mod tests {
                     .collect(),
                 errors: failed.iter().map(|name| (*name).to_string()).collect(),
                 unknown_authors: vec![],
+                goals: Ok(vec![]),
             },
             sources: domain::source_outcomes::SourceOutcomes::new(
                 answered.iter().map(|name| (*name).to_string()).collect(),

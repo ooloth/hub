@@ -4,10 +4,12 @@ use super::{Action, App, DetailMode, Effect, Msg, RefreshState, Screen, SubmenuS
 use crate::display::Filter;
 use workflows::status::StatusItem;
 
+mod goals;
 mod pr;
 mod refresh;
 mod signals;
 
+pub(crate) use refresh::take_in_report;
 pub(crate) use signals::selected_launch;
 
 impl App {
@@ -17,6 +19,11 @@ impl App {
         self.clear_submenu_if_stale(action);
         match action {
             Action::Quit => vec![Effect::Quit],
+            Action::ShowScreen(screen) => {
+                self.ui.shown = screen;
+                vec![]
+            }
+            Action::Goals(action) => self.handle_goals(action),
             Action::ToggleHelp => {
                 self.ui.show_help = !self.ui.show_help;
                 vec![]
@@ -570,6 +577,7 @@ mod tests {
                 items: vec![],
                 errors: failed.iter().map(|source| (*source).to_string()).collect(),
                 unknown_authors: vec![],
+                goals: Ok(vec![]),
             },
             sources: SourceOutcomes::new(
                 answered
@@ -586,6 +594,7 @@ mod tests {
             items: vec![ci_failure()],
             errors: vec![],
             unknown_authors: vec![],
+            goals: Ok(vec![]),
         }
     }
 
@@ -594,6 +603,7 @@ mod tests {
             items: vec![ci_failure()],
             errors: vec!["media".to_string(), "linear issues".to_string()],
             unknown_authors: vec![],
+            goals: Ok(vec![]),
         }
     }
 
@@ -602,6 +612,7 @@ mod tests {
             items: vec![ci_failure(), stub_issue()],
             errors: vec![],
             unknown_authors: vec![],
+            goals: Ok(vec![]),
         }
     }
 
@@ -1210,6 +1221,7 @@ mod tests {
             items,
             errors: vec![],
             unknown_authors: vec![],
+            goals: Ok(vec![]),
         })))
     }
 
