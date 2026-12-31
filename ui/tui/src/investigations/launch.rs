@@ -71,8 +71,8 @@ pub(crate) struct LaunchConfig {
 ///
 /// **Never route an investigation to the default-branch worktree directly.**
 /// That worktree (`~/.hub/repos/<repo name>/<branch>/`) is reset unconditionally
-/// to `origin/<branch>` by every TUI refresh. Any agent working there longer than the refresh
-/// interval will have its working tree silently wiped mid-session.
+/// to `origin/<branch>` by every clone update and launch. Any agent working there longer than the
+/// update interval will have its working tree silently wiped mid-session.
 ///
 /// | Scenario                                                  | Variant to use   |
 /// |-----------------------------------------------------------|------------------|

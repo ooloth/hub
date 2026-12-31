@@ -5,9 +5,9 @@ or hub started an automatic review ([decision 036](../decisions/036-hub-starts-a
 repo at `~/.hub/repos/<repo name>/` is the parent; the worktree is a linked
 checkout at `~/.hub/repos/<repo name>/pr-<N>/` on the PR's head branch.
 
-Cleanup runs as part of `fetch::run()`, which only the TUI's own refreshes call; the daemon's
-refreshes do not. After each fetch, any worktree whose
-remote tracking ref has disappeared (branch deleted on GitHub after merge or
+Cleanup runs as part of `fetch::run()`, which the TUI calls at startup, on `r` and every 30
+minutes. The daemon does not call it ([#403](https://github.com/ooloth/hub/issues/403)). After each
+fetch, any worktree whose remote tracking ref has disappeared (branch deleted on GitHub after merge or
 close) is removed, unless it holds uncommitted or unpushed work or a process is
 still working in it ([the invariant](../invariants/a-worktree-is-kept-while-it-holds-work-or-a-session.md)).
 A commit the deleted branch held, or the pull request's final head on GitHub,

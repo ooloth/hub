@@ -252,9 +252,9 @@ work needs a repository at all, and whether it is PR-specific.
 **Do not route investigations to the default-branch worktree directly.**
 
 `~/.hub/repos/<repo name>/<branch>/` is reset unconditionally with
-`git reset --hard origin/<branch>` by the TUI's own refresh, which runs at startup, on `r`,
-and every 30 minutes while the signals on screen are older than that, which happens only
-when the daemon has stopped writing the cache.
+`git reset --hard origin/<branch>` by the TUI, at startup, on `r` and every 30 minutes, and
+whenever an `EphemeralFresh` session starts in that repository. That keeps it a current copy of the
+code to search while the TUI is open.
 
 An agent working directly in that directory is reset mid-session whenever the refresh
 runs, silently discarding scratch changes, checked-out branches, or local commits that

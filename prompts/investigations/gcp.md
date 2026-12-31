@@ -4,7 +4,7 @@ Diagnoses a GCP Cloud Logging error by finding where it originates in the codeba
 
 ## Prerequisites
 
-- Running in a fresh detached-HEAD worktree of the project repo (hub TUI creates it automatically from the last-fetched state of the default branch). Use `rg`, `Read`, and `git log` directly — no setup needed.
+- Running in a fresh detached-HEAD worktree of the project repo (hub TUI creates it automatically at the default branch as GitHub had it when the session started). Use `rg`, `Read`, and `git log` directly — no setup needed.
 
 ## Context
 

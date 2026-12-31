@@ -168,7 +168,8 @@ async fn ensure_pr_worktree_within(
     Ok(worktree)
 }
 
-/// Fetches the latest remote refs, then creates a fresh detached-HEAD investigation worktree.
+/// Fetches the latest remote refs and moves the default-branch worktree to them, then creates a
+/// fresh detached-HEAD investigation worktree at the same commit.
 ///
 /// Returns the worktree path under `bare`. The caller removes it: the investigation's window once
 /// its agent exits, or the launch when that window failed to open, each unless something in it
@@ -177,7 +178,7 @@ async fn ensure_pr_worktree_within(
 /// Every investigation that runs in a repository uses this at launch, because the agent
 /// needs a stable, isolated worktree starting from the latest trunk state. Prefer this over
 /// opening the default-branch worktree directly — that worktree is reset
-/// unconditionally by every TUI refresh, so it is not safe for any agent that runs
+/// unconditionally by every clone update and launch, so it is not safe for any agent that runs
 /// longer than the refresh interval.
 ///
 /// Every wait stops in time for `deadline`.
@@ -197,6 +198,9 @@ pub async fn fetch_and_create_investigation_worktree(
         let stderr = String::from_utf8_lossy(&fetch.stderr);
         anyhow::bail!("git fetch origin failed: {stderr}");
     }
+
+    // The new worktree starts at the clone's local default branch, which a fetch does not move.
+    ensure_default_branch_worktree(&clone, deadline).await?;
 
     create_investigation_worktree(&clone, deadline).await
 }
@@ -230,8 +234,8 @@ async fn fetch_origin_for_launch(
         .await
 }
 
-/// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`. Only
-/// [`fetch_project`] calls it, under the clone's lock it already holds.
+/// Creates the default-branch worktree if absent, then resets it to `origin/<branch>`, which moves
+/// the clone's local default branch too. Its callers already hold the clone's lock.
 ///
 /// # Errors
 /// Returns an error if a git or filesystem operation fails.
@@ -670,6 +674,24 @@ mod tests {
             "git still lists {}:\n{listed}",
             worktree.display()
         );
+    }
+
+    #[tokio::test]
+    async fn an_investigation_and_the_checkout_start_at_a_commit_that_just_landed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, bare) = setup_origin_and_bare(tmp.path()).await;
+        let repo: RepoSlug = "o/bare".parse().unwrap();
+        fetch_project("bare", &repo, tmp.path(), Deadline::unbounded())
+            .await
+            .unwrap();
+        let landed = push_commit(&origin, "landed after the last clone update").await;
+
+        let worktree = fetch_and_create_investigation_worktree(&bare, Deadline::unbounded())
+            .await
+            .unwrap();
+
+        assert_eq!(git_rev_parse(&worktree, "HEAD").await, landed);
+        assert_eq!(git_rev_parse(&bare.join("main"), "HEAD").await, landed);
     }
 
     #[tokio::test]

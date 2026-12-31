@@ -419,6 +419,9 @@ pub(crate) enum Effect {
         head_branch: String,
     },
     StartRefresh,
+    /// Update every project's repository clone and its default-branch checkout, without fetching
+    /// signals.
+    UpdateClones,
     /// Replace the cache with a refresh the shared rule accepted.
     WriteCache(workflows::freshness::FreshPayload),
 }
