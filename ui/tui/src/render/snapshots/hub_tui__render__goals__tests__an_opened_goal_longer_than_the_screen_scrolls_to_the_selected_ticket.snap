@@ -15,4 +15,4 @@ expression: "draw(&mut app, 80)"
 │ Ticket 128                                                        #128  open │
 │ Ticket 129                                                        #129  open │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- Esc back · r refresh · ? keys
+ Esc back · i investigate · o open · r refresh · ? keys

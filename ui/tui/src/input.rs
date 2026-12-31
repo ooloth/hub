@@ -393,6 +393,8 @@ mod tests {
     )]
     #[case(ctrl('u'), Some(Action::Goals(GoalsAction::Move(Move::PageUp))))]
     #[case(ctrl('d'), Some(Action::Goals(GoalsAction::Move(Move::PageDown))))]
+    #[case(ch('i'), Some(Action::Goals(GoalsAction::Investigate)))]
+    #[case(ch('o'), Some(Action::Goals(GoalsAction::OpenUrl)))]
     #[case(ch('r'), Some(Action::Refresh))]
     #[case(ch('?'), Some(Action::ToggleHelp))]
     #[case(ch('q'), Some(Action::Quit))]

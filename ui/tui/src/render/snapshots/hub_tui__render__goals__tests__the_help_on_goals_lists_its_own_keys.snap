@@ -1,18 +1,24 @@
 ---
 source: ui/tui/src/render/goals.rs
-expression: "draw(&mut app, 80)"
+expression: "draw_sized(&mut app, 80, 20)"
 ---
-  2 Goals  4 Si┌ Keybinds ─────────────────────────────────────┐
-╭ Goals ───────│  2 / 4        show Goals / Signals            │───────────────╮
-│ My active goa│  k / ↑        up                              │   2 of 4 left │
-│ Notice when i│  j / ↓        down                            │        closed │
-│ Nobody has br│  gg           go to top                       │no tickets yet │
-│ ooloth/hub#99│  G            go to bottom                    │an't see it    │
-│ ooloth/hub#52│  Ctrl-u       page up                         │               │
-│ PROJ-12 · hub│  Ctrl-d       page down                       │               │
-│ hub 557 · isn│  ↩            open a goal to see its tickets  │               │
-│              │  Esc          back to the list of goals       │               │
-│              │  r            refresh                         │               │
-│              │  ?            toggle help                     │               │
-╰──────────────│  q / Ctrl-C   quit                            │───────────────╯
- r refresh · ? └───────────────────────────────────────────────┘
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────────────────────────────────────────────╮
+│ My ┌ Keybinds ─────────────────────────────────────────────────────────┐left │
+│ Not│  2 / 4        show Goals / Signals                                │osed │
+│ Nob│  k / ↑        up                                                  │ yet │
+│ ool│  j / ↓        down                                                │t    │
+│ ool│  gg           go to top                                           │     │
+│ PRO│  G            go to bottom                                        │     │
+│ hub│  Ctrl-u       page up                                             │     │
+│    │  Ctrl-d       page down                                           │     │
+│    │  ↩            open a goal to see its tickets                      │     │
+│    │  Esc          back to the list of goals                           │     │
+│    │  i            recommend a goal's next step; investigate a ticket  │     │
+│    │  o            open in browser                                     │     │
+│    │  r            refresh                                             │     │
+│    │  ?            toggle help                                         │     │
+│    │  q / Ctrl-C   quit                                                │     │
+│    └───────────────────────────────────────────────────────────────────┘     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ r refresh · ? keys

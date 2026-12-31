@@ -12,7 +12,7 @@ use ratatui::{
 use super::unified::{list_position_title, position_title_fits, title_style};
 use super::{dim, list_highlight};
 use crate::display::{truncate_to_width, Filter};
-use crate::state::goals_view::{named, Goals, GoalsView};
+use crate::state::goals_view::{named, why_unread, Goals, GoalsView};
 
 /// How to list goals, as the screen shows it when there are none.
 const EXAMPLE: &str = "[goals]\nactive = [\"owner/repo#123\"]";
@@ -125,23 +125,17 @@ struct Row {
 }
 
 fn goal_row(goal: &ActiveGoal) -> Row {
-    let without_tickets = |note: &str| Row {
-        title: goal.listed().to_string(),
-        issue: None,
-        note: note.to_string(),
-    };
-    match goal {
-        ActiveGoal::Read(epic) => Row {
+    match (goal, why_unread(goal)) {
+        (ActiveGoal::Read(epic), _) => Row {
             title: epic.title.clone(),
             issue: Some(epic.issue.to_string()),
             note: epic_note(epic),
         },
-        ActiveGoal::NotFound(_) => {
-            without_tickets("GitHub finds no such issue, or hub's token can't see it")
-        }
-        ActiveGoal::ReadFailed(_) => without_tickets("couldn't be read; press r to try again"),
-        ActiveGoal::JiraUnsupported(_) => without_tickets("hub can't read Jira goals yet"),
-        ActiveGoal::Unrecognized(_) => without_tickets("isn't written as owner/repo#123"),
+        (_, why) => Row {
+            title: goal.listed().to_string(),
+            issue: None,
+            note: why.unwrap_or_default().to_string(),
+        },
     }
 }
 
@@ -265,8 +259,12 @@ mod tests {
     }
 
     fn draw(app: &mut App, width: u16) -> String {
+        draw_sized(app, width, 14)
+    }
+
+    fn draw_sized(app: &mut App, width: u16, height: u16) -> String {
         app.data.daemon = crate::test_support::current_daemon();
-        let mut terminal = Terminal::new(TestBackend::new(width, 14)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         let _ = terminal
             .draw(|frame| crate::render::render(frame, app))
             .unwrap();
@@ -368,7 +366,7 @@ mod tests {
         app.ui.shown = NumberedScreen::Goals;
         app.ui.show_help = true;
         app.data.goals = Some(Ok(every_kind_of_goal()));
-        insta::assert_snapshot!(draw(&mut app, 80));
+        insta::assert_snapshot!(draw_sized(&mut app, 80, 20));
     }
 
     /// A filter colours Signals' own border and keys, and Goals has none.

@@ -15,7 +15,7 @@ expression: wide_and_narrow(Some(&Ok(every_kind_of_goal())))
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↩ open · r refresh · ? keys
+ ↩ tickets · i next step · o open · r refresh · ? keys
 
   2 Goals  4 Signals
 ╭ Goals ────────────────────────── 1/7 ╮
@@ -30,4 +30,4 @@ expression: wide_and_narrow(Some(&Ok(every_kind_of_goal())))
 │                                      │
 │                                      │
 ╰──────────────────────────────────────╯
- ↩ open · r refresh · ? keys
+ ↩ tickets · i next step · o open · r r

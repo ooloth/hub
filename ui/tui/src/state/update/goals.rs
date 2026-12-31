@@ -1,10 +1,11 @@
 //! What the Goals screen's keys do, and taking in the goals a refresh found.
 
-use crate::state::goals_view::{Goals, GoalsAction};
+use crate::input::KeyPress;
+use crate::state::goals_view::{goals_launch, goals_url, Goals, GoalsAction, GoalsLaunch};
 use crate::state::{App, Effect};
 
 impl App {
-    pub(super) fn handle_goals(&mut self, action: GoalsAction) -> Vec<Effect> {
+    pub(super) fn handle_goals(&mut self, action: GoalsAction, key: KeyPress) -> Vec<Effect> {
         let goals = match &self.data.goals {
             Some(Ok(goals)) => goals.as_slice(),
             Some(Err(_)) | None => &[],
@@ -14,6 +15,24 @@ impl App {
             GoalsAction::Move(to) => view.moved(to, goals),
             GoalsAction::Open => view.open(goals),
             GoalsAction::Back => view.back(),
+            GoalsAction::Investigate => {
+                return match goals_launch(&view, goals) {
+                    GoalsLaunch::Start(launch) => vec![Effect::Launch(launch, key)],
+                    GoalsLaunch::Refused(why) => {
+                        self.ui.flash = Some(why);
+                        vec![]
+                    }
+                }
+            }
+            GoalsAction::OpenUrl => {
+                return match goals_url(&view, goals) {
+                    Ok(url) => vec![Effect::OpenUrl(url)],
+                    Err(why) => {
+                        self.ui.flash = Some(why);
+                        vec![]
+                    }
+                }
+            }
         };
         vec![]
     }
@@ -36,7 +55,9 @@ mod tests {
 
     use crate::input::key_to_action;
     use crate::state::goals_view::Goals;
-    use crate::state::{handle_msg, take_in_report, App, Msg, NumberedScreen, RefreshState};
+    use crate::state::{
+        handle_msg, take_in_report, App, Effect, Launch, Msg, NumberedScreen, RefreshState,
+    };
     use crate::test_support::{every_kind_of_goal, goal_and_loose_issues, hub_ref};
 
     fn listed(numbers: &[u64]) -> Vec<ActiveGoal> {
@@ -177,6 +198,37 @@ mod tests {
             Some((action, pressed)) => receive(app, Msg::Action(action, pressed)),
             None => app.ui.pending_g = false,
         }
+    }
+
+    fn effects_of(app: &mut App, c: char) -> Vec<Effect> {
+        let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        let (action, pressed) = key_to_action(app, key).unwrap();
+        handle_msg(app, Msg::Action(action, pressed)).unwrap()
+    }
+
+    #[test]
+    fn i_and_o_act_on_the_selected_goal() {
+        let mut app = app_on(NumberedScreen::Goals);
+        assert!(matches!(
+            effects_of(&mut app, 'i').as_slice(),
+            [Effect::Launch(Launch::Goal { epic, .. }, _)] if *epic == hub_ref(557)
+        ));
+        assert!(matches!(
+            effects_of(&mut app, 'o').as_slice(),
+            [Effect::OpenUrl(url)] if url == "https://github.com/ooloth/hub/issues/557"
+        ));
+        assert_eq!(app.ui.flash, None);
+    }
+
+    #[test]
+    fn i_on_a_closed_goal_opens_nothing_and_says_why() {
+        let mut app = app_on(NumberedScreen::Goals);
+        press(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        assert!(effects_of(&mut app, 'i').is_empty());
+        assert_eq!(
+            app.ui.flash.as_deref(),
+            Some("ooloth/hub#327 is closed, so it has no next step")
+        );
     }
 
     /// Any key but the ones that change screens.

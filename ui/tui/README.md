@@ -359,7 +359,9 @@ status bar, the help and the drawing act on.
 
 **Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
 tickets are left. Enter opens one and shows its tickets in the tracker's order, each open, blocked,
-landed or closed without landing, and Esc goes back. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
+landed or closed without landing, and Esc goes back. `i` on a goal starts the session that recommends
+its next step, and on an open ticket the session it starts on Signals; `o` opens either in the
+browser. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
 keys, which the handler and the help both read. The selection names a goal or ticket, not a row, so a refresh
 can't leave a key acting on another one.
 

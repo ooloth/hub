@@ -15,7 +15,7 @@ expression: opened(every_kind_of_goal().remove(0))
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- Esc back · r refresh · ? keys
+ Esc back · i investigate · o open · r refresh · ? keys
 
   2 Goals  4 Signals
 ╭ My active goal always h… ─────── 1/4 ╮
@@ -30,4 +30,4 @@ expression: opened(every_kind_of_goal().remove(0))
 │                                      │
 │                                      │
 ╰──────────────────────────────────────╯
- Esc back · r refresh · ? keys
+ Esc back · i investigate · o open · r

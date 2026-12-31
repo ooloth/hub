@@ -121,7 +121,8 @@ impl Projects {
             .find(|project| &project.repo == repo)
             .ok_or_else(|| {
                 anyhow!(
-                    "{repo} is not a [[project]] in hub.toml, so hub has no clone of it to work in"
+                    "hub had no [[project]] for {repo} when it started, so it has no clone of it to work in; \
+                     add one to hub.toml if it is missing, then restart hub"
                 )
             })
     }
@@ -258,6 +259,8 @@ mod tests {
 
         assert!(error.contains("someone/hub"), "{error}");
         assert!(error.contains("[[project]]"), "{error}");
+        // One added to hub.toml since hub started is missing too, so the message covers both.
+        assert!(error.contains("restart hub"), "{error}");
     }
 
     #[test]

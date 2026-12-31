@@ -23,7 +23,7 @@ impl App {
                 self.ui.shown = screen;
                 vec![]
             }
-            Action::Goals(action) => self.handle_goals(action),
+            Action::Goals(action) => self.handle_goals(action, key),
             Action::ToggleHelp => {
                 self.ui.show_help = !self.ui.show_help;
                 vec![]

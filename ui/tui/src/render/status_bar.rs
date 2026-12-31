@@ -1,5 +1,7 @@
 use crate::display::FlatRow;
-use crate::state::goals_view::GOALS_KEYS;
+use crate::state::goals_view::{
+    goals_launch, goals_url, GoalsAction, GoalsKey, GoalsLaunch, GOALS_KEYS,
+};
 use crate::state::{
     selected_launch, App, DetailMode, NumberedScreen, RefreshState, Screen, SubmenuState,
 };
@@ -125,11 +127,31 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
         NumberedScreen::Goals => GOALS_KEYS
             .iter()
             .filter(|row| row.works_in(&app.ui.goals))
-            .filter_map(|row| Some(KeyHint::new(row.keys, row.hint?)))
+            .filter_map(|row| goals_hint(app, row))
             .chain([KeyHint::new("r", "refresh"), KeyHint::new("?", "keys")])
             .collect(),
         NumberedScreen::Signals => signals_hints(app, &app.ui.screen),
     }
+}
+
+/// What the status bar offers `row`'s key for now, or nothing when it would only say why it can't.
+fn goals_hint(app: &App, row: &GoalsKey) -> Option<KeyHint> {
+    let goals = match &app.data.goals {
+        Some(Ok(goals)) => goals.as_slice(),
+        Some(Err(_)) | None => &[],
+    };
+    let label = match row.action {
+        GoalsAction::Investigate => match goals_launch(&app.ui.goals, goals) {
+            GoalsLaunch::Start(launch) => launch.hint(),
+            GoalsLaunch::Refused(_) => return None,
+        },
+        GoalsAction::OpenUrl => {
+            let _page = goals_url(&app.ui.goals, goals).ok()?;
+            "open"
+        }
+        GoalsAction::Move(_) | GoalsAction::Open | GoalsAction::Back => row.hint?,
+    };
+    Some(KeyHint::new(row.keys, label))
 }
 
 /// The keys the list or the open detail pane offers.
