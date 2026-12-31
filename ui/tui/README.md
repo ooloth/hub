@@ -358,8 +358,9 @@ Each screen keeps its own state while another shows, and `UiState::shown` says w
 status bar, the help and the drawing act on.
 
 **Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
-tickets are left. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
-keys, which the handler and the help both read. The selection names a goal, not a row, so a refresh
+tickets are left. Enter opens one and shows its tickets in the tracker's order, each open, blocked,
+landed or closed without landing, and Esc goes back. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
+keys, which the handler and the help both read. The selection names a goal or ticket, not a row, so a refresh
 can't leave a key acting on another one.
 
 **Signals** — the list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.

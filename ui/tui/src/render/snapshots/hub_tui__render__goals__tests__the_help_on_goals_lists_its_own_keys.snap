@@ -2,17 +2,17 @@
 source: ui/tui/src/render/goals.rs
 expression: "draw(&mut app, 80)"
 ---
-  2 Goals  4 Signals
-╭ Goals ────────────┌ Keybinds ───────────────────────────┐────────────────────╮
-│ My active goal alw│  2 / 4        show Goals / Signals  │557     2 of 4 left │
-│ Notice when it's m│  k / ↑        up                    │327          closed │
-│ Nobody has broken │  j / ↓        down                  │600  no tickets yet │
-│ ooloth/hub#9999 · │  gg           go to top             │ken can't see it    │
-│ ooloth/hub#525 · c│  G            go to bottom          │                    │
-│ PROJ-12 · hub can'│  Ctrl-u       page up               │                    │
-│ hub 557 · isn't wr│  Ctrl-d       page down             │                    │
-│                   │  r            refresh               │                    │
-│                   │  ?            toggle help           │                    │
-│                   │  q / Ctrl-C   quit                  │                    │
-╰───────────────────└─────────────────────────────────────┘────────────────────╯
- r refresh · ? keys
+  2 Goals  4 Si┌ Keybinds ─────────────────────────────────────┐
+╭ Goals ───────│  2 / 4        show Goals / Signals            │───────────────╮
+│ My active goa│  k / ↑        up                              │   2 of 4 left │
+│ Notice when i│  j / ↓        down                            │        closed │
+│ Nobody has br│  gg           go to top                       │no tickets yet │
+│ ooloth/hub#99│  G            go to bottom                    │an't see it    │
+│ ooloth/hub#52│  Ctrl-u       page up                         │               │
+│ PROJ-12 · hub│  Ctrl-d       page down                       │               │
+│ hub 557 · isn│  ↩            open a goal to see its tickets  │               │
+│              │  Esc          back to the list of goals       │               │
+│              │  r            refresh                         │               │
+│              │  ?            toggle help                     │               │
+╰──────────────│  q / Ctrl-C   quit                            │───────────────╯
+ r refresh · ? └───────────────────────────────────────────────┘

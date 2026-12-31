@@ -1,4 +1,5 @@
 use crate::display::FlatRow;
+use crate::state::goals_view::GOALS_KEYS;
 use crate::state::{
     selected_launch, App, DetailMode, NumberedScreen, RefreshState, Screen, SubmenuState,
 };
@@ -121,7 +122,12 @@ fn prompt_hints(app: &App) -> Option<(String, Vec<KeyHint>)> {
 /// The keys the screen that is showing offers.
 fn screen_hints(app: &App) -> Vec<KeyHint> {
     match app.ui.shown {
-        NumberedScreen::Goals => vec![KeyHint::new("r", "refresh"), KeyHint::new("?", "keys")],
+        NumberedScreen::Goals => GOALS_KEYS
+            .iter()
+            .filter(|row| row.works_in(&app.ui.goals))
+            .filter_map(|row| Some(KeyHint::new(row.keys, row.hint?)))
+            .chain([KeyHint::new("r", "refresh"), KeyHint::new("?", "keys")])
+            .collect(),
         NumberedScreen::Signals => signals_hints(app, &app.ui.screen),
     }
 }

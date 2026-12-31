@@ -9,12 +9,13 @@ impl App {
             Some(Ok(goals)) => goals.as_slice(),
             Some(Err(_)) | None => &[],
         };
-        match action {
-            GoalsAction::Move(to) => {
-                self.ui.goals = self.ui.goals.clone().moved(to, goals);
-                vec![]
-            }
-        }
+        let view = self.ui.goals.clone();
+        self.ui.goals = match action {
+            GoalsAction::Move(to) => view.moved(to, goals),
+            GoalsAction::Open => view.open(goals),
+            GoalsAction::Back => view.back(),
+        };
+        vec![]
     }
 
     /// Shows `goals`, keeping the selection where it still can be. Every change to the goals on

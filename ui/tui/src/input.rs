@@ -51,7 +51,7 @@ fn goals_screen_key(app: &App, key: KeyEvent) -> Option<Action> {
     if app.ui.show_help {
         return None;
     }
-    match goals_key(key, app.ui.pending_g) {
+    match goals_key(key, &app.ui.goals, app.ui.pending_g) {
         GoalsKeyPress::Action(action) => Some(Action::Goals(action)),
         GoalsKeyPress::FirstOfTwo => Some(Action::PendingG),
         GoalsKeyPress::Unknown => None,
@@ -398,11 +398,32 @@ mod tests {
     #[case(ch('q'), Some(Action::Quit))]
     #[case(ctrl('c'), Some(Action::Quit))]
     #[case::esc_on_the_list(k(KeyCode::Esc), None)]
+    #[case::enter_with_nothing_selected(k(KeyCode::Enter), None)]
     #[case::a_signals_filter(ch('p'), None)]
     #[case::the_signals_search(ch('/'), None)]
     #[case::the_signals_diff_menu(ch('d'), None)]
     fn goals_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
         assert_eq!(action_for_key(&on_goals(), key), expected);
+    }
+
+    /// On the list with a goal selected, then in that goal once opened.
+    #[test]
+    fn enter_opens_the_selected_goal_and_esc_goes_back() {
+        let goals = crate::test_support::every_kind_of_goal();
+        let mut app = on_goals();
+        let list = app.ui.goals.clone().after_refresh(&Ok(goals.clone()));
+        app.ui.goals = list.clone();
+        assert_eq!(
+            action_for_key(&app, k(KeyCode::Enter)),
+            Some(Action::Goals(GoalsAction::Open))
+        );
+        assert_eq!(action_for_key(&app, k(KeyCode::Esc)), None);
+        app.ui.goals = list.open(&goals);
+        assert_eq!(action_for_key(&app, k(KeyCode::Enter)), None);
+        assert_eq!(
+            action_for_key(&app, k(KeyCode::Esc)),
+            Some(Action::Goals(GoalsAction::Back))
+        );
     }
 
     #[test]
