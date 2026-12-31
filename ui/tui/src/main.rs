@@ -322,7 +322,7 @@ async fn run_loop(
     tx: &mpsc::Sender<Result<Refresh>>,
     rx: &mut mpsc::Receiver<Result<Refresh>>,
 ) -> Result<()> {
-    // The repository clones are updated at startup and with each refresh that asks for it, and
+    // The repository clones are updated at startup, on each refresh tick and on `r`, and
     // each update reports back here, so a failure reaches the status bar.
     let (clones_tx, mut clones_rx) = mpsc::channel::<ClonesUpdated>(1);
     spawn_clone_updates(config, &clones_tx);
@@ -411,15 +411,16 @@ async fn run_loop(
     Ok(())
 }
 
-/// Starts a refresh of its own when the signals on screen are older than the refresh interval.
-/// Newer signals in the cache reach the screen through the database read on the display tick.
+/// Starts a refresh of its own when the signals on screen are older than the refresh interval, and
+/// otherwise updates only the repository clones, which the daemon doesn't (#403). Newer signals in
+/// the cache reach the screen through the database read on the display tick.
 fn on_refresh_tick(app: &mut App) -> Result<Vec<Effect>> {
     let fresh = app
         .data
         .last_updated
         .is_some_and(|updated| Utc::now() - updated < refresh_interval_chrono());
     if fresh {
-        Ok(vec![])
+        Ok(vec![Effect::UpdateClones])
     } else {
         handle_msg(app, Msg::Tick)
     }
@@ -491,6 +492,7 @@ async fn handle_effect(
             handle_merge_pull_request(app, config, tx, clones_tx, repo, number).await;
         }
         Effect::StartRefresh => request_refresh(app, config, tx, clones_tx, true, None),
+        Effect::UpdateClones => spawn_clone_updates(config, clones_tx),
         Effect::WriteCache(fresh) => {
             let payload = fresh.payload();
             store::status_cache::upsert(conn, &payload.json, payload.schema_version)
@@ -1017,5 +1019,33 @@ async fn handle_merge_pull_request(
         Err(e) => {
             app.ui.flash = Some(format!("Could not merge #{number}: {e}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{on_refresh_tick, refresh_interval_chrono};
+    use crate::state::{App, Effect};
+    use chrono::Utc;
+
+    fn showing_signals_aged(age: chrono::Duration) -> App {
+        let mut app = App::default();
+        app.data.last_updated = Some(Utc::now() - age);
+        app
+    }
+
+    /// The daemon keeps the signals fresh but not the clones, so the clones have to be updated
+    /// even when nothing else needs refreshing.
+    #[test]
+    fn the_clones_are_updated_on_the_tick_while_the_signals_are_fresh() {
+        let effects = on_refresh_tick(&mut showing_signals_aged(chrono::Duration::zero())).unwrap();
+        assert!(matches!(effects.as_slice(), [Effect::UpdateClones]));
+    }
+
+    #[test]
+    fn stale_signals_are_refreshed_on_the_tick() {
+        let effects =
+            on_refresh_tick(&mut showing_signals_aged(refresh_interval_chrono())).unwrap();
+        assert!(matches!(effects.as_slice(), [Effect::StartRefresh]));
     }
 }
