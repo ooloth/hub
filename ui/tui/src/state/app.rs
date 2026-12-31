@@ -130,6 +130,25 @@ impl App {
     }
 }
 
+/// What the last update of the repository clones and their worktrees found.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) enum CloneUpdates {
+    /// None has finished since the TUI started.
+    #[default]
+    NotRunYet,
+    /// Every project's clone and worktrees were updated.
+    Fine,
+    /// These projects' clones or worktrees were not updated.
+    Failed {
+        /// The first project that failed, in `hub.toml`'s order.
+        first: workflows::fetch::CloneUpdateFailure,
+        /// The projects after it that failed too.
+        rest: Vec<workflows::fetch::CloneUpdateFailure>,
+    },
+    /// No project could be updated, because the folder the clones live in could not be made.
+    Unavailable(String),
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -224,23 +243,4 @@ mod tests {
         let app = list_app(5, 0);
         assert_eq!(app.active_list_len(), 5);
     }
-}
-
-/// What the last update of the repository clones and their worktrees found.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) enum CloneUpdates {
-    /// None has finished since the TUI started.
-    #[default]
-    NotRunYet,
-    /// Every project's clone and worktrees were updated.
-    Fine,
-    /// These projects' clones or worktrees were not updated.
-    Failed {
-        /// The first project that failed, in `hub.toml`'s order.
-        first: workflows::fetch::CloneUpdateFailure,
-        /// The projects after it that failed too.
-        rest: Vec<workflows::fetch::CloneUpdateFailure>,
-    },
-    /// No project could be updated, because the folder the clones live in could not be made.
-    Unavailable(String),
 }

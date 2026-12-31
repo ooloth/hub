@@ -1,3 +1,7 @@
+# The oldest Rust hub is built with. CI's stable can be newer than a Mac's, and without this clippy
+# there asks for code the older compiler rejects, such as a `const fn` that calls `BTreeMap::len`.
+msrv = "1.100.1"
+
 # Code inside `#[test]` functions and `#[cfg(test)]` modules may unwrap, expect, index and panic: a
 # panic is how a test reports failure, and test code never reaches a binary. A helper in an
 # integration test under `tests/` is outside both, so it returns a `Result` for its tests to
