@@ -17,7 +17,7 @@ impl NumberedScreen {
     /// Every screen, in the order of its key.
     pub(crate) const ALL: [Self; 2] = [Self::Goals, Self::Signals];
 
-    /// The key that shows it. `1` and `3` are kept for the Today and Loops screens.
+    /// The key that shows it. `1` is kept for Today (#561) and `3` for Loops (#560).
     pub(crate) const fn key(self) -> char {
         match self {
             Self::Goals => '2',
@@ -35,5 +35,22 @@ impl NumberedScreen {
     /// The screen `key` shows, if any.
     pub(crate) fn for_key(key: char) -> Option<Self> {
         Self::ALL.into_iter().find(|screen| screen.key() == key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NumberedScreen;
+
+    #[test]
+    fn every_screen_has_a_key_of_its_own() {
+        // A compile error here means a screen was added: add it to `ALL`, and raise the count.
+        for screen in NumberedScreen::ALL {
+            match screen {
+                NumberedScreen::Goals | NumberedScreen::Signals => {}
+            }
+            assert_eq!(NumberedScreen::for_key(screen.key()), Some(screen));
+        }
+        assert_eq!(NumberedScreen::ALL.len(), 2);
     }
 }

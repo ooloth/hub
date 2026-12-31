@@ -59,7 +59,7 @@ is mutated:
 1. `key_to_action(app, key) -> Option<(Action, KeyPress)>` (`input.rs`) — maps a raw
    key event to an `Action` variant, with the `KeyPress` that proves a key asked for it. Only
    this function makes one, and a launch made as a keypress needs it. On Goals, the keys every screen shares
-   (`shared_key`) come first, then `goals_view::GOALS_KEYS`. On Signals, three modes take every key
+   (`shared_key`) come first, then `goals::GOALS_KEYS`. On Signals, three modes take every key
    before anything else, in this order: an open submenu (`review_picker_submenu_key` or
    `pr_action_submenu_key`), the query being typed (`query_mode_key`), and the
    merge confirmation (`merge_confirm_key`). `shared_key` comes next (quit, help, refresh
@@ -89,7 +89,7 @@ is mutated:
    decided by `launch_for` in `state/update/signals.rs`: a goal's row gets the session that
    recommends its next step, and every other row the investigation `investigation_for` picks,
    which names every variant, so a new signal fails the build there until it gets an arm, `None`
-   when `i` has nothing to launch.
+   when `i` has nothing to launch. On Goals, `goals_launch` in `state/goals/launch.rs` decides.
 
 ## Render model
 
@@ -148,7 +148,7 @@ reviewer takes at most two lines.
 2. Switch to the new view in `App::update` from the action that opens it
 3. Add a render function in `render/`; extract any decision logic (what to
    show, what hint to display) into a pure function alongside it
-4. Dispatch to it in `render()` in `render/mod.rs`
+4. Dispatch to it in `render_signals()` in `render/mod.rs`, or in `render()` for a numbered screen
 5. Add a full-screen snapshot test for the new view (see below)
 
 ## Snapshot tests
@@ -156,12 +156,12 @@ reviewer takes at most two lines.
 Render functions take `&mut Frame`, so tests use ratatui's `TestBackend` to
 render into a real buffer and inspect the result as plain text.
 
-Two helpers in `render/mod.rs` extract buffer content:
+Two helpers extract buffer content:
 
-- `screen_text(buf)` — the full buffer as a multi-line string, one line
+- `screen_text(buf)` (`test_support.rs`) — the full buffer as a multi-line string, one line
   per row. Use this for full-screen snapshots that cover borders, urgency
   dividers, item layout, and popup overlay.
-- `status_row(buf)` — the last row only. Use this for focused tests on
+- `status_row(buf)` (`render/mod.rs`) — the last row only. Use this for focused tests on
   status bar content across terminal widths or frame transitions.
 
 The test suite keeps one full-screen snapshot per major screen state:
@@ -191,7 +191,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
 | `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
 | `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
-| `goals_*`, in `render/goals.rs` | each kind of goal, and each reason the Goals screen has none, at 80 and 40 columns |
+| those in `render/goals.rs` | the Goals screen in each state: no goals and why, each kind of goal, an opened goal with tickets and with none, one longer than the screen, and the help |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -337,8 +337,9 @@ deserialize cached status" at startup, or "failed to deserialize the cached sign
 once-a-minute read.
 
 `the_cached_payload_format_is_pinned_to_its_schema_version` in `workflows/src/status.rs`
-snapshots one signal of each public kind with every field filled, beside `SCHEMA_VERSION`. A
-change to the format fails it, and accepting the new snapshot is the moment to decide on the bump.
+snapshots one signal of each public kind and one of each kind of goal, with every field filled,
+beside `SCHEMA_VERSION`. A change to the format fails it, and accepting the new snapshot is the
+moment to decide on the bump.
 It does not show a renamed enum variant the payload does not use, or a change to the private
 signals. A new public kind of signal is added to `every_public_signal` in the same file by hand.
 
@@ -352,18 +353,16 @@ Rules of thumb:
 ## Navigation
 
 A number key shows a screen, and the line at the top names each one and marks the one showing.
-`state::NumberedScreen` holds the screens that exist: `2` Goals and `4` Signals. A number key is an
-ordinary key while a search is being typed, in a menu, in the help and at the merge confirmation.
-Each screen keeps its own state while another shows, and `UiState::shown` says which one keys, the
-status bar, the help and the drawing act on.
+`state::NumberedScreen` holds the screens that exist and their keys. While a search is being typed a
+number is text, and in a menu, the help and the merge confirmation it does what any other unused key
+does there. Each screen keeps its own state while another shows, and `UiState::shown` says which one
+keys, the status bar, the help and the drawing act on.
 
 **Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
-tickets are left. Enter opens one and shows its tickets in the tracker's order, each open, blocked,
-landed or closed without landing, and Esc goes back. `i` on a goal starts the session that recommends
-its next step, and on an open ticket the session it starts on Signals; `o` opens either in the
-browser. A goal with no tickets to show says why. `state::goals_view::GOALS_KEYS` holds its
-keys, which the handler and the help both read. The selection names a goal or ticket, not a row, so a refresh
-can't leave a key acting on another one.
+tickets are left, and the tickets of the one that is open. A goal with no tickets to show says why.
+`state/goals/` holds what is selected (`view.rs`), its keys (`keys.rs`) and what `i` and `o` do
+(`launch.rs`). To add a key there, add a row to `GOALS_KEYS`, which the handler, the status bar and
+the help read, and handle its `GoalsAction` in `state/update/goals.rs`.
 
 **Signals** — the list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 

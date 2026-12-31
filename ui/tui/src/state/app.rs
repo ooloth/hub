@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use workflows::status::StatusItem;
 
-use crate::state::goals_view::{Goals, GoalsView};
+use crate::state::goals::{GoalsFound, GoalsView};
 use crate::state::numbered_screen::NumberedScreen;
 use crate::state::types::{Screen, SubmenuState};
 
@@ -25,7 +25,7 @@ pub(crate) struct UiState {
 #[derive(Debug, Default)]
 pub(crate) struct DataState {
     /// The goals the last refresh shown found, or `None` before any has been shown.
-    pub(crate) goals: Option<Goals>,
+    pub(crate) goals: Option<GoalsFound>,
     pub(crate) raw_items: Vec<StatusItem>,
     pub(crate) refresh_state: crate::state::types::RefreshState,
     pub(crate) last_updated: Option<DateTime<Utc>>,
@@ -79,7 +79,8 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) const fn current_screen(&self) -> &Screen {
+    /// Signals' own state, whichever screen is showing.
+    pub(crate) const fn signals_screen(&self) -> &Screen {
         &self.ui.screen
     }
 

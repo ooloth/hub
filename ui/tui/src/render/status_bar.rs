@@ -1,5 +1,5 @@
 use crate::display::FlatRow;
-use crate::state::goals_view::{
+use crate::state::goals::{
     goals_launch, goals_url, GoalsAction, GoalsKey, GoalsLaunch, GOALS_KEYS,
 };
 use crate::state::{
@@ -89,7 +89,7 @@ fn prompt_hints(app: &App) -> Option<(String, Vec<KeyHint>)> {
         NumberedScreen::Signals => &app.ui.screen,
     };
     if app.ui.submenu == SubmenuState::PrActions {
-        let prompt = match app.current_screen().selected_status_item() {
+        let prompt = match app.signals_screen().selected_status_item() {
             Some(workflows::status::StatusItem::Pr(pr)) => format!("PR #{} · diff", pr.number),
             _ => "diff".to_string(),
         };
@@ -195,9 +195,9 @@ fn signals_hints(app: &App, screen: &Screen) -> Vec<KeyHint> {
                 Some(KeyHint::new("e", "errors")),
                 Some(KeyHint::new("/", "search")),
                 launch.as_ref().map(launch_hint),
-                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                (app.signals_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("v", "review")),
-                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                (app.signals_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("s", "session")),
                 expand_hint,
                 collapse_hint,
@@ -206,7 +206,7 @@ fn signals_hints(app: &App, screen: &Screen) -> Vec<KeyHint> {
             .flatten()
             .collect()
         }
-        DetailMode::Visible { .. } => match app.current_screen().selected_item_kind() {
+        DetailMode::Visible { .. } => match app.signals_screen().selected_item_kind() {
             crate::display::SelectedItemKind::Pr => [
                 Some(KeyHint::new("o", "open")),
                 Some(KeyHint::new("d", "diff")),

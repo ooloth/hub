@@ -245,6 +245,8 @@ pub(crate) enum DetailMode {
     Visible { detail_scroll: u16 },
 }
 
+/// What the Signals screen shows. A screen with a number key of its own is a
+/// [`super::NumberedScreen`].
 #[derive(Debug)]
 pub(crate) enum Screen {
     UnifiedList {
@@ -338,7 +340,7 @@ pub(crate) enum Action {
     /// Show the screen a number key names.
     ShowScreen(super::NumberedScreen),
     /// What a key asks of the Goals screen.
-    Goals(super::goals_view::GoalsAction),
+    Goals(super::goals::GoalsAction),
     ToggleHelp,
     CloseHelp,
     Back,

@@ -36,8 +36,9 @@ pub(super) fn refresh_screen_in_place(
 }
 
 /// Shows everything in `report`, and returns the names of the sources that failed, for the caller
-/// to show as the state of its own refresh. Startup, a refresh and a read of the database all come
-/// through here, and it names every field, so one added to the report can't be missed by any.
+/// to show as the state of its own refresh. Startup, a refresh whose signals are shown and a read of
+/// the database all come through here, and it names every field, so one added to the report can't be
+/// missed by any of them.
 pub(crate) fn take_in_report(
     app: &mut App,
     report: workflows::status::StatusReport,
@@ -91,7 +92,8 @@ pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effec
         }
         RefreshOutcome::NothingRefreshed { sources } => {
             app.data.unknown_authors = unknown_authors;
-            // Goals already on screen say more than an outage does, so they stay. Whether the list
+            // This refresh brought no signals and a source failed, which on a device with open
+            // issues means GitHub is out, so the goals already on screen stay. Whether the list
             // itself can be read is true whether or not GitHub answered, so a problem with it, or
             // the end of one, always shows.
             match (&app.data.goals, &goals) {

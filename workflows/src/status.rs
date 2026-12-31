@@ -304,7 +304,7 @@ fn gcp_source(env: domain::monitoring::queries::gcp::GcpEnv) -> Source {
     })
 }
 
-/// Every source a refresh asks, named as its failure would be reported, in report order.
+/// Every source of signals a refresh asks, named as its failure would be reported, in report order.
 fn sources(params: StatusParams) -> Vec<Source> {
     let StatusParams {
         read_goals_list: _,
@@ -1480,7 +1480,7 @@ mod tests {
     }
 
     /// The cached payload's format, under the schema version it is stored with. It holds one
-    /// signal of each public kind with every field filled, so renaming, adding or removing a
+    /// signal of each public kind and one of each kind of goal, with every field filled, so renaming, adding or removing a
     /// field shows here, and so does renaming any enum variant the payload uses. Renaming a
     /// variant it does not use, and the private signals, which public CI cannot build, do not
     /// show. Accepting a change here is where to decide whether `SCHEMA_VERSION` needs a bump,
@@ -1649,7 +1649,7 @@ mod tests {
     /// `params` asks no source for anything, and no entry here names a GitHub issue, so nothing
     /// is asked over the network.
     #[tokio::test]
-    async fn each_refresh_reads_the_goals_list_as_it_starts() {
+    async fn each_refresh_reads_the_goals_list_again() {
         use std::sync::atomic::{AtomicU32, Ordering};
         static READS: AtomicU32 = AtomicU32::new(0);
         for expected in ["list 1", "list 2"] {

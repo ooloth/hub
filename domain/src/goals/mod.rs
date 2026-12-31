@@ -3,6 +3,9 @@
 //!
 //! A tracker's client reads its issues' places in the tracker into [`Relations`], and goals are
 //! built from those alone, so the rules hold the same for any tracker whose client does.
+//!
+//! An [`ActiveGoal`] is what a refresh found for one entry of the goals list in `hub.toml`, a
+//! [`ListedGoal`]: an [`Epic`] with every ticket under it, open and closed, or why there is none.
 
 mod active_goal;
 mod epic;

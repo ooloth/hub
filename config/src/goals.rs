@@ -1,8 +1,8 @@
 //! The goals list, from `[goals] active` in `hub.toml`.
 //!
 //! It is read apart from the rest of the file, each time it is asked for, and [`crate::Config`]
-//! doesn't hold it: every refresh reads it as it starts, so a change needs no restart, and a
-//! mistake in it can't stop hub starting.
+//! doesn't hold it: every refresh reads it as it starts, so a change needs no restart, and an
+//! entry or a table written wrongly can't stop hub starting. Only a file that isn't TOML does.
 
 use domain::goals::{GoalListProblem, ListedGoal};
 
@@ -152,7 +152,7 @@ mod tests {
     }
 
     proptest! {
-        /// A line broken anywhere, credentials included, reaches the problem as a number.
+        /// A credential's own line, broken in different ways, reaches the problem as a number.
         #[test]
         fn no_problem_quotes_a_credential(
             secret in "[A-Za-z0-9]{16}",

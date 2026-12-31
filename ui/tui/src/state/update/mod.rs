@@ -486,21 +486,21 @@ mod tests {
     // --- Reading the screen ---
 
     fn selected(app: &App) -> usize {
-        match app.current_screen() {
+        match app.signals_screen() {
             Screen::UnifiedList { selected, .. } => *selected,
             Screen::MergingPr { .. } => panic!("expected UnifiedList"),
         }
     }
 
     fn detail_mode(app: &App) -> DetailMode {
-        match app.current_screen() {
+        match app.signals_screen() {
             Screen::UnifiedList { detail_mode, .. } => detail_mode.clone(),
             Screen::MergingPr { .. } => panic!("expected UnifiedList"),
         }
     }
 
     fn list_len(app: &App) -> usize {
-        match app.current_screen() {
+        match app.signals_screen() {
             Screen::UnifiedList { items, .. } => items.len(),
             Screen::MergingPr { .. } => panic!("expected UnifiedList"),
         }
@@ -973,7 +973,7 @@ mod tests {
         let mut app = a_goal_with_a_task();
         let _ = app.update(Action::Enter, KeyPress::for_test());
         assert_eq!(detail_mode(&app), DetailMode::Visible { detail_scroll: 0 });
-        let shown = app.current_screen().selected_status_item();
+        let shown = app.signals_screen().selected_status_item();
         assert!(
             matches!(&shown, Some(StatusItem::Issue(issue)) if issue.number == 327),
             "the pane shows {shown:?}"
@@ -1256,7 +1256,7 @@ mod tests {
         assert_eq!(selected(&app), 4);
         let _ = app.update(Action::MergePr, KeyPress::for_test());
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
-        let Screen::MergingPr { parent, .. } = app.current_screen() else {
+        let Screen::MergingPr { parent, .. } = app.signals_screen() else {
             panic!("expected MergingPr");
         };
         assert_eq!(parent.selected, 4);
@@ -1277,7 +1277,7 @@ mod tests {
             Msg::FetchResult(Ok(fetched(report_with_two_items()))),
         )
         .unwrap();
-        let Screen::UnifiedList { items, .. } = app.current_screen() else {
+        let Screen::UnifiedList { items, .. } = app.signals_screen() else {
             panic!("expected UnifiedList");
         };
         assert_eq!(items.len(), 1);
@@ -1625,7 +1625,7 @@ mod tests {
         assert!(effects.is_empty());
         assert_eq!(detail_mode(&app), DetailMode::Hidden);
         assert_eq!(selected(&app), 2);
-        let Screen::UnifiedList { filter, .. } = app.current_screen() else {
+        let Screen::UnifiedList { filter, .. } = app.signals_screen() else {
             panic!("expected UnifiedList");
         };
         assert_eq!(filter.category, Some(Category::Errors));
@@ -1652,7 +1652,7 @@ mod tests {
             DetailMode::Hidden,
         );
         let _ = app.update(Action::ClearFilter, KeyPress::for_test());
-        match app.current_screen() {
+        match app.signals_screen() {
             Screen::UnifiedList {
                 filter,
                 detail_mode,
@@ -1731,13 +1731,13 @@ mod tests {
     #[test]
     fn merge_pr_from_split_view_transitions_to_merging_screen() {
         let app = app_in_merging();
-        assert!(matches!(app.current_screen(), Screen::MergingPr { .. }));
+        assert!(matches!(app.signals_screen(), Screen::MergingPr { .. }));
     }
 
     #[test]
     fn merge_pr_preserves_pr() {
         let app = app_in_merging();
-        let Screen::MergingPr { pr, .. } = app.current_screen() else {
+        let Screen::MergingPr { pr, .. } = app.signals_screen() else {
             panic!("expected MergingPr");
         };
         assert_eq!(pr.number, 7);
@@ -1750,11 +1750,11 @@ mod tests {
         let _ = handle_msg(&mut app, refresh_of(signals)).unwrap();
         apply(&mut app, &[Action::MoveToBottom]);
         assert!(matches!(
-            app.current_screen().selected_status_item(),
+            app.signals_screen().selected_status_item(),
             Some(StatusItem::Pr(_))
         ));
         let _ = app.update(Action::MergePr, KeyPress::for_test());
-        assert!(matches!(app.current_screen(), Screen::MergingPr { .. }));
+        assert!(matches!(app.signals_screen(), Screen::MergingPr { .. }));
         app
     }
 
@@ -1801,7 +1801,7 @@ mod tests {
         assert_eq!(app.active_list_len(), rows_before);
         assert_eq!(selected(&app), selected_before);
         assert!(matches!(
-            app.current_screen().selected_status_item(),
+            app.signals_screen().selected_status_item(),
             Some(StatusItem::Pr(_))
         ));
     }
@@ -1822,7 +1822,7 @@ mod tests {
     fn cancel_merge_returns_to_unified_list() {
         let mut app = app_in_merging();
         let _ = app.update(Action::CancelMerge, KeyPress::for_test());
-        assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
+        assert!(matches!(app.signals_screen(), Screen::UnifiedList { .. }));
     }
 
     #[test]
@@ -1836,7 +1836,7 @@ mod tests {
     fn commit_merge_returns_to_unified_list() {
         let mut app = app_in_merging();
         let _ = app.update(Action::CommitMerge, KeyPress::for_test());
-        assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
+        assert!(matches!(app.signals_screen(), Screen::UnifiedList { .. }));
     }
 
     #[test]
@@ -1855,14 +1855,14 @@ mod tests {
     fn refresh_in_merging_preserves_screen_variant() {
         let mut app = app_in_merging();
         let _ = handle_msg(&mut app, Msg::FetchResult(Ok(fetched(report_with_ci())))).unwrap();
-        assert!(matches!(app.current_screen(), Screen::MergingPr { .. }));
+        assert!(matches!(app.signals_screen(), Screen::MergingPr { .. }));
     }
 
     #[test]
     fn refresh_in_merging_updates_parent_items() {
         let mut app = app_in_merging();
         let _ = handle_msg(&mut app, Msg::FetchResult(Ok(fetched(report_with_ci())))).unwrap();
-        let Screen::MergingPr { parent, .. } = app.current_screen() else {
+        let Screen::MergingPr { parent, .. } = app.signals_screen() else {
             panic!("expected MergingPr");
         };
         assert!(matches!(
@@ -1936,7 +1936,7 @@ mod tests {
         assert_eq!(target.number, 7);
         assert_eq!(target.head_branch, "feat/thing");
         assert_eq!(target.ownership, crate::state::PrOwnership::Mine);
-        assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
+        assert!(matches!(app.signals_screen(), Screen::UnifiedList { .. }));
     }
 
     #[test]
@@ -2040,7 +2040,7 @@ mod tests {
         let _ = armed_picker(&mut app);
         let effects = app.update(Action::CancelReview, KeyPress::for_test());
         assert_eq!(app.ui.submenu, SubmenuState::None);
-        assert!(matches!(app.current_screen(), Screen::UnifiedList { .. }));
+        assert!(matches!(app.signals_screen(), Screen::UnifiedList { .. }));
         assert!(effects.is_empty());
     }
 
@@ -2054,7 +2054,7 @@ mod tests {
         assert_eq!(app.ui.submenu, SubmenuState::None);
         assert!(effects.is_empty());
         assert!(matches!(
-            app.current_screen(),
+            app.signals_screen(),
             Screen::UnifiedList {
                 detail_mode: DetailMode::Hidden,
                 ..

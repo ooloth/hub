@@ -226,7 +226,7 @@ mod tests {
         /// cut out of it as Goals reads one, marks the same tickets blocked. Each ticket has a
         /// blocker count and some issues of its own, and #1 has blockers that stop nothing.
         #[test]
-        fn a_ticket_is_blocked_exactly_when_it_is_on_signals(
+        fn a_top_epics_ticket_is_blocked_exactly_when_it_is_on_signals(
             epic_blockers in 0u32..3,
             tickets in prop::collection::vec((0u32..3, 0u64..3), 0..8),
         ) {

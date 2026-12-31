@@ -1,7 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::display::{Category, SelectedItemKind};
-use crate::state::goals_view::{goals_key, GoalsKeyPress};
+use crate::state::goals::{goals_key, GoalsKeyPress};
 use crate::state::{Action, App, NumberedScreen, PrOwnership, Screen, SubmenuState};
 
 /// Proof that a key the user pressed asked for what follows. Only [`key_to_action`] makes one, so
@@ -238,7 +238,7 @@ const fn merge_confirm_key(key: KeyEvent) -> Option<Action> {
 mod tests {
     use super::action_for_key;
     use crate::display::{flatten, Category, DisplayItem, Filter, ListSnapshot};
-    use crate::state::goals_view::{GoalsAction, Move};
+    use crate::state::goals::{GoalsAction, Move};
     use crate::state::{
         Action, App, DetailMode, NumberedScreen, PrOwnership, PrReview, PrReviewTarget, Screen,
         SubmenuState, UiState,

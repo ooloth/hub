@@ -2,8 +2,8 @@
 //! each issue's place among others: its parent, its sub-issues in order, and its open blockers.
 //!
 //! GitHub's REST listing gives no sub-issue's position, and GraphQL gives each issue's sub-issues
-//! in the order GitHub shows them, so goals can follow the tracker's order without a request per
-//! goal (issue #508).
+//! in the order GitHub shows them, so the goals on Signals can follow the tracker's order
+//! without a request per goal (issue #508).
 
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;

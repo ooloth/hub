@@ -12,14 +12,14 @@ use ratatui::{
 use super::unified::{list_position_title, position_title_fits, title_style};
 use super::{dim, list_highlight};
 use crate::display::{truncate_to_width, Filter};
-use crate::state::goals_view::{named, why_unread, Goals, GoalsView};
+use crate::state::goals::{named, why_unread, GoalsFound, GoalsView};
 
 /// How to list goals, as the screen shows it when there are none.
 const EXAMPLE: &str = "[goals]\nactive = [\"owner/repo#123\"]";
 
 pub(crate) fn render_goals(
     frame: &mut ratatui::Frame,
-    goals: Option<&Goals>,
+    goals: Option<&GoalsFound>,
     view: &GoalsView,
     area: Rect,
 ) {
@@ -248,7 +248,7 @@ mod tests {
     use crate::test_support::{epic, every_kind_of_goal};
 
     /// The whole screen `width` wide, with `goals` as the last refresh shown found them.
-    fn screen(goals: Option<Goals>, width: u16) -> String {
+    fn screen(goals: Option<GoalsFound>, width: u16) -> String {
         let mut app = App::default();
         app.ui.shown = NumberedScreen::Goals;
         if let Some(goals) = goals {
@@ -272,7 +272,7 @@ mod tests {
     }
 
     /// `goals` on an 80-column screen, and below it on a 40-column one.
-    fn wide_and_narrow(goals: Option<&Goals>) -> String {
+    fn wide_and_narrow(goals: Option<&GoalsFound>) -> String {
         [80, 40]
             .map(|width| screen(goals.cloned(), width))
             .join("\n\n")
@@ -289,7 +289,7 @@ mod tests {
     #[case::file_unreadable("goals_file_unreadable", Some(Err(GoalListProblem::FileUnreadable { reason: "Permission denied (os error 13)".to_string() })))]
     #[case::invalid_toml("goals_invalid_toml", Some(Err(GoalListProblem::InvalidToml { line: 5 })))]
     #[case::wrong_shape("goals_wrong_shape", Some(Err(GoalListProblem::WrongShape)))]
-    fn a_screen_with_no_goals_says_why(#[case] snapshot: &str, #[case] goals: Option<Goals>) {
+    fn a_screen_with_no_goals_says_why(#[case] snapshot: &str, #[case] goals: Option<GoalsFound>) {
         insta::assert_snapshot!(snapshot, wide_and_narrow(goals.as_ref()));
     }
 
@@ -343,7 +343,7 @@ mod tests {
         app.ui.goals = GoalsView::default()
             .after_refresh(&Ok(goals.clone()))
             .open(&goals)
-            .moved(crate::state::goals_view::Move::Bottom, &goals);
+            .moved(crate::state::goals::Move::Bottom, &goals);
         app.data.goals = Some(Ok(goals));
         insta::assert_snapshot!(draw(&mut app, 80));
     }

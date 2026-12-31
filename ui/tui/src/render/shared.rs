@@ -6,7 +6,7 @@ use ratatui::{
 
 use super::stance_color;
 use crate::display::InlineSegment;
-use crate::state::goals_view::GOALS_KEYS;
+use crate::state::goals::GOALS_KEYS;
 use crate::state::NumberedScreen;
 
 pub(crate) const fn urgency_color(u: domain::Urgency) -> Color {

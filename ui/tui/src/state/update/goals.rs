@@ -1,7 +1,7 @@
 //! What the Goals screen's keys do, and taking in the goals a refresh found.
 
 use crate::input::KeyPress;
-use crate::state::goals_view::{goals_launch, goals_url, Goals, GoalsAction, GoalsLaunch};
+use crate::state::goals::{goals_launch, goals_url, GoalsAction, GoalsFound, GoalsLaunch};
 use crate::state::{App, Effect};
 
 impl App {
@@ -38,8 +38,8 @@ impl App {
     }
 
     /// Shows `goals`, keeping the selection where it still can be. Every change to the goals on
-    /// screen goes through here, so the view never points at a goal that isn't there.
-    pub(super) fn show_goals(&mut self, goals: Goals) {
+    /// screen goes through here, so the view never points at a goal that has left the list.
+    pub(super) fn show_goals(&mut self, goals: GoalsFound) {
         self.ui.goals = self.ui.goals.clone().after_refresh(&goals);
         self.data.goals = Some(goals);
     }
@@ -54,7 +54,7 @@ mod tests {
     use workflows::status::{Refresh, StatusItem, StatusReport, SCHEMA_VERSION};
 
     use crate::input::key_to_action;
-    use crate::state::goals_view::Goals;
+    use crate::state::goals::GoalsFound;
     use crate::state::{
         handle_msg, take_in_report, App, Effect, Launch, Msg, NumberedScreen, RefreshState,
     };
@@ -67,7 +67,7 @@ mod tests {
             .collect()
     }
 
-    fn report(items: Vec<StatusItem>, goals: Goals) -> StatusReport {
+    fn report(items: Vec<StatusItem>, goals: GoalsFound) -> StatusReport {
         StatusReport {
             items,
             errors: vec![],
@@ -77,7 +77,7 @@ mod tests {
     }
 
     /// A refresh where a source answered.
-    fn answered(goals: Goals) -> Msg {
+    fn answered(goals: GoalsFound) -> Msg {
         Msg::FetchResult(Ok(Refresh {
             report: report(goal_and_loose_issues(), goals),
             sources: domain::source_outcomes::SourceOutcomes::new(
@@ -88,7 +88,7 @@ mod tests {
     }
 
     /// A refresh where every source failed, so the earlier signals are kept.
-    fn outage(goals: Goals) -> Msg {
+    fn outage(goals: GoalsFound) -> Msg {
         let secrets = domain::known_secrets::KnownSecrets::new(Vec::new());
         let failure = domain::source_failure::SourceFailure::new(
             "github issues",
@@ -104,7 +104,7 @@ mod tests {
         }))
     }
 
-    fn cached(goals: Goals) -> Msg {
+    fn cached(goals: GoalsFound) -> Msg {
         Msg::DatabaseRead(Ok(store::snapshot::Snapshot {
             cached: Some(store::status_cache::CachedStatus {
                 refreshed_at: chrono::Utc::now() + chrono::Duration::minutes(1),

@@ -490,8 +490,8 @@ pub(crate) fn screen_text(buf: &ratatui::buffer::Buffer) -> String {
         .join("\n")
 }
 
-/// A daemon whose last pass started just now, so the status bar says nothing about it. The
-/// screens below are about other things, and a warning would crowd out what they show.
+/// A daemon whose last pass started just now, so the status bar says nothing about it, for tests
+/// about something else.
 pub(crate) fn current_daemon() -> domain::daemon_health::DaemonRecord {
     use domain::daemon_health::{DaemonHealth, DaemonRecord, LastActivity, Schedule};
     use domain::daemon_pass::PassStatus;

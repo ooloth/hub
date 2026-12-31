@@ -1,8 +1,7 @@
 //! Reading each goal `hub.toml` lists, beside the sources of signals.
 //!
-//! A goal brings no signals, so one hub read, or that GitHub says doesn't exist, counts neither
-//! as a source that answered nor as one that failed. Only a read that failed is named
-//! (`docs/invariants/a-check-on-hub-toml-never-counts-as-a-source-that-answered.md`).
+//! Which of them the refresh names is decided here, by
+//! `docs/invariants/a-check-on-hub-toml-never-counts-as-a-source-that-answered.md`.
 
 use std::future::Future;
 use std::time::Duration;
