@@ -178,4 +178,6 @@ written as a table beside the strings already there, so nobody's list has to be 
 
 Hub reads this list again at every refresh, where the rest of the file is read once at startup, so
 that adding or pausing a goal needs no restart. A goal written wrongly is shown as such on the Goals
-screen and doesn't stop hub, because one misspelled goal shouldn't hide every signal.
+screen and doesn't stop hub, because one misspelled goal shouldn't hide every signal. A mistake that
+leaves the file invalid TOML still stops hub at startup, as anywhere else in it. Hub can't read Jira
+goals yet, and says so on the row.

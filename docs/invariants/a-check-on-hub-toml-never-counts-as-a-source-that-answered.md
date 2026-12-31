@@ -36,8 +36,10 @@ failed: that is an outage like any other.
   naming an unknown author beside a failed source leaves no source answered.
 - A goal that hub read in full, or that GitHub says doesn't exist, is named in neither list. A goal
   whose read failed is named as failed, including when GitHub's answer was incomplete or hub
-  couldn't interpret it.
-  `goals_that_were_read_leave_an_outage_of_every_source_with_none_answered` checks the first.
+  couldn't interpret it. `goals_that_were_read_leave_an_outage_of_every_source_with_none_answered`
+  checks that a goal read in full counts as no answer, and
+  `every_goal_shows_its_own_result_in_the_lists_order` in `workflows/src/goals.rs` checks which
+  reads are named as failed.
 - `unknown_authors_reach_the_report_without_counting_as_a_failure` in `workflows/src/status.rs`
   checks that a refresh whose only problem is an unknown author replaces the cache.
 
