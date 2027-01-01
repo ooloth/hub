@@ -17,7 +17,7 @@
 
 [dependencies]
   # Pinned in sync with ratatui below — see that comment before upgrading either.
-  ansi-to-tui = "8"
+  ansi-to-tui = "9"
   anyhow = "1"
   chrono = "0.4"
   clap = { version = "4", features = ["derive"] }
