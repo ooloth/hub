@@ -1513,36 +1513,22 @@ mod tests {
 
     /// One goal of each kind, the epic holding a ticket of each status.
     fn every_goal() -> Vec<ActiveGoal> {
-        use domain::goals::{Epic, IssueState, Ticket, TicketStatus};
-        let statuses = [
-            TicketStatus::Open { open_blockers: 1 },
+        use domain::goals::{Epic, IssueState, TicketStatus};
+        let tickets = vec![
+            TicketStatus::Open,
             TicketStatus::Landed,
             TicketStatus::ClosedWithoutLanding,
         ];
         // A compile error here means a status was added: add it to the list above.
-        for status in statuses {
+        for status in &tickets {
             match status {
-                TicketStatus::Open { .. }
-                | TicketStatus::Landed
-                | TicketStatus::ClosedWithoutLanding => {}
+                TicketStatus::Open | TicketStatus::Landed | TicketStatus::ClosedWithoutLanding => {}
             }
         }
-        let tickets = (21..)
-            .zip(statuses)
-            .map(|(number, status)| Ticket {
-                issue: goal_ref(number),
-                title: "a ticket".to_string(),
-                url: format!("https://github.com/owner/repo/issues/{number}"),
-                author: "alice".to_string(),
-                status,
-            })
-            .collect();
         let goals = vec![
             ActiveGoal::Read(Epic {
                 issue: goal_ref(20),
                 title: "an epic".to_string(),
-                url: "https://github.com/owner/repo/issues/20".to_string(),
-                author: "alice".to_string(),
                 state: IssueState::Closed,
                 tickets,
             }),

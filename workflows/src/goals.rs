@@ -124,8 +124,6 @@ mod tests {
     fn epic(issue: IssueRef) -> Epic {
         Epic {
             title: format!("goal {issue}"),
-            url: "https://github.com/o/r/issues/1".to_string(),
-            author: "ooloth".to_string(),
             state: IssueState::Open,
             tickets: vec![],
             issue,

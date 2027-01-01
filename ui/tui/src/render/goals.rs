@@ -1,8 +1,6 @@
-//! The Goals screen: each goal `hub.toml` lists, and the tickets of the one that is open.
+//! The Goals screen: each goal `hub.toml` lists, and what has landed in it.
 
-use domain::goals::{
-    ActiveGoal, Epic, GoalListProblem, IssueRef, IssueState, Ticket, TicketProgress,
-};
+use domain::goals::{ActiveGoal, Epic, GoalListProblem, IssueRef, IssueState, TicketStatus};
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
@@ -12,7 +10,7 @@ use ratatui::{
 use super::unified::{list_position_title, position_title_fits, title_style};
 use super::{dim, list_highlight};
 use crate::display::{truncate_to_width, Filter};
-use crate::state::goals::{named, why_unread, GoalsFound, GoalsView};
+use crate::state::goals_view::{GoalsFound, GoalsView};
 
 /// How to list goals, as the screen shows it when there are none.
 const EXAMPLE: &str = "[goals]\nactive = [\"owner/repo#123\"]";
@@ -25,21 +23,7 @@ pub(crate) fn render_goals(
 ) {
     match goals {
         Some(Ok(goals)) if !goals.is_empty() => {
-            let selected = view.selected_row(goals);
-            let opened = match view {
-                GoalsView::OneGoal { goal, .. } => goals.iter().find(named(goal)),
-                GoalsView::EveryGoal { .. } => None,
-            };
-            match opened {
-                Some(goal) => render_goal(frame, goal, selected, area),
-                None => render_rows(
-                    frame,
-                    "Goals",
-                    goals.iter().map(goal_row).collect(),
-                    selected,
-                    area,
-                ),
-            }
+            render_rows(frame, goals, view.selected_row(goals), area);
         }
         Some(Ok(_)) => render_message(
             frame,
@@ -76,47 +60,6 @@ fn problem_text(problem: &GoalListProblem) -> String {
     }
 }
 
-/// The tickets of `goal`, or why it has none to show.
-fn render_goal(frame: &mut ratatui::Frame, goal: &ActiveGoal, selected: Option<usize>, area: Rect) {
-    let Row { title, note, .. } = goal_row(goal);
-    match goal {
-        ActiveGoal::Read(epic) if !epic.tickets.is_empty() => {
-            let rows = epic
-                .progress()
-                .iter()
-                .map(|(ticket, progress)| ticket_row(&epic.issue, ticket, *progress))
-                .collect();
-            render_rows(frame, &title, rows, selected, area);
-        }
-        ActiveGoal::Read(_)
-        | ActiveGoal::NotFound(_)
-        | ActiveGoal::ReadFailed(_)
-        | ActiveGoal::JiraUnsupported(_)
-        | ActiveGoal::Unrecognized(_) => render_titled(frame, &title, &note, area),
-    }
-}
-
-/// A ticket in the epic `epic`, naming its repository only when it isn't the epic's.
-fn ticket_row(epic: &IssueRef, ticket: &Ticket, progress: TicketProgress) -> Row {
-    let (IssueRef::GitHub { repo: epic, .. }, IssueRef::GitHub { repo, number }) =
-        (epic, &ticket.issue);
-    Row {
-        title: ticket.title.clone(),
-        issue: Some(if repo == epic {
-            format!("#{number}")
-        } else {
-            ticket.issue.to_string()
-        }),
-        note: match progress {
-            TicketProgress::Ready => "open",
-            TicketProgress::Blocked => "blocked",
-            TicketProgress::Landed => "landed",
-            TicketProgress::ClosedWithoutLanding => "closed, not landed",
-        }
-        .to_string(),
-    }
-}
-
 /// One row: what it is, which issue it is, and what the screen says about it.
 struct Row {
     title: String,
@@ -125,41 +68,57 @@ struct Row {
 }
 
 fn goal_row(goal: &ActiveGoal) -> Row {
-    match (goal, why_unread(goal)) {
-        (ActiveGoal::Read(epic), _) => Row {
+    let without_tickets = |note: &str| Row {
+        title: goal.listed().to_string(),
+        issue: None,
+        note: note.to_string(),
+    };
+    match goal {
+        ActiveGoal::Read(epic) => Row {
             title: epic.title.clone(),
-            issue: Some(epic.issue.to_string()),
+            issue: Some(short_ref(&epic.issue)),
             note: epic_note(epic),
         },
-        (_, why) => Row {
-            title: goal.listed().to_string(),
-            issue: None,
-            note: why.unwrap_or_default().to_string(),
-        },
+        ActiveGoal::NotFound(_) => {
+            without_tickets("GitHub finds no such issue, or hub's token can't see it")
+        }
+        ActiveGoal::ReadFailed(_) => without_tickets("couldn't be read; press r to try again"),
+        ActiveGoal::JiraUnsupported(_) => without_tickets("hub can't read Jira goals yet"),
+        ActiveGoal::Unrecognized(_) => without_tickets("isn't written as owner/repo#123"),
     }
 }
 
-/// How far an epic has got.
+/// `issue` by its repository's name alone, such as `hub#557`.
+fn short_ref(issue: &IssueRef) -> String {
+    let full = issue.to_string();
+    match full.split_once('/') {
+        Some((_owner, short)) => short.to_string(),
+        None => full,
+    }
+}
+
+/// How far an epic has got. What has landed comes beside what is open, never as a share of the
+/// whole, because a goal gains tickets as it goes and a share would fall as work got done.
 fn epic_note(epic: &Epic) -> String {
-    match (epic.state, epic.tickets_left(), epic.tickets.len()) {
-        (IssueState::Closed, 0, _) => "closed".to_string(),
-        (IssueState::Closed, left, all) => format!("closed · {left} of {all} left"),
-        (IssueState::Open, _, 0) => "no tickets yet".to_string(),
-        (IssueState::Open, left, all) => format!("{left} of {all} left"),
+    let landed = epic.count(TicketStatus::Landed);
+    let open = epic.count(TicketStatus::Open);
+    match (epic.state, open, epic.tickets.is_empty()) {
+        (IssueState::Closed, 0, _) => format!("closed · {landed} landed"),
+        (IssueState::Closed, open, _) => format!("closed · {landed} landed · {open} open"),
+        (IssueState::Open, _, true) => "no tickets yet".to_string(),
+        (IssueState::Open, open, false) => format!("{landed} landed · {open} open"),
     }
 }
 
 fn render_rows(
     frame: &mut ratatui::Frame,
-    title: &str,
-    rows: Vec<Row>,
+    goals: &[ActiveGoal],
     selected: Option<usize>,
     area: Rect,
 ) {
+    let rows: Vec<Row> = goals.iter().map(goal_row).collect();
     let style = title_style(&Filter::default(), None);
-    // Room for the position beside it, and the border's corners.
-    let title = truncate_to_width(title, usize::from(area.width).saturating_sub(16));
-    let left = Line::from(Span::styled(format!(" {title} "), style));
+    let left = Line::from(Span::styled(" Goals ", style));
     let position = selected
         .and_then(|row| list_position_title(row, rows.len()))
         .map(|text| Line::from(Span::styled(text, style)).right_aligned())
@@ -217,12 +176,7 @@ fn row_items(rows: Vec<Row>, width: usize) -> Vec<ListItem<'static>> {
 }
 
 fn render_message(frame: &mut ratatui::Frame, text: &str, area: Rect) {
-    render_titled(frame, "Goals", text, area);
-}
-
-fn render_titled(frame: &mut ratatui::Frame, title: &str, text: &str, area: Rect) {
-    let title = truncate_to_width(title, usize::from(area.width).saturating_sub(4));
-    let title = Span::styled(format!(" {title} "), title_style(&Filter::default(), None));
+    let title = Span::styled(" Goals ", title_style(&Filter::default(), None));
     frame.render_widget(
         Paragraph::new(text.to_string())
             .wrap(Wrap { trim: false })
@@ -301,62 +255,9 @@ mod tests {
         let mut app = App::default();
         app.ui.shown = NumberedScreen::Goals;
         app.data.goals = Some(Ok(goals));
-        app.ui.goals = GoalsView::EveryGoal {
-            selected_goal: Some(domain::goals::ListedGoal::parse("ooloth/hub#200")),
+        app.ui.goals = GoalsView {
+            selected: Some(domain::goals::ListedGoal::parse("ooloth/hub#200")),
         };
-        insta::assert_snapshot!(draw(&mut app, 80));
-    }
-
-    /// The screen with `goal` listed and opened, 80 columns wide and then 40.
-    fn opened(goal: ActiveGoal) -> String {
-        let goals = vec![goal];
-        let mut app = App::default();
-        app.ui.shown = NumberedScreen::Goals;
-        app.ui.goals = GoalsView::default()
-            .after_refresh(&Ok(goals.clone()))
-            .open(&goals);
-        app.data.goals = Some(Ok(goals));
-        [80, 40].map(|width| draw(&mut app, width)).join("\n\n")
-    }
-
-    #[test]
-    fn an_opened_goal_shows_how_far_each_ticket_has_got() {
-        insta::assert_snapshot!(opened(every_kind_of_goal().remove(0)));
-    }
-
-    #[test]
-    fn an_opened_goal_with_nothing_to_show_says_why() {
-        let every: Vec<String> = every_kind_of_goal()
-            .into_iter()
-            .skip(2)
-            .map(|goal| opened(goal).lines().take(5).collect::<Vec<_>>().join("\n"))
-            .collect();
-        insta::assert_snapshot!(every.join("\n\n"));
-    }
-
-    #[test]
-    fn an_opened_goal_longer_than_the_screen_scrolls_to_the_selected_ticket() {
-        let open = domain::goals::TicketStatus::Open { open_blockers: 0 };
-        let goals = vec![ActiveGoal::Read(epic(100, "A long goal", &[open; 29]))];
-        let mut app = App::default();
-        app.ui.shown = NumberedScreen::Goals;
-        app.ui.goals = GoalsView::default()
-            .after_refresh(&Ok(goals.clone()))
-            .open(&goals)
-            .moved(crate::state::goals::Move::Bottom, &goals);
-        app.data.goals = Some(Ok(goals));
-        insta::assert_snapshot!(draw(&mut app, 80));
-    }
-
-    #[test]
-    fn a_problem_with_the_list_shows_in_place_of_an_opened_goal() {
-        let mut app = App::default();
-        app.ui.shown = NumberedScreen::Goals;
-        app.ui.goals = GoalsView::OneGoal {
-            goal: domain::goals::ListedGoal::parse("ooloth/hub#557"),
-            selected_ticket: None,
-        };
-        app.data.goals = Some(Err(GoalListProblem::InvalidToml { line: 5 }));
         insta::assert_snapshot!(draw(&mut app, 80));
     }
 

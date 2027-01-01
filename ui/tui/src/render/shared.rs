@@ -6,7 +6,6 @@ use ratatui::{
 
 use super::stance_color;
 use crate::display::InlineSegment;
-use crate::state::goals::GOALS_KEYS;
 use crate::state::NumberedScreen;
 
 pub(crate) const fn urgency_color(u: domain::Urgency) -> Color {
@@ -151,21 +150,13 @@ pub(crate) fn list_keybinds() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The help on Goals.
+/// The help on Goals: the rows of Signals' help for the keys both screens have.
 pub(crate) fn goals_keybinds() -> Vec<(String, String)> {
-    let shared = [
-        ("r", "refresh"),
-        ("?", "toggle help"),
-        ("q / Ctrl-C", "quit"),
-    ];
-    std::iter::once(screens_keybind())
-        .chain(
-            GOALS_KEYS
-                .iter()
-                .map(|row| (row.keys, row.help))
-                .chain(shared)
-                .map(|(keys, does)| (keys.to_string(), does.to_string())),
-        )
+    const SHARED: [&str; 6] = ["?", "k / j", "gg / G", "Ctrl-u / Ctrl-d", "r", "q / Ctrl-C"];
+    let (numbers, _) = screens_keybind();
+    list_keybinds()
+        .into_iter()
+        .filter(|(keys, _)| *keys == numbers || SHARED.contains(&keys.as_str()))
         .collect()
 }
 

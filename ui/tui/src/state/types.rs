@@ -339,8 +339,6 @@ pub(crate) enum Action {
     Quit,
     /// Show the screen a number key names.
     ShowScreen(super::NumberedScreen),
-    /// What a key asks of the Goals screen.
-    Goals(super::goals::GoalsAction),
     ToggleHelp,
     CloseHelp,
     Back,

@@ -93,7 +93,7 @@ struct WireNodes<T> {
 }
 
 #[derive(Deserialize)]
-pub(super) struct WireLogin {
+struct WireLogin {
     login: String,
 }
 
@@ -129,9 +129,9 @@ pub(super) enum WireIssueState {
 }
 
 #[derive(Deserialize)]
-pub(super) struct WireRepositoryName {
+struct WireRepositoryName {
     #[serde(rename = "nameWithOwner")]
-    pub(super) name_with_owner: String,
+    name_with_owner: String,
 }
 
 #[derive(Deserialize)]
@@ -141,11 +141,11 @@ struct WireSubIssuesSummary {
 }
 
 #[derive(Deserialize)]
-pub(super) struct WireDependencies {
+struct WireDependencies {
     /// Open issues blocking this one. GitHub's schema describes it as the "Count of issues this
     /// issue is blocked by" and `totalBlockedBy` as the count "(open and closed)".
     #[serde(rename = "blockedBy")]
-    pub(super) blocked_by: u32,
+    blocked_by: u32,
 }
 
 // ── What a read returns ───────────────────────────────────────────────────────
@@ -482,22 +482,17 @@ fn to_domain_issue(
         title: item.title,
         repo: repo.clone(),
         url: item.url,
-        author: author_login(item.author),
+        // GitHub sends a deleted account as `ghost`; this covers a null it doesn't document.
+        author: match item.author {
+            Some(author) => author.login,
+            None => "ghost".to_string(),
+        },
         age: age(&item.created_at),
         urgency: classify_urgency(&assignees, &labels, username),
         labels,
         body: item.body,
         relations,
     })
-}
-
-/// The login of whoever opened an issue. GitHub sends a deleted account as `ghost`; this covers a
-/// null it doesn't document.
-pub(super) fn author_login(author: Option<WireLogin>) -> String {
-    match author {
-        Some(author) => author.login,
-        None => "ghost".to_string(),
-    }
 }
 
 impl From<WireIssueState> for IssueState {
@@ -534,7 +529,7 @@ fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
     Ok(ancestors)
 }
 
-pub(super) fn repo_slug(name_with_owner: &str) -> Result<RepoSlug> {
+fn repo_slug(name_with_owner: &str) -> Result<RepoSlug> {
     RepoSlug::from_str(name_with_owner)
         .map_err(|e| anyhow::anyhow!("GitHub named a repository {name_with_owner:?}: {e}"))
 }

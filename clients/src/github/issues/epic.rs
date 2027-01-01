@@ -4,14 +4,11 @@
 //! nothing about closed sub-issues.
 
 use anyhow::{bail, ensure, Context, Result};
-use domain::goals::{Epic, EpicLookup, IssueRef, Ticket, TicketStatus};
+use domain::goals::{Epic, EpicLookup, IssueRef, TicketStatus};
 use serde::Deserialize;
 
 use super::super::graphql::{post, GraphQlAnswer};
-use super::fetch::{
-    author_login, repo_slug, WireDependencies, WireIssueState, WireLogin, WireRepositoryName,
-    GITHUB_API,
-};
+use super::fetch::{WireIssueState, GITHUB_API};
 
 const QUERY: &str = include_str!("epic.graphql");
 
@@ -28,9 +25,7 @@ struct WireRepository {
 #[derive(Deserialize)]
 struct WireEpic {
     title: String,
-    url: String,
     state: WireIssueState,
-    author: Option<WireLogin>,
     #[serde(rename = "subIssues")]
     sub_issues: WireSubIssues,
 }
@@ -46,16 +41,10 @@ struct WireSubIssues {
 #[derive(Deserialize)]
 struct WireTicket {
     number: u64,
-    title: String,
-    url: String,
     state: WireIssueState,
     /// Why it was closed. A string, so a reason hub doesn't know fails the read by name.
     #[serde(rename = "stateReason")]
     state_reason: Option<String>,
-    author: Option<WireLogin>,
-    repository: WireRepositoryName,
-    #[serde(rename = "issueDependenciesSummary")]
-    dependencies: WireDependencies,
 }
 
 /// What GitHub answered about one epic.
@@ -117,10 +106,10 @@ fn to_epic_read(issue: &IssueRef, answer: GraphQlAnswer<WireData>) -> Result<Epi
         );
     };
     let WireSubIssues { total_count, nodes } = wire.sub_issues;
-    let tickets: Vec<Ticket> = nodes
+    let tickets: Vec<TicketStatus> = nodes
         .into_iter()
         .flatten()
-        .map(to_ticket)
+        .map(|ticket| status(issue, &ticket))
         .collect::<Result<_>>()?;
     ensure!(
         tickets.len() == total_count,
@@ -132,8 +121,6 @@ fn to_epic_read(issue: &IssueRef, answer: GraphQlAnswer<WireData>) -> Result<Epi
         lookup: EpicLookup::Found(Epic {
             issue: issue.clone(),
             title: wire.title,
-            url: wire.url,
-            author: author_login(wire.author),
             state: wire.state.into(),
             tickets,
         }),
@@ -141,35 +128,24 @@ fn to_epic_read(issue: &IssueRef, answer: GraphQlAnswer<WireData>) -> Result<Epi
     })
 }
 
-fn to_ticket(wire: WireTicket) -> Result<Ticket> {
-    let issue = IssueRef::GitHub {
-        repo: repo_slug(&wire.repository.name_with_owner)?,
-        number: wire.number,
-    };
-    let status = match (wire.state, wire.state_reason.as_deref()) {
-        (WireIssueState::Open, _) => TicketStatus::Open {
-            open_blockers: wire.dependencies.blocked_by,
-        },
-        (WireIssueState::Closed, Some("COMPLETED")) => TicketStatus::Landed,
+/// What became of `ticket`, which sits under `epic`.
+fn status(epic: &IssueRef, ticket: &WireTicket) -> Result<TicketStatus> {
+    match (&ticket.state, ticket.state_reason.as_deref()) {
+        (WireIssueState::Open, _) => Ok(TicketStatus::Open),
+        (WireIssueState::Closed, Some("COMPLETED")) => Ok(TicketStatus::Landed),
         (WireIssueState::Closed, Some("NOT_PLANNED" | "DUPLICATE")) => {
-            TicketStatus::ClosedWithoutLanding
+            Ok(TicketStatus::ClosedWithoutLanding)
         }
-        (WireIssueState::Closed, reason) => {
-            bail!("GitHub closed {issue} for a reason hub doesn't know: {reason:?}")
-        }
-    };
-    Ok(Ticket {
-        issue,
-        title: wire.title,
-        url: wire.url,
-        author: author_login(wire.author),
-        status,
-    })
+        (WireIssueState::Closed, reason) => bail!(
+            "GitHub closed #{}, under {epic}, for a reason hub doesn't know: {reason:?}",
+            ticket.number
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use domain::goals::{IssueState, TicketProgress};
+    use domain::goals::IssueState;
     use rstest::rstest;
     use serde_json::{json, Value};
     use wiremock::matchers::{method, path};
@@ -219,35 +195,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_epic_github_sent_keeps_every_ticket_in_its_order_with_what_became_of_it() {
+    async fn an_epic_github_sent_says_what_became_of_every_ticket_in_its_order() {
         let epic = found(read_body(real_answer()).await);
 
         assert_eq!(epic.issue, listed());
-        assert_eq!(epic.url, "https://github.com/ooloth/dotfiles/issues/409");
-        assert_eq!(epic.author, "ooloth");
+        assert!(
+            epic.title.starts_with("A review costs only"),
+            "{}",
+            epic.title
+        );
         assert_eq!(epic.state, IssueState::Open);
-        assert_eq!(epic.tickets.len(), 24);
-        let first: Vec<String> = epic.tickets[..3]
-            .iter()
-            .map(|ticket| ticket.issue.to_string())
-            .collect();
+        // #402, #389 and #405.
         assert_eq!(
-            first,
+            epic.tickets[..3],
             [
-                "ooloth/dotfiles#402",
-                "ooloth/dotfiles#389",
-                "ooloth/dotfiles#405"
+                TicketStatus::Landed,
+                TicketStatus::Open,
+                TicketStatus::Landed
             ]
         );
-        let count = |progress| {
-            epic.progress()
-                .iter()
-                .filter(|(_, each)| *each == progress)
-                .count()
-        };
-        assert_eq!(count(TicketProgress::Landed), 9);
-        assert_eq!(count(TicketProgress::ClosedWithoutLanding), 1);
-        assert_eq!(epic.tickets_left(), 14);
+        assert_eq!(epic.count(TicketStatus::Open), 14);
+        assert_eq!(epic.count(TicketStatus::Landed), 9);
+        assert_eq!(epic.count(TicketStatus::ClosedWithoutLanding), 1);
     }
 
     #[tokio::test]
@@ -272,26 +241,19 @@ mod tests {
             ticket["state"] = json!("CLOSED");
             ticket["stateReason"] = json!(reason);
         });
-        assert_eq!(found(read_body(answer).await).tickets[0].status, status);
+        assert_eq!(found(read_body(answer).await).tickets[0], status);
     }
 
     #[tokio::test]
-    async fn an_open_ticket_keeps_its_open_blockers() {
+    async fn a_reopened_ticket_is_open() {
         let answer = with_first_ticket(|ticket| {
             ticket["state"] = json!("OPEN");
             ticket["stateReason"] = json!("REOPENED");
-            ticket["issueDependenciesSummary"] = json!({ "blockedBy": 2 });
         });
         assert_eq!(
-            found(read_body(answer).await).tickets[0].status,
-            TicketStatus::Open { open_blockers: 2 }
+            found(read_body(answer).await).tickets[0],
+            TicketStatus::Open
         );
-    }
-
-    #[tokio::test]
-    async fn a_ticket_with_no_author_was_opened_by_ghost() {
-        let answer = with_first_ticket(|ticket| ticket["author"] = Value::Null);
-        assert_eq!(found(read_body(answer).await).tickets[0].author, "ghost");
     }
 
     #[rstest]

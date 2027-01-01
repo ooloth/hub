@@ -1,7 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::display::{Category, SelectedItemKind};
-use crate::state::goals::{goals_key, GoalsKeyPress};
 use crate::state::{Action, App, NumberedScreen, PrOwnership, Screen, SubmenuState};
 
 /// Proof that a key the user pressed asked for what follows. Only [`key_to_action`] makes one, so
@@ -51,11 +50,10 @@ fn goals_screen_key(app: &App, key: KeyEvent) -> Option<Action> {
     if app.ui.show_help {
         return None;
     }
-    match goals_key(key, &app.ui.goals, app.ui.pending_g) {
-        GoalsKeyPress::Action(action) => Some(Action::Goals(action)),
-        GoalsKeyPress::FirstOfTwo => Some(Action::PendingG),
-        GoalsKeyPress::Unknown => None,
+    if app.ui.pending_g && key.code == KeyCode::Char('g') {
+        return Some(Action::MoveToTop);
     }
+    move_key(key)
 }
 
 fn signals_screen_key(app: &App, screen: &Screen, key: KeyEvent) -> Option<Action> {
@@ -148,6 +146,19 @@ const fn query_mode_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
+/// The keys that move the selection in any screen's list.
+const fn move_key(key: KeyEvent) -> Option<Action> {
+    match (key.code, key.modifiers) {
+        (KeyCode::Up | KeyCode::Char('k'), _) => Some(Action::MoveUp),
+        (KeyCode::Down | KeyCode::Char('j'), _) => Some(Action::MoveDown),
+        (KeyCode::Char('g'), _) => Some(Action::PendingG),
+        (KeyCode::Char('G'), _) => Some(Action::MoveToBottom),
+        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(Action::MovePageUp),
+        (KeyCode::Char('d'), KeyModifiers::CONTROL) => Some(Action::MovePageDown),
+        _ => None,
+    }
+}
+
 fn unified_list_keys(
     key: KeyEvent,
     detail_mode: &crate::state::DetailMode,
@@ -155,8 +166,6 @@ fn unified_list_keys(
 ) -> Option<Action> {
     let split_active = matches!(detail_mode, crate::state::DetailMode::Visible { .. });
     match (key.code, key.modifiers) {
-        (KeyCode::Up | KeyCode::Char('k'), _) => Some(Action::MoveUp),
-        (KeyCode::Down | KeyCode::Char('j'), _) => Some(Action::MoveDown),
         (KeyCode::Char('J'), _) if split_active => Some(Action::ScrollDetailDown),
         (KeyCode::Char('K'), _) if split_active => Some(Action::ScrollDetailUp),
         // The review picker needs only the selected PR, so it opens from the list as well.
@@ -177,10 +186,6 @@ fn unified_list_keys(
         }
         (KeyCode::Char('h'), _) => Some(Action::CollapseGroup),
         (KeyCode::Char('l'), _) => Some(Action::ExpandGroup),
-        (KeyCode::Char('g'), _) => Some(Action::PendingG),
-        (KeyCode::Char('G'), _) => Some(Action::MoveToBottom),
-        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(Action::MovePageUp),
-        (KeyCode::Char('d'), KeyModifiers::CONTROL) => Some(Action::MovePageDown),
         (KeyCode::Enter, _) => Some(Action::Enter),
         (KeyCode::Char('i'), _) => Some(Action::Investigate),
         (KeyCode::Char('s'), _) if item_kind == SelectedItemKind::Pr => Some(Action::ShowSession),
@@ -190,7 +195,7 @@ fn unified_list_keys(
         (KeyCode::Char('O'), _) => Some(Action::FilterCategory(Category::Issues)),
         (KeyCode::Char('a'), _) => Some(Action::ClearFilter),
         (KeyCode::Char('/'), _) => Some(Action::StartQuery),
-        _ => None,
+        _ => move_key(key),
     }
 }
 
@@ -238,7 +243,6 @@ const fn merge_confirm_key(key: KeyEvent) -> Option<Action> {
 mod tests {
     use super::action_for_key;
     use crate::display::{flatten, Category, DisplayItem, Filter, ListSnapshot};
-    use crate::state::goals::{GoalsAction, Move};
     use crate::state::{
         Action, App, DetailMode, NumberedScreen, PrOwnership, PrReview, PrReviewTarget, Screen,
         SubmenuState, UiState,
@@ -382,60 +386,24 @@ mod tests {
     }
 
     #[rstest]
-    #[case(ch('k'), Some(Action::Goals(GoalsAction::Move(Move::Up))))]
-    #[case(k(KeyCode::Up), Some(Action::Goals(GoalsAction::Move(Move::Up))))]
-    #[case(ch('j'), Some(Action::Goals(GoalsAction::Move(Move::Down))))]
-    #[case(k(KeyCode::Down), Some(Action::Goals(GoalsAction::Move(Move::Down))))]
+    #[case(ch('k'), Some(Action::MoveUp))]
+    #[case(k(KeyCode::Down), Some(Action::MoveDown))]
     #[case(ch('g'), Some(Action::PendingG))]
-    #[case(
-        KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT),
-        Some(Action::Goals(GoalsAction::Move(Move::Bottom)))
-    )]
-    #[case(ctrl('u'), Some(Action::Goals(GoalsAction::Move(Move::PageUp))))]
-    #[case(ctrl('d'), Some(Action::Goals(GoalsAction::Move(Move::PageDown))))]
-    #[case(ch('i'), Some(Action::Goals(GoalsAction::Investigate)))]
-    #[case(ch('o'), Some(Action::Goals(GoalsAction::OpenUrl)))]
+    #[case(ch('G'), Some(Action::MoveToBottom))]
+    #[case(ctrl('u'), Some(Action::MovePageUp))]
+    #[case(ctrl('d'), Some(Action::MovePageDown))]
     #[case(ch('r'), Some(Action::Refresh))]
     #[case(ch('?'), Some(Action::ToggleHelp))]
     #[case(ch('q'), Some(Action::Quit))]
     #[case(ctrl('c'), Some(Action::Quit))]
-    #[case::esc_on_the_list(k(KeyCode::Esc), None)]
-    #[case::enter_with_nothing_selected(k(KeyCode::Enter), None)]
+    #[case::enter(k(KeyCode::Enter), None)]
+    #[case::esc(k(KeyCode::Esc), None)]
+    #[case::investigate(ch('i'), None)]
+    #[case::open(ch('o'), None)]
     #[case::a_signals_filter(ch('p'), None)]
     #[case::the_signals_search(ch('/'), None)]
-    #[case::the_signals_diff_menu(ch('d'), None)]
     fn goals_keys(#[case] key: KeyEvent, #[case] expected: Option<Action>) {
         assert_eq!(action_for_key(&on_goals(), key), expected);
-    }
-
-    /// On the list with a goal selected, then in that goal once opened.
-    #[test]
-    fn enter_opens_the_selected_goal_and_esc_goes_back() {
-        let goals = crate::test_support::every_kind_of_goal();
-        let mut app = on_goals();
-        let list = app.ui.goals.clone().after_refresh(&Ok(goals.clone()));
-        app.ui.goals = list.clone();
-        assert_eq!(
-            action_for_key(&app, k(KeyCode::Enter)),
-            Some(Action::Goals(GoalsAction::Open))
-        );
-        assert_eq!(action_for_key(&app, k(KeyCode::Esc)), None);
-        app.ui.goals = list.open(&goals);
-        assert_eq!(action_for_key(&app, k(KeyCode::Enter)), None);
-        assert_eq!(
-            action_for_key(&app, k(KeyCode::Esc)),
-            Some(Action::Goals(GoalsAction::Back))
-        );
-    }
-
-    #[test]
-    fn a_second_g_on_goals_goes_to_the_top() {
-        let mut app = on_goals();
-        app.ui.pending_g = true;
-        assert_eq!(
-            action_for_key(&app, ch('g')),
-            Some(Action::Goals(GoalsAction::Move(Move::Top)))
-        );
     }
 
     #[rstest]

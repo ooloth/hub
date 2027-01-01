@@ -1,6 +1,8 @@
 use anyhow::Result;
 
-use super::{Action, App, DetailMode, Effect, Msg, RefreshState, Screen, SubmenuState};
+use super::{
+    Action, App, DetailMode, Effect, Msg, NumberedScreen, RefreshState, Screen, SubmenuState,
+};
 use crate::display::Filter;
 use workflows::status::StatusItem;
 
@@ -23,7 +25,6 @@ impl App {
                 self.ui.shown = screen;
                 vec![]
             }
-            Action::Goals(action) => self.handle_goals(action, key),
             Action::ToggleHelp => {
                 self.ui.show_help = !self.ui.show_help;
                 vec![]
@@ -60,6 +61,17 @@ impl App {
             | Action::OpenPrDiffInDelta
             | Action::OpenInOcto
             | Action::OpenInLazygit => self.handle_pr_submenu_action(action),
+            Action::MoveUp
+            | Action::MoveDown
+            | Action::MoveToTop
+            | Action::MoveToBottom
+            | Action::MovePageUp
+            | Action::MovePageDown
+                if self.ui.shown == NumberedScreen::Goals =>
+            {
+                self.move_selection(action);
+                vec![]
+            }
             Action::MoveUp
             | Action::MoveDown
             | Action::MoveToTop
@@ -499,6 +511,14 @@ mod tests {
         }
     }
 
+    /// How many rows the list shows, an expanded group's children among them.
+    fn row_count(app: &App) -> usize {
+        match app.signals_screen() {
+            Screen::UnifiedList { flat_rows, .. } => flat_rows.len(),
+            Screen::MergingPr { .. } => panic!("expected UnifiedList"),
+        }
+    }
+
     fn list_len(app: &App) -> usize {
         match app.signals_screen() {
             Screen::UnifiedList { items, .. } => items.len(),
@@ -880,7 +900,7 @@ mod tests {
     fn enter_on_ci_group_header_is_noop() {
         let mut app = a_group_of_two(ci_failure);
         let _ = app.update(Action::Enter, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
     }
 
     #[test]
@@ -893,27 +913,27 @@ mod tests {
     #[test]
     fn expand_group_expands_collapsed_header() {
         let mut app = a_group_of_two(ci_failure);
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
         let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 3);
+        assert_eq!(row_count(&app), 3);
     }
 
     #[test]
     fn expand_group_on_expanded_header_is_noop() {
         let mut app = a_group_of_two(ci_failure);
         let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 3);
+        assert_eq!(row_count(&app), 3);
         let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 3);
+        assert_eq!(row_count(&app), 3);
     }
 
     #[test]
     fn collapse_group_collapses_expanded_header() {
         let mut app = a_group_of_two(ci_failure);
         let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 3);
+        assert_eq!(row_count(&app), 3);
         let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
     }
 
     #[test]
@@ -923,7 +943,7 @@ mod tests {
         assert_eq!(selected(&app), 1);
         let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
     }
 
     /// Goal #327 holds #361, then task #400 with subtasks #401 and #402.
@@ -950,9 +970,9 @@ mod tests {
             &mut app,
             &[Action::ExpandGroup, Action::MoveDown, Action::MoveDown],
         );
-        assert_eq!(app.active_list_len(), 3);
+        assert_eq!(row_count(&app), 3);
         let _ = app.update(Action::ExpandGroup, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 5);
+        assert_eq!(row_count(&app), 5);
     }
 
     #[test]
@@ -965,7 +985,7 @@ mod tests {
         assert_eq!(selected(&app), 2);
         let _ = app.update(Action::CollapseGroup, KeyPress::for_test());
         assert_eq!(selected(&app), 0);
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
     }
 
     #[test]
@@ -1763,7 +1783,7 @@ mod tests {
         let mut app = merging_from_the_bottom_of(vec![stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_pr(), stub_issue()])).unwrap();
         let _ = app.update(Action::CancelMerge, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 2);
+        assert_eq!(row_count(&app), 2);
     }
 
     #[test]
@@ -1771,7 +1791,7 @@ mod tests {
         let mut app = merging_from_the_bottom_of(vec![stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_pr(), stub_issue()])).unwrap();
         let effects = app.update(Action::CommitMerge, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 2);
+        assert_eq!(row_count(&app), 2);
         assert!(matches!(
             effects.as_slice(),
             [Effect::MergePullRequest { number: 7, .. }]
@@ -1783,7 +1803,7 @@ mod tests {
         let mut app = merging_from_the_bottom_of(vec![stub_issue(), stub_issue(), stub_pr()]);
         let _ = handle_msg(&mut app, refresh_of(vec![stub_issue()])).unwrap();
         let _ = app.update(Action::CancelMerge, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), 1);
+        assert_eq!(row_count(&app), 1);
         assert_eq!(selected(&app), 0);
     }
 
@@ -1793,12 +1813,12 @@ mod tests {
         let mut app = App::default();
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         apply(&mut app, &[Action::ExpandGroup, Action::MoveToBottom]);
-        let rows_before = app.active_list_len();
+        let rows_before = row_count(&app);
         let selected_before = selected(&app);
         let _ = app.update(Action::MergePr, KeyPress::for_test());
         let _ = handle_msg(&mut app, refresh_of(signals())).unwrap();
         let _ = app.update(Action::CancelMerge, KeyPress::for_test());
-        assert_eq!(app.active_list_len(), rows_before);
+        assert_eq!(row_count(&app), rows_before);
         assert_eq!(selected(&app), selected_before);
         assert!(matches!(
             app.signals_screen().selected_status_item(),

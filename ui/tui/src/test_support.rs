@@ -414,29 +414,17 @@ pub(crate) fn hub_ref(number: u64) -> domain::goals::IssueRef {
     }
 }
 
-/// The open epic `ooloth/hub#<number>` called `title`, holding one ticket per status, numbered on
-/// from the epic.
+/// The open epic `ooloth/hub#<number>` called `title`, whose tickets are `tickets`.
 pub(crate) fn epic(
     number: u64,
     title: &str,
-    statuses: &[domain::goals::TicketStatus],
+    tickets: &[domain::goals::TicketStatus],
 ) -> domain::goals::Epic {
     domain::goals::Epic {
         issue: hub_ref(number),
         title: title.to_string(),
-        url: format!("https://github.com/ooloth/hub/issues/{number}"),
-        author: "ooloth".to_string(),
         state: domain::goals::IssueState::Open,
-        tickets: (number + 1..)
-            .zip(statuses)
-            .map(|(number, status)| domain::goals::Ticket {
-                issue: hub_ref(number),
-                title: format!("Ticket {number}"),
-                url: format!("https://github.com/ooloth/hub/issues/{number}"),
-                author: "ooloth".to_string(),
-                status: *status,
-            })
-            .collect(),
+        tickets: tickets.to_vec(),
     }
 }
 
@@ -444,15 +432,14 @@ pub(crate) fn epic(
 /// each reason a goal can have none to show.
 pub(crate) fn every_kind_of_goal() -> Vec<domain::goals::ActiveGoal> {
     use domain::goals::{ActiveGoal, Epic, IssueState, TicketStatus};
-    let open = TicketStatus::Open { open_blockers: 0 };
-    let blocked = TicketStatus::Open { open_blockers: 1 };
+    let open = TicketStatus::Open;
     let landed = TicketStatus::Landed;
     let dropped = TicketStatus::ClosedWithoutLanding;
     vec![
         ActiveGoal::Read(epic(
             557,
             "My active goal always has its next ticket ready for me",
-            &[open, blocked, landed, dropped],
+            &[open, open, landed, dropped],
         )),
         ActiveGoal::Read(Epic {
             state: IssueState::Closed,

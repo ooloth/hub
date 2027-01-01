@@ -14,8 +14,7 @@ prioritized view with agentic capabilities built in:
   recently first; the top item is always the most pressing, and an epic's open issues sit under
   it in the order its tracker shows them
 - **Goals** — `2` shows the epics `hub.toml` lists under `[goals]`, each with how many of its tickets
-  are left. Enter opens one to show its tickets, `i` starts a session on
-  either, and `4` goes back to the ranked signals
+  have landed and how many are open, and `4` goes back to the ranked signals
 - **Cross-domain triage** — signals from GitHub, Jira, Linear, Loki, home servers, and any other
   source appear in one ranked list; hub is the only place their urgency is compared
 - **Pre-loaded investigation** — `i` on most kinds of signal opens a Claude Code session in its own

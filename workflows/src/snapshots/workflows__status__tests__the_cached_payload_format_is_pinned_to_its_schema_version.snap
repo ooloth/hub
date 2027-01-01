@@ -30,7 +30,6 @@ expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payl
       "Ok": [
         {
           "Read": {
-            "author": "alice",
             "issue": {
               "GitHub": {
                 "number": 20,
@@ -39,49 +38,11 @@ expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payl
             },
             "state": "Closed",
             "tickets": [
-              {
-                "author": "alice",
-                "issue": {
-                  "GitHub": {
-                    "number": 21,
-                    "repo": "owner/repo"
-                  }
-                },
-                "status": {
-                  "Open": {
-                    "open_blockers": 1
-                  }
-                },
-                "title": "a ticket",
-                "url": "https://github.com/owner/repo/issues/21"
-              },
-              {
-                "author": "alice",
-                "issue": {
-                  "GitHub": {
-                    "number": 22,
-                    "repo": "owner/repo"
-                  }
-                },
-                "status": "Landed",
-                "title": "a ticket",
-                "url": "https://github.com/owner/repo/issues/22"
-              },
-              {
-                "author": "alice",
-                "issue": {
-                  "GitHub": {
-                    "number": 23,
-                    "repo": "owner/repo"
-                  }
-                },
-                "status": "ClosedWithoutLanding",
-                "title": "a ticket",
-                "url": "https://github.com/owner/repo/issues/23"
-              }
+              "Open",
+              "Landed",
+              "ClosedWithoutLanding"
             ],
-            "title": "an epic",
-            "url": "https://github.com/owner/repo/issues/20"
+            "title": "an epic"
           }
         },
         {

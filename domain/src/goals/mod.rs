@@ -5,7 +5,7 @@
 //! built from those alone, so the rules hold the same for any tracker whose client does.
 //!
 //! An [`ActiveGoal`] is what a refresh found for one entry of the goals list in `hub.toml`, a
-//! [`ListedGoal`]: an [`Epic`] with every ticket under it, open and closed, or why there is none.
+//! [`ListedGoal`]: an [`Epic`] with what became of each ticket under it, or why there is none.
 
 mod active_goal;
 mod epic;
@@ -17,7 +17,7 @@ mod relations;
 mod tracked_issue;
 
 pub use active_goal::ActiveGoal;
-pub use epic::{Epic, EpicLookup, Ticket, TicketProgress, TicketStatus};
+pub use epic::{Epic, EpicLookup, TicketStatus};
 pub use find::find;
 pub use goal::{Goals, OpenIssue, Readiness};
 pub use issue_ref::IssueRef;

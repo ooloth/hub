@@ -3,397 +3,129 @@
     "repository": {
       "issue": {
         "title": "A review costs only what its findings are worth, and design problems are caught before code",
-        "url": "https://github.com/ooloth/dotfiles/issues/409",
         "state": "OPEN",
-        "author": {
-          "login": "ooloth"
-        },
         "subIssues": {
           "totalCount": 24,
           "nodes": [
             {
               "number": 402,
-              "title": "Problems in an approach or design are found before any code is written",
-              "url": "https://github.com/ooloth/dotfiles/issues/402",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 389,
-              "title": "`review-code` sends each change only the reviewers its risk calls for",
-              "url": "https://github.com/ooloth/dotfiles/issues/389",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 405,
-              "title": "Answering a review of my PR validates each comment once and stops",
-              "url": "https://github.com/ooloth/dotfiles/issues/405",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 406,
-              "title": "Every review-code reviewer starts at once",
-              "url": "https://github.com/ooloth/dotfiles/issues/406",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 407,
-              "title": "Each review skill that fixes what it finds is named for what it does",
-              "url": "https://github.com/ooloth/dotfiles/issues/407",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 408,
-              "title": "A scheduled report shows what review-code costs and what each reviewer finds",
-              "url": "https://github.com/ooloth/dotfiles/issues/408",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 305,
-              "title": "A review's claims about how code behaves are run while the reviewers work",
-              "url": "https://github.com/ooloth/dotfiles/issues/305",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 289,
-              "title": "About 10 standing reviewers cover a whole review, and no two ask the same question",
-              "url": "https://github.com/ooloth/dotfiles/issues/289",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 398,
-              "title": "One review-code reviewer judges all of a change's prose against a single documentation ideal",
-              "url": "https://github.com/ooloth/dotfiles/issues/398",
               "state": "CLOSED",
-              "stateReason": "NOT_PLANNED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "NOT_PLANNED"
             },
             {
               "number": 428,
-              "title": "Naming a review's design causes adds as little waiting as it can",
-              "url": "https://github.com/ooloth/dotfiles/issues/428",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 429,
-              "title": "A review of my own work asks me only about fixes that may not be worth their complexity",
-              "url": "https://github.com/ooloth/dotfiles/issues/429",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 431,
-              "title": "A review of changed agent instructions shows what an agent does when it follows them",
-              "url": "https://github.com/ooloth/dotfiles/issues/431",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 434,
-              "title": "One slow reviewer doesn't hold up a whole review",
-              "url": "https://github.com/ooloth/dotfiles/issues/434",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 435,
-              "title": "What agents tell each other can be checked by code wherever a slip would go unnoticed",
-              "url": "https://github.com/ooloth/dotfiles/issues/435",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 439,
-              "title": "Every `review-code` reviewer is told everything its instructions rely on",
-              "url": "https://github.com/ooloth/dotfiles/issues/439",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 443,
-              "title": "`review-code` requests changes only when a careful human reviewer would",
-              "url": "https://github.com/ooloth/dotfiles/issues/443",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 448,
-              "title": "Approach and design reviews repeat as many rounds as they take, and no more",
-              "url": "https://github.com/ooloth/dotfiles/issues/448",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 449,
-              "title": "The session that builds a change also reviews it",
-              "url": "https://github.com/ooloth/dotfiles/issues/449",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 450,
-              "title": "A review loads only the `review-code` instructions it needs",
-              "url": "https://github.com/ooloth/dotfiles/issues/450",
               "state": "CLOSED",
-              "stateReason": "COMPLETED",
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": "COMPLETED"
             },
             {
               "number": 451,
-              "title": "Past session logs stay available for analysis after Claude Code deletes them",
-              "url": "https://github.com/ooloth/dotfiles/issues/451",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 452,
-              "title": "A session that asks for a review holds only its report",
-              "url": "https://github.com/ooloth/dotfiles/issues/452",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 453,
-              "title": "A review holds a teammate's PR for what a CI failure reveals, not because CI is red",
-              "url": "https://github.com/ooloth/dotfiles/issues/453",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 459,
-              "title": "A review loads only short files, each when its step needs it",
-              "url": "https://github.com/ooloth/dotfiles/issues/459",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             },
             {
               "number": 468,
-              "title": "A code review rarely finds a flaw the design step could have caught",
-              "url": "https://github.com/ooloth/dotfiles/issues/468",
               "state": "OPEN",
-              "stateReason": null,
-              "author": {
-                "login": "ooloth"
-              },
-              "repository": {
-                "nameWithOwner": "ooloth/dotfiles"
-              },
-              "issueDependenciesSummary": {
-                "blockedBy": 0
-              }
+              "stateReason": null
             }
           ]
         }

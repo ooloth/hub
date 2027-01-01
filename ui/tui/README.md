@@ -58,8 +58,8 @@ is mutated:
 
 1. `key_to_action(app, key) -> Option<(Action, KeyPress)>` (`input.rs`) — maps a raw
    key event to an `Action` variant, with the `KeyPress` that proves a key asked for it. Only
-   this function makes one, and a launch made as a keypress needs it. On Goals, the keys every screen shares
-   (`shared_key`) come first, then `goals::GOALS_KEYS`. On Signals, three modes take every key
+   this function makes one, and a launch made as a keypress needs it. On Goals, only the keys every screen
+   shares (`shared_key`) and the ones that move a list (`move_key`) do anything. On Signals, three modes take every key
    before anything else, in this order: an open submenu (`review_picker_submenu_key` or
    `pr_action_submenu_key`), the query being typed (`query_mode_key`), and the
    merge confirmation (`merge_confirm_key`). `shared_key` comes next (quit, help, refresh
@@ -89,7 +89,7 @@ is mutated:
    decided by `launch_for` in `state/update/signals.rs`: a goal's row gets the session that
    recommends its next step, and every other row the investigation `investigation_for` picks,
    which names every variant, so a new signal fails the build there until it gets an arm, `None`
-   when `i` has nothing to launch. On Goals, `goals_launch` in `state/goals/launch.rs` decides.
+   when `i` has nothing to launch.
 
 ## Render model
 
@@ -191,7 +191,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
 | `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
 | `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
-| those in `render/goals.rs` | the Goals screen in each state: no goals and why, each kind of goal, an opened goal with tickets and with none, one longer than the screen, and the help |
+| those in `render/goals.rs` | the Goals screen in each state: no goals and why, each kind of goal, a list longer than the screen, and the help |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -359,10 +359,8 @@ does there. Each screen keeps its own state while another shows, and `UiState::s
 keys, the status bar, the help and the drawing act on.
 
 **Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
-tickets are left, and the tickets of the one that is open. A goal with no tickets to show says why.
-`state/goals/` holds what is selected (`view.rs`), its keys (`keys.rs`) and what `i` and `o` do
-(`launch.rs`). To add a key there, add a row to `GOALS_KEYS`, which the handler, the status bar and
-the help read, and handle its `GoalsAction` in `state/update/goals.rs`.
+tickets have landed and how many are open. A goal with none to count says why. The list moves with
+the keys Signals' list does, and nothing else acts on a goal here.
 
 **Signals** — the list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 

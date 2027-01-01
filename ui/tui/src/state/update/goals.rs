@@ -1,42 +1,9 @@
-//! What the Goals screen's keys do, and taking in the goals a refresh found.
+//! Taking in the goals a refresh found.
 
-use crate::input::KeyPress;
-use crate::state::goals::{goals_launch, goals_url, GoalsAction, GoalsFound, GoalsLaunch};
-use crate::state::{App, Effect};
+use crate::state::goals_view::GoalsFound;
+use crate::state::App;
 
 impl App {
-    pub(super) fn handle_goals(&mut self, action: GoalsAction, key: KeyPress) -> Vec<Effect> {
-        let goals = match &self.data.goals {
-            Some(Ok(goals)) => goals.as_slice(),
-            Some(Err(_)) | None => &[],
-        };
-        let view = self.ui.goals.clone();
-        self.ui.goals = match action {
-            GoalsAction::Move(to) => view.moved(to, goals),
-            GoalsAction::Open => view.open(goals),
-            GoalsAction::Back => view.back(),
-            GoalsAction::Investigate => {
-                return match goals_launch(&view, goals) {
-                    GoalsLaunch::Start(launch) => vec![Effect::Launch(launch, key)],
-                    GoalsLaunch::Refused(why) => {
-                        self.ui.flash = Some(why);
-                        vec![]
-                    }
-                }
-            }
-            GoalsAction::OpenUrl => {
-                return match goals_url(&view, goals) {
-                    Ok(url) => vec![Effect::OpenUrl(url)],
-                    Err(why) => {
-                        self.ui.flash = Some(why);
-                        vec![]
-                    }
-                }
-            }
-        };
-        vec![]
-    }
-
     /// Shows `goals`, keeping the selection where it still can be. Every change to the goals on
     /// screen goes through here, so the view never points at a goal that has left the list.
     pub(super) fn show_goals(&mut self, goals: GoalsFound) {
@@ -54,10 +21,8 @@ mod tests {
     use workflows::status::{Refresh, StatusItem, StatusReport, SCHEMA_VERSION};
 
     use crate::input::key_to_action;
-    use crate::state::goals::GoalsFound;
-    use crate::state::{
-        handle_msg, take_in_report, App, Effect, Launch, Msg, NumberedScreen, RefreshState,
-    };
+    use crate::state::goals_view::GoalsFound;
+    use crate::state::{handle_msg, take_in_report, App, Msg, NumberedScreen, RefreshState};
     use crate::test_support::{every_kind_of_goal, goal_and_loose_issues, hub_ref};
 
     fn listed(numbers: &[u64]) -> Vec<ActiveGoal> {
@@ -200,34 +165,21 @@ mod tests {
         }
     }
 
-    fn effects_of(app: &mut App, c: char) -> Vec<Effect> {
-        let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
-        let (action, pressed) = key_to_action(app, key).unwrap();
-        handle_msg(app, Msg::Action(action, pressed)).unwrap()
-    }
-
     #[test]
-    fn i_and_o_act_on_the_selected_goal() {
+    fn moving_on_goals_selects_another_goal_and_stops_at_the_last() {
         let mut app = app_on(NumberedScreen::Goals);
-        assert!(matches!(
-            effects_of(&mut app, 'i').as_slice(),
-            [Effect::Launch(Launch::Goal { epic, .. }, _)] if *epic == hub_ref(557)
-        ));
-        assert!(matches!(
-            effects_of(&mut app, 'o').as_slice(),
-            [Effect::OpenUrl(url)] if url == "https://github.com/ooloth/hub/issues/557"
-        ));
-        assert_eq!(app.ui.flash, None);
-    }
-
-    #[test]
-    fn i_on_a_closed_goal_opens_nothing_and_says_why() {
-        let mut app = app_on(NumberedScreen::Goals);
-        press(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-        assert!(effects_of(&mut app, 'i').is_empty());
+        let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+        press(&mut app, down);
         assert_eq!(
-            app.ui.flash.as_deref(),
-            Some("ooloth/hub#327 is closed, so it has no next step")
+            app.ui.goals.selected,
+            Some(domain::goals::ListedGoal::parse("ooloth/hub#327"))
+        );
+        for _ in 0..20 {
+            press(&mut app, down);
+        }
+        assert_eq!(
+            app.ui.goals.selected,
+            Some(domain::goals::ListedGoal::parse("hub 557"))
         );
     }
 
