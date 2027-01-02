@@ -1,19 +1,15 @@
 use chrono::{DateTime, Utc};
 use workflows::status::StatusItem;
 
-use crate::state::goals_view::{GoalsFound, GoalsView};
 use crate::state::numbered_screen::NumberedScreen;
-use crate::state::types::{Action, Screen, SubmenuState};
+use crate::state::types::{Screen, SubmenuState};
 
 #[derive(Debug, Default)]
 pub(crate) struct UiState {
     /// The Signals screen's own state, kept while another screen shows. Keys, the status bar, the
     /// help and the drawing match on [`Self::shown`] before they read it.
     pub(crate) screen: Screen,
-    /// Which screen is showing.
     pub(crate) shown: NumberedScreen,
-    /// The Goals screen's own state, kept while another screen shows.
-    pub(crate) goals: GoalsView,
     pub(crate) show_help: bool,
     pub(crate) flash: Option<String>,
     pub(crate) query_input: Option<String>,
@@ -24,8 +20,8 @@ pub(crate) struct UiState {
 
 #[derive(Debug, Default)]
 pub(crate) struct DataState {
-    /// The goals the last refresh shown found, or `None` before any has been shown.
-    pub(crate) goals: Option<GoalsFound>,
+    /// The goals on screen, or `None` before any have been.
+    pub(crate) goals: Option<domain::goals::GoalsFound>,
     pub(crate) raw_items: Vec<StatusItem>,
     pub(crate) refresh_state: crate::state::types::RefreshState,
     pub(crate) last_updated: Option<DateTime<Utc>>,
@@ -84,44 +80,60 @@ impl App {
         &self.ui.screen
     }
 
-    /// Moves the selection of the screen that is showing, as `action` asks.
-    pub(crate) fn move_selection(&mut self, action: Action) {
-        match self.ui.shown {
-            NumberedScreen::Signals => {
-                if let Screen::UnifiedList {
-                    flat_rows,
-                    selected,
-                    ..
-                } = &mut self.ui.screen
-                {
-                    *selected = row_after(action, *selected, flat_rows.len());
-                }
-            }
-            NumberedScreen::Goals => {
-                if let Some(Ok(goals)) = &self.data.goals {
-                    if let Some(row) = self.ui.goals.selected_row(goals) {
-                        self.ui.goals =
-                            GoalsView::on_row(goals, row_after(action, row, goals.len()));
-                    }
-                }
+    pub(crate) const fn active_list_len(&self) -> usize {
+        match &self.ui.screen {
+            Screen::UnifiedList { flat_rows, .. } => flat_rows.len(),
+            Screen::MergingPr { .. } => 0,
+        }
+    }
+
+    pub(crate) const fn move_up(&mut self) {
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            *selected = selected.saturating_sub(1);
+        }
+    }
+
+    pub(crate) const fn move_down(&mut self) {
+        let len = self.active_list_len();
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            if len > 0 && *selected < len - 1 {
+                *selected += 1;
             }
         }
     }
-}
 
-/// The row `action` leads to from row `from` of a list of `len` rows, on any screen with a list.
-/// An action that isn't a move, or an empty list, leads nowhere.
-fn row_after(action: Action, from: usize, len: usize) -> usize {
-    const PAGE: usize = 10;
-    let last = len.saturating_sub(1);
-    match action {
-        Action::MoveUp => from.saturating_sub(1),
-        Action::MoveDown => (from + 1).min(last),
-        Action::MoveToTop => 0,
-        Action::MoveToBottom => last,
-        Action::MovePageUp => from.saturating_sub(PAGE),
-        Action::MovePageDown => (from + PAGE).min(last),
-        _ => from,
+    pub(crate) const fn move_to_top(&mut self) {
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            *selected = 0;
+        }
+    }
+
+    pub(crate) const fn move_to_bottom(&mut self) {
+        let len = self.active_list_len();
+        if len == 0 {
+            return;
+        }
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            *selected = len - 1;
+        }
+    }
+
+    pub(crate) const fn move_page_up(&mut self) {
+        const PAGE: usize = 10;
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            *selected = selected.saturating_sub(PAGE);
+        }
+    }
+
+    pub(crate) fn move_page_down(&mut self) {
+        const PAGE: usize = 10;
+        let len = self.active_list_len();
+        if len == 0 {
+            return;
+        }
+        if let Screen::UnifiedList { selected, .. } = &mut self.ui.screen {
+            *selected = (*selected + PAGE).min(len - 1);
+        }
     }
 }
 
@@ -153,7 +165,7 @@ mod tests {
 
     use super::{App, UiState};
     use crate::display::{flatten, Filter};
-    use crate::state::types::{Action, DetailMode, Screen};
+    use crate::state::types::{DetailMode, Screen};
 
     fn stub_item() -> StatusItem {
         StatusItem::Ci(domain::CiFailure {
@@ -202,7 +214,7 @@ mod tests {
     #[case(3, 0, 0)]
     fn list_move_up(#[case] n: usize, #[case] start: usize, #[case] end: usize) {
         let mut app = list_app(n, start);
-        app.move_selection(Action::MoveUp);
+        app.move_up();
         assert_eq!(list_selected(&app), end);
     }
 
@@ -211,7 +223,7 @@ mod tests {
     #[case(3, 2, 2)]
     fn list_move_down(#[case] n: usize, #[case] start: usize, #[case] end: usize) {
         let mut app = list_app(n, start);
-        app.move_selection(Action::MoveDown);
+        app.move_down();
         assert_eq!(list_selected(&app), end);
     }
 
@@ -220,7 +232,7 @@ mod tests {
     #[case(20, 5, 0)]
     fn list_move_page_up(#[case] n: usize, #[case] start: usize, #[case] end: usize) {
         let mut app = list_app(n, start);
-        app.move_selection(Action::MovePageUp);
+        app.move_page_up();
         assert_eq!(list_selected(&app), end);
     }
 
@@ -229,7 +241,13 @@ mod tests {
     #[case(25, 18, 24)]
     fn list_move_page_down(#[case] n: usize, #[case] start: usize, #[case] end: usize) {
         let mut app = list_app(n, start);
-        app.move_selection(Action::MovePageDown);
+        app.move_page_down();
         assert_eq!(list_selected(&app), end);
+    }
+
+    #[test]
+    fn active_list_len_returns_flat_rows_count() {
+        let app = list_app(5, 0);
+        assert_eq!(app.active_list_len(), 5);
     }
 }

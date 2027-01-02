@@ -24,7 +24,7 @@ pub(crate) fn key_to_action(app: &App, key: KeyEvent) -> Option<(Action, KeyPres
 
 fn action_for_key(app: &App, key: KeyEvent) -> Option<Action> {
     match app.ui.shown {
-        NumberedScreen::Goals => goals_screen_key(app, key),
+        NumberedScreen::Goals => shared_key(app, key),
         NumberedScreen::Signals => signals_screen_key(app, &app.ui.screen, key),
     }
 }
@@ -41,19 +41,6 @@ fn shared_key(app: &App, key: KeyEvent) -> Option<Action> {
         }
         _ => None,
     }
-}
-
-fn goals_screen_key(app: &App, key: KeyEvent) -> Option<Action> {
-    if let Some(action) = shared_key(app, key) {
-        return Some(action);
-    }
-    if app.ui.show_help {
-        return None;
-    }
-    if app.ui.pending_g && key.code == KeyCode::Char('g') {
-        return Some(Action::MoveToTop);
-    }
-    move_key(key)
 }
 
 fn signals_screen_key(app: &App, screen: &Screen, key: KeyEvent) -> Option<Action> {
@@ -146,19 +133,6 @@ const fn query_mode_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
-/// The keys that move the selection in any screen's list.
-const fn move_key(key: KeyEvent) -> Option<Action> {
-    match (key.code, key.modifiers) {
-        (KeyCode::Up | KeyCode::Char('k'), _) => Some(Action::MoveUp),
-        (KeyCode::Down | KeyCode::Char('j'), _) => Some(Action::MoveDown),
-        (KeyCode::Char('g'), _) => Some(Action::PendingG),
-        (KeyCode::Char('G'), _) => Some(Action::MoveToBottom),
-        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(Action::MovePageUp),
-        (KeyCode::Char('d'), KeyModifiers::CONTROL) => Some(Action::MovePageDown),
-        _ => None,
-    }
-}
-
 fn unified_list_keys(
     key: KeyEvent,
     detail_mode: &crate::state::DetailMode,
@@ -166,6 +140,8 @@ fn unified_list_keys(
 ) -> Option<Action> {
     let split_active = matches!(detail_mode, crate::state::DetailMode::Visible { .. });
     match (key.code, key.modifiers) {
+        (KeyCode::Up | KeyCode::Char('k'), _) => Some(Action::MoveUp),
+        (KeyCode::Down | KeyCode::Char('j'), _) => Some(Action::MoveDown),
         (KeyCode::Char('J'), _) if split_active => Some(Action::ScrollDetailDown),
         (KeyCode::Char('K'), _) if split_active => Some(Action::ScrollDetailUp),
         // The review picker needs only the selected PR, so it opens from the list as well.
@@ -186,6 +162,10 @@ fn unified_list_keys(
         }
         (KeyCode::Char('h'), _) => Some(Action::CollapseGroup),
         (KeyCode::Char('l'), _) => Some(Action::ExpandGroup),
+        (KeyCode::Char('g'), _) => Some(Action::PendingG),
+        (KeyCode::Char('G'), _) => Some(Action::MoveToBottom),
+        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Some(Action::MovePageUp),
+        (KeyCode::Char('d'), KeyModifiers::CONTROL) => Some(Action::MovePageDown),
         (KeyCode::Enter, _) => Some(Action::Enter),
         (KeyCode::Char('i'), _) => Some(Action::Investigate),
         (KeyCode::Char('s'), _) if item_kind == SelectedItemKind::Pr => Some(Action::ShowSession),
@@ -195,7 +175,7 @@ fn unified_list_keys(
         (KeyCode::Char('O'), _) => Some(Action::FilterCategory(Category::Issues)),
         (KeyCode::Char('a'), _) => Some(Action::ClearFilter),
         (KeyCode::Char('/'), _) => Some(Action::StartQuery),
-        _ => move_key(key),
+        _ => None,
     }
 }
 
@@ -386,16 +366,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case(ch('k'), Some(Action::MoveUp))]
-    #[case(k(KeyCode::Down), Some(Action::MoveDown))]
-    #[case(ch('g'), Some(Action::PendingG))]
-    #[case(ch('G'), Some(Action::MoveToBottom))]
-    #[case(ctrl('u'), Some(Action::MovePageUp))]
-    #[case(ctrl('d'), Some(Action::MovePageDown))]
     #[case(ch('r'), Some(Action::Refresh))]
     #[case(ch('?'), Some(Action::ToggleHelp))]
     #[case(ch('q'), Some(Action::Quit))]
     #[case(ctrl('c'), Some(Action::Quit))]
+    #[case::down(k(KeyCode::Down), None)]
     #[case::enter(k(KeyCode::Enter), None)]
     #[case::esc(k(KeyCode::Esc), None)]
     #[case::investigate(ch('i'), None)]

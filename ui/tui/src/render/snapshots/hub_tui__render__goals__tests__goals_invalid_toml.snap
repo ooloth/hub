@@ -4,8 +4,8 @@ expression: wide_and_narrow(goals.as_ref())
 ---
   2 Goals  4 Signals
 ╭ Goals ───────────────────────────────────────────────────────────────────────╮
-│The last refresh found that hub.toml isn't valid TOML at line 5. Hub can't    │
-│start with the file like that. Fix it, then press r.                          │
+│The last refresh found that hub.toml stops being valid TOML at line 5. Hub    │
+│can't start with the file like that. Fix it, then press r.                    │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -20,9 +20,9 @@ expression: wide_and_narrow(goals.as_ref())
   2 Goals  4 Signals
 ╭ Goals ───────────────────────────────╮
 │The last refresh found that hub.toml  │
-│isn't valid TOML at line 5. Hub can't │
-│start with the file like that. Fix it,│
-│then press r.                         │
+│stops being valid TOML at line 5. Hub │
+│can't start with the file like that.  │
+│Fix it, then press r.                 │
 │                                      │
 │                                      │
 │                                      │

@@ -2,11 +2,11 @@
 
 /// A screen with a number key of its own.
 ///
-/// The top line, the key handler and the help all read [`Self::ALL`], so a screen added here is in
+/// The top line, the key handler and the help all read [`Self::ALL`], so a screen added to it is in
 /// every one of them.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum NumberedScreen {
-    /// The epics `hub.toml` lists as goals, and their tickets.
+    /// The epics `hub.toml` lists as goals.
     Goals,
     /// Every signal, ranked.
     #[default]

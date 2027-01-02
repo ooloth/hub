@@ -337,7 +337,6 @@ impl Screen {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
     Quit,
-    /// Show the screen a number key names.
     ShowScreen(super::NumberedScreen),
     ToggleHelp,
     CloseHelp,

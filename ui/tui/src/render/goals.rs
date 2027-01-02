@@ -1,35 +1,27 @@
 //! The Goals screen: each goal `hub.toml` lists, and what has landed in it.
 
-use domain::goals::{ActiveGoal, Epic, GoalListProblem, IssueRef, IssueState, TicketStatus};
+use domain::goals::{ActiveGoal, Epic, GoalListProblem, GoalsFound, IssueRef, TicketStatus};
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, List, ListItem, Paragraph, Wrap},
 };
 
-use super::unified::{list_position_title, position_title_fits, title_style};
-use super::{dim, list_highlight};
-use crate::display::{truncate_to_width, Filter};
-use crate::state::goals_view::{GoalsFound, GoalsView};
+use super::dim;
+use super::unified::title_style;
+use crate::display::{columns, truncate_to_width, Filter};
 
-/// How to list goals, as the screen shows it when there are none.
+/// How to list goals, as the screen shows it.
 const EXAMPLE: &str = "[goals]\nactive = [\"owner/repo#123\"]";
 
-pub(crate) fn render_goals(
-    frame: &mut ratatui::Frame,
-    goals: Option<&GoalsFound>,
-    view: &GoalsView,
-    area: Rect,
-) {
+pub(crate) fn render_goals(frame: &mut ratatui::Frame, goals: Option<&GoalsFound>, area: Rect) {
     match goals {
-        Some(Ok(goals)) if !goals.is_empty() => {
-            render_rows(frame, goals, view.selected_row(goals), area);
-        }
+        Some(Ok(goals)) if !goals.is_empty() => render_rows(frame, goals, area),
         Some(Ok(_)) => render_message(
             frame,
             &format!(
-                "hub.toml lists no goals. Add the epics you're working towards under [goals], \
-                 then press r:\n\n{EXAMPLE}"
+                "The last refresh found no goals in hub.toml. Add the epics you're working \
+                 towards under [goals], then press r:\n\n{EXAMPLE}"
             ),
             area,
         ),
@@ -47,11 +39,11 @@ pub(crate) fn render_goals(
 fn problem_text(problem: &GoalListProblem) -> String {
     match problem {
         GoalListProblem::FileUnreadable { reason } => {
-            format!("The last refresh couldn't open hub.toml: {reason}. Fix it, then press r.")
+            format!("The last refresh couldn't read hub.toml: {reason}. Fix it, then press r.")
         }
         GoalListProblem::InvalidToml { line } => format!(
-            "The last refresh found that hub.toml isn't valid TOML at line {line}. Hub can't \
-             start with the file like that. Fix it, then press r."
+            "The last refresh found that hub.toml stops being valid TOML at line {line}. Hub \
+             can't start with the file like that. Fix it, then press r."
         ),
         GoalListProblem::WrongShape => format!(
             "The last refresh found no list called active under [goals] in hub.toml. Write it \
@@ -60,127 +52,139 @@ fn problem_text(problem: &GoalListProblem) -> String {
     }
 }
 
-/// One row: what it is, which issue it is, and what the screen says about it.
-struct Row {
-    title: String,
-    issue: Option<String>,
-    note: String,
+/// One goal as the screen shows it.
+enum Row {
+    /// An epic that was read: its title, which issue it is, and how far it has got.
+    Counted {
+        title: String,
+        issue: IssueRef,
+        note: String,
+    },
+    /// What `hub.toml` says and why there are no counts, run together.
+    Uncounted(String),
 }
 
 fn goal_row(goal: &ActiveGoal) -> Row {
-    let without_tickets = |note: &str| Row {
-        title: goal.listed().to_string(),
-        issue: None,
-        note: note.to_string(),
-    };
+    let uncounted = |why: &str| Row::Uncounted(format!("{} · {why}", goal.listed()));
     match goal {
-        ActiveGoal::Read(epic) => Row {
+        ActiveGoal::Read(epic) => Row::Counted {
             title: epic.title.clone(),
-            issue: Some(short_ref(&epic.issue)),
+            issue: epic.issue.clone(),
             note: epic_note(epic),
         },
         ActiveGoal::NotFound(_) => {
-            without_tickets("GitHub finds no such issue, or hub's token can't see it")
+            uncounted("GitHub finds no such issue, or hub's token can't see it")
         }
-        ActiveGoal::ReadFailed(_) => without_tickets("couldn't be read; press r to try again"),
-        ActiveGoal::JiraUnsupported(_) => without_tickets("hub can't read Jira goals yet"),
-        ActiveGoal::Unrecognized(_) => without_tickets("isn't written as owner/repo#123"),
-    }
-}
-
-/// `issue` by its repository's name alone, such as `hub#557`.
-fn short_ref(issue: &IssueRef) -> String {
-    let full = issue.to_string();
-    match full.split_once('/') {
-        Some((_owner, short)) => short.to_string(),
-        None => full,
+        ActiveGoal::ReadFailed { reason, .. } => uncounted(&format!("couldn't be read: {reason}")),
+        ActiveGoal::JiraUnsupported(_) => uncounted("hub can't read Jira goals yet"),
+        ActiveGoal::Unrecognized(_) => uncounted("isn't written as owner/repo#123"),
     }
 }
 
 /// How far an epic has got. What has landed comes beside what is open, never as a share of the
 /// whole, because a goal gains tickets as it goes and a share would fall as work got done.
 fn epic_note(epic: &Epic) -> String {
-    let landed = epic.count(TicketStatus::Landed);
-    let open = epic.count(TicketStatus::Open);
-    match (epic.state, open, epic.tickets.is_empty()) {
-        (IssueState::Closed, 0, _) => format!("closed · {landed} landed"),
-        (IssueState::Closed, open, _) => format!("closed · {landed} landed · {open} open"),
-        (IssueState::Open, _, true) => "no tickets yet".to_string(),
-        (IssueState::Open, open, false) => format!("{landed} landed · {open} open"),
-    }
-}
-
-fn render_rows(
-    frame: &mut ratatui::Frame,
-    goals: &[ActiveGoal],
-    selected: Option<usize>,
-    area: Rect,
-) {
-    let rows: Vec<Row> = goals.iter().map(goal_row).collect();
-    let style = title_style(&Filter::default(), None);
-    let left = Line::from(Span::styled(" Goals ", style));
-    let position = selected
-        .and_then(|row| list_position_title(row, rows.len()))
-        .map(|text| Line::from(Span::styled(text, style)).right_aligned())
-        .filter(|position| position_title_fits(&left, position, area.width));
-    let mut block = bordered().title(left);
-    if let Some(position) = position {
-        block = block.title(position);
-    }
-    let width = usize::from(block.inner(area).width);
-    let list = List::new(row_items(rows, width))
-        .block(block)
-        .highlight_style(list_highlight());
-    let mut state = ListState::default();
-    state.select(selected);
-    frame.render_stateful_widget(list, area, &mut state);
-}
-
-/// `rows` in columns `width` wide. A title gives way so an epic's count always shows. A row with
-/// no issue of its own is what `hub.toml` says and what is wrong with it, run together.
-fn row_items(rows: Vec<Row>, width: usize) -> Vec<ListItem<'static>> {
-    let widest = |text: fn(&Row) -> usize| {
-        rows.iter()
-            .filter(|row| row.issue.is_some())
-            .map(text)
-            .max()
-            .unwrap_or(0)
+    let tickets = epic.tickets;
+    let landed = format!("{} landed", tickets.landed);
+    let ended = |word: &str| match tickets.open {
+        0 => format!("{word} · {landed}"),
+        open => format!("{word} · {landed} · {open} open"),
     };
-    let issues = widest(|row| match &row.issue {
-        Some(issue) => issue.chars().count(),
-        None => 0,
-    });
-    let notes = widest(|row| row.note.chars().count());
-    // The issue goes when it would leave the title less than half the row.
-    let shows_issue = issues + notes + 4 <= width / 2;
+    match epic.status {
+        TicketStatus::Landed => ended("closed"),
+        TicketStatus::ClosedWithoutLanding => ended("dropped"),
+        TicketStatus::Open => {
+            match (tickets.open, tickets.landed, tickets.closed_without_landing) {
+                (0, 0, 0) => "no tickets yet".to_string(),
+                (0, 0, dropped) => format!("{dropped} dropped · none open"),
+                (open, _, _) => format!("{landed} · {open} open"),
+            }
+        }
+    }
+}
+
+fn render_rows(frame: &mut ratatui::Frame, goals: &[ActiveGoal], area: Rect) {
+    let block = bordered().title(title());
+    let inner = block.inner(area);
+    let (width, height) = (usize::from(inner.width), usize::from(inner.height));
+    let rows = goals.iter().map(goal_row).collect();
+    let items = fitted(row_items(rows, width), height);
+    frame.render_widget(List::new(items).block(block), area);
+}
+
+/// `items` in `height` lines, the last saying how many more there are when they don't all fit.
+fn fitted(items: Vec<ListItem<'static>>, height: usize) -> Vec<ListItem<'static>> {
+    if items.len() <= height {
+        return items;
+    }
+    let shown = height.saturating_sub(1);
+    let more = format!(" {} more don't fit", items.len() - shown);
+    items
+        .into_iter()
+        .take(shown)
+        .chain([ListItem::new(Span::styled(more, dim()))])
+        .collect()
+}
+
+/// How rows name their issue: the repository and the number, or less when that would leave the
+/// titles less than about half the row.
+fn issue_style(rows: &[Row], width: usize) -> fn(&IssueRef) -> String {
+    let styles: [fn(&IssueRef) -> String; 2] = [
+        |IssueRef::GitHub { repo, number }| format!("  {}#{number}", repo.repo_name()),
+        |IssueRef::GitHub { number, .. }| format!("  #{number}"),
+    ];
+    let fits = |style: &fn(&IssueRef) -> String| {
+        widest(rows, |issue, _| columns(&style(issue))) + widest(rows, |_, note| columns(note)) + 2
+            <= width / 2
+    };
+    styles.into_iter().find(fits).unwrap_or(|_| String::new())
+}
+
+/// The widest `part` of any row with counts.
+fn widest(rows: &[Row], part: impl Fn(&IssueRef, &str) -> usize) -> usize {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Counted { issue, note, .. } => Some(part(issue, note)),
+            Row::Uncounted(_) => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// `rows` in columns `width` wide. A title gives way before a count does.
+fn row_items(rows: Vec<Row>, width: usize) -> Vec<ListItem<'static>> {
+    let name = issue_style(&rows, width);
+    let issues = widest(&rows, |issue, _| columns(&name(issue)));
+    let notes = widest(&rows, |_, note| columns(note));
     rows.into_iter()
-        .map(|row| {
-            let Some(issue) = row.issue else {
-                let text = format!(" {} · {}", row.title, row.note);
-                return ListItem::new(Span::styled(truncate_to_width(&text, width), dim()));
-            };
-            let issue = if shows_issue {
-                format!("  {issue:<issues$}")
-            } else {
-                String::new()
-            };
-            let end = format!("{issue}  {:>notes$} ", row.note);
-            let room = width.saturating_sub(end.chars().count() + 1);
-            let title = truncate_to_width(&row.title, room);
-            ListItem::new(Line::from(vec![
-                Span::raw(format!(" {title:<room$}")),
-                Span::styled(end, dim()),
-            ]))
+        .map(|row| match row {
+            Row::Uncounted(text) => ListItem::new(Span::styled(
+                truncate_to_width(&format!(" {text}"), width),
+                dim(),
+            )),
+            Row::Counted { title, issue, note } => {
+                let end = format!("{:<issues$}  {note:>notes$} ", name(&issue));
+                let room = width.saturating_sub(columns(&end) + 1);
+                let title = truncate_to_width(&title, room);
+                let gap = " ".repeat(room.saturating_sub(columns(&title)));
+                ListItem::new(Line::from(vec![
+                    Span::raw(format!(" {title}{gap}")),
+                    Span::styled(end, dim()),
+                ]))
+            }
         })
         .collect()
 }
 
+fn title() -> Span<'static> {
+    Span::styled(" Goals ", title_style(&Filter::default(), None))
+}
+
 fn render_message(frame: &mut ratatui::Frame, text: &str, area: Rect) {
-    let title = Span::styled(" Goals ", title_style(&Filter::default(), None));
     frame.render_widget(
         Paragraph::new(text.to_string())
             .wrap(Wrap { trim: false })
-            .block(bordered().title(title)),
+            .block(bordered().title(title())),
         area,
     );
 }
@@ -194,21 +198,19 @@ fn bordered() -> Block<'static> {
 
 #[cfg(test)]
 mod tests {
+    use domain::goals::TicketCounts;
     use ratatui::{backend::TestBackend, Terminal};
     use rstest::rstest;
 
     use super::*;
     use crate::state::{App, NumberedScreen};
-    use crate::test_support::{epic, every_kind_of_goal};
+    use crate::test_support::{counts, epic, every_kind_of_goal};
 
-    /// The whole screen `width` wide, with `goals` as the last refresh shown found them.
+    /// The whole screen `width` wide, showing `goals`.
     fn screen(goals: Option<GoalsFound>, width: u16) -> String {
         let mut app = App::default();
         app.ui.shown = NumberedScreen::Goals;
-        if let Some(goals) = goals {
-            app.ui.goals = app.ui.goals.clone().after_refresh(&goals);
-            app.data.goals = Some(goals);
-        }
+        app.data.goals = goals;
         draw(&mut app, width)
     }
 
@@ -247,18 +249,89 @@ mod tests {
         insta::assert_snapshot!(snapshot, wide_and_narrow(goals.as_ref()));
     }
 
-    #[test]
-    fn a_long_list_scrolls_to_the_selected_goal() {
-        let goals = (1..=20)
-            .map(|n| ActiveGoal::Read(epic(n * 10, &format!("Goal {n}"), &[])))
-            .collect();
-        let mut app = App::default();
-        app.ui.shown = NumberedScreen::Goals;
-        app.data.goals = Some(Ok(goals));
-        app.ui.goals = GoalsView {
-            selected: Some(domain::goals::ListedGoal::parse("ooloth/hub#200")),
+    fn many_goals(count: u64) -> Vec<ActiveGoal> {
+        (1..=count)
+            .map(|n| ActiveGoal::Read(epic(n * 10, &format!("Goal {n}"), counts(0, 0, 0))))
+            .collect()
+    }
+
+    /// The screen these draw on is 14 rows, 10 of them inside the border.
+    #[rstest]
+    #[case::all_fit(10, "Goal 10 ")]
+    #[case::one_too_many(11, " 2 more don't fit")]
+    fn a_list_too_long_for_the_screen_says_how_many_more(#[case] goals: u64, #[case] last: &str) {
+        let screen = screen(Some(Ok(many_goals(goals))), 80);
+        let row = screen.lines().nth(11).unwrap();
+        assert!(row.contains(last), "{screen}");
+    }
+
+    #[rstest]
+    #[case::no_tickets(TicketStatus::Open, counts(0, 0, 0), "no tickets yet")]
+    #[case::some_of_each(TicketStatus::Open, counts(2, 1, 1), "1 landed · 2 open")]
+    #[case::none_left(TicketStatus::Open, counts(0, 3, 1), "3 landed · 0 open")]
+    #[case::every_ticket_dropped(TicketStatus::Open, counts(0, 0, 3), "3 dropped · none open")]
+    #[case::closed(TicketStatus::Landed, counts(0, 3, 0), "closed · 3 landed")]
+    #[case::closed_with_work_left(
+        TicketStatus::Landed,
+        counts(2, 3, 0),
+        "closed · 3 landed · 2 open"
+    )]
+    #[case::closed_with_no_tickets(TicketStatus::Landed, counts(0, 0, 0), "closed · 0 landed")]
+    #[case::dropped(
+        TicketStatus::ClosedWithoutLanding,
+        counts(0, 2, 1),
+        "dropped · 2 landed"
+    )]
+    fn an_epic_says_how_far_it_has_got(
+        #[case] status: TicketStatus,
+        #[case] tickets: TicketCounts,
+        #[case] note: &str,
+    ) {
+        let epic = Epic {
+            status,
+            ..epic(1, "a goal", tickets)
         };
-        insta::assert_snapshot!(draw(&mut app, 80));
+        assert_eq!(epic_note(&epic), note);
+    }
+
+    /// A row of goals, one of them in a repository whose name is long.
+    fn beside_a_long_name(title: &str) -> Vec<ActiveGoal> {
+        let long = Epic {
+            issue: "org/customer-portal-frontend#305".parse().unwrap(),
+            ..epic(1, "Elsewhere", counts(1, 1, 0))
+        };
+        vec![
+            ActiveGoal::Read(epic(557, title, counts(1, 1, 0))),
+            ActiveGoal::Read(long),
+        ]
+    }
+
+    #[rstest]
+    #[case::room_for_both(120, "hub#557", "customer-portal-frontend#305")]
+    #[case::room_for_the_number(80, "  #557", "  #305")]
+    fn every_row_keeps_its_number_beside_a_long_repository_name(
+        #[case] width: u16,
+        #[case] first: &str,
+        #[case] second: &str,
+    ) {
+        let screen = screen(Some(Ok(beside_a_long_name("Plain"))), width);
+        let rows: Vec<&str> = screen.lines().skip(2).take(2).collect();
+        assert!(rows[0].contains(first), "{screen}");
+        assert!(rows[1].contains(second), "{screen}");
+    }
+
+    #[rstest]
+    #[case::emoji("🚀🚀🚀🚀🚀🚀 Launch the site")]
+    #[case::longer_than_the_row(
+        "日本語の長い題名がここに入りますので切り取られるはずです日本語の長い題名"
+    )]
+    fn a_title_of_wide_characters_leaves_the_counts_whole(#[case] title: &str) {
+        let screen = screen(
+            Some(Ok(vec![ActiveGoal::Read(epic(1, title, counts(12, 0, 0)))])),
+            60,
+        );
+        let row = screen.lines().nth(2).unwrap();
+        assert!(row.ends_with("0 landed · 12 open │"), "{screen}");
     }
 
     #[test]

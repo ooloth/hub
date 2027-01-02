@@ -3,8 +3,7 @@
 use anyhow::{Context, Result};
 use workflows::status::{Refresh, StatusParams};
 
-/// What a refresh needs from `config`: every credential, repository and environment it asks,
-/// and the function that reads the goals list.
+/// What a refresh needs from `config`.
 pub(crate) fn params(config: &config::Config) -> StatusParams {
     StatusParams {
         read_goals_list: config::goals::read,

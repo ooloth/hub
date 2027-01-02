@@ -3,7 +3,8 @@ query($owner: String!, $name: String!, $number: Int!) {
     issue(number: $number) {
       title
       state
-      # GitHub allows at most 100 sub-issues under one issue, so one page holds them all.
+      stateReason
+      # One page holds every sub-issue (docs/constraints.md).
       subIssues(first: 100) {
         totalCount
         nodes { number state stateReason }

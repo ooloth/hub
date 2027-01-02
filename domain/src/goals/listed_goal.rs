@@ -10,7 +10,7 @@ pub enum ListedGoal {
     GitHub(IssueRef),
     /// A Jira issue, such as `PROJ-12`, which hub can't read as a goal yet.
     Jira(JiraIssueKey),
-    /// Anything else, as it is written.
+    /// Anything else: a string as written, or another value as TOML prints it.
     Unrecognized(String),
 }
 
@@ -44,14 +44,14 @@ impl std::fmt::Display for ListedGoal {
 /// cache and the screen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GoalListProblem {
-    /// The file could not be opened.
+    /// The file could not be read.
     FileUnreadable {
-        /// Why, in the operating system's words.
+        /// Why, as the failed read said.
         reason: String,
     },
     /// The file is not valid TOML.
     InvalidToml {
-        /// The first line that is wrong, counted from 1.
+        /// Where the parser stopped, counted from 1. The mistake can be on an earlier line.
         line: usize,
     },
     /// `[goals]` is not a table with a list called `active`.

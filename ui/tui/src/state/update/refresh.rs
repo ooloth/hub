@@ -3,6 +3,7 @@ use chrono::Utc;
 use workflows::freshness::{classify, RefreshOutcome};
 use workflows::status::{Refresh, SCHEMA_VERSION};
 
+use super::goals::goals_after_outage;
 use crate::display::{build_unified, flatten};
 use crate::state::{App, Effect, RefreshState, Screen};
 
@@ -35,10 +36,9 @@ pub(super) fn refresh_screen_in_place(
     }
 }
 
-/// Shows everything in `report`, and returns the names of the sources that failed, for the caller
-/// to show as the state of its own refresh. Startup, a refresh whose signals are shown and a read of
-/// the database all come through here, and it names every field, so one added to the report can't be
-/// missed by any of them.
+/// Shows everything in `report`, and returns the names of the sources that failed, which the
+/// caller shows or drops. It names every field, so one added to the report can't be missed by
+/// startup, a refresh or a read of the database.
 pub(crate) fn take_in_report(
     app: &mut App,
     report: workflows::status::StatusReport,
@@ -60,7 +60,7 @@ pub(crate) fn take_in_report(
             &app.data.auto_review.dispositions,
         )
     });
-    app.show_goals(goals);
+    app.data.goals = Some(goals);
     errors
 }
 
@@ -78,7 +78,7 @@ pub(super) fn apply_report(
 }
 
 /// Shows a refresh and caches it, unless it came back with nothing worth caching. Then the
-/// earlier signals and their time stay on screen, and only the failed sources are named.
+/// earlier signals and their time stay on screen.
 pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effect>> {
     // `classify` drops the report when the refresh keeps the earlier signals, and what the author
     // check found holds either way.
@@ -92,14 +92,7 @@ pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effec
         }
         RefreshOutcome::NothingRefreshed { sources } => {
             app.data.unknown_authors = unknown_authors;
-            // This refresh brought no signals and a source failed, which on a device with open
-            // issues means GitHub is out, so the goals already on screen stay. Whether the list
-            // itself can be read is true whether or not GitHub answered, so a problem with it, or
-            // the end of one, always shows.
-            match (&app.data.goals, &goals) {
-                (Some(Ok(_)), Ok(_)) => {}
-                (None | Some(Err(_)), Ok(_)) | (_, Err(_)) => app.show_goals(goals),
-            }
+            app.data.goals = Some(goals_after_outage(app.data.goals.as_ref(), goals));
             app.data.refresh_state = RefreshState::Partial(
                 sources
                     .failed()

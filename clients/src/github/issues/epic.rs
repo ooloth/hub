@@ -1,7 +1,7 @@
 //! One epic `hub.toml` lists as a goal, with every sub-issue directly under it, open and closed.
 //!
-//! The open-issues read can't serve goals: it stops returning an epic once it closes, and says
-//! nothing about closed sub-issues.
+//! The open-issues read can't serve goals: it returns no closed epic, and doesn't say whether a
+//! closed sub-issue landed.
 
 use anyhow::{bail, ensure, Context, Result};
 use domain::goals::{Epic, EpicLookup, IssueRef, TicketStatus};
@@ -26,6 +26,9 @@ struct WireRepository {
 struct WireEpic {
     title: String,
     state: WireIssueState,
+    /// Why it was closed. A string, so a reason hub doesn't know fails the read by name.
+    #[serde(rename = "stateReason")]
+    state_reason: Option<String>,
     #[serde(rename = "subIssues")]
     sub_issues: WireSubIssues,
 }
@@ -42,7 +45,7 @@ struct WireSubIssues {
 struct WireTicket {
     number: u64,
     state: WireIssueState,
-    /// Why it was closed. A string, so a reason hub doesn't know fails the read by name.
+    /// As for the epic itself.
     #[serde(rename = "stateReason")]
     state_reason: Option<String>,
 }
@@ -59,7 +62,7 @@ pub struct EpicRead {
 /// The epic `issue` names, or that GitHub finds no such issue.
 ///
 /// # Errors
-/// Returns an error if GitHub can't be reached or refuses the request, if it gives no issue
+/// Returns an error, which doesn't name `issue`, if GitHub can't be reached or refuses the request, if it gives no issue
 /// without saying there is none, or if hub can't tell every ticket and what became of it from the
 /// answer. A goal then never shows too few tickets, or calls one landed, on a guess.
 pub async fn epic(token: &str, issue: &IssueRef) -> Result<EpicRead> {
@@ -81,14 +84,17 @@ async fn epic_from(base: &str, token: &str, issue: &IssueRef) -> Result<EpicRead
             "variables": { "owner": owner, "name": name, "number": number },
         }),
     )
-    .await
-    .with_context(|| format!("failed to read {issue}"))?;
+    .await?;
     to_epic_read(issue, answer)
 }
 
 fn to_epic_read(issue: &IssueRef, answer: GraphQlAnswer<WireData>) -> Result<EpicRead> {
     let only_not_found = answer.says_only_not_found();
     let messages: Vec<String> = answer.errors.iter().map(|e| e.message.clone()).collect();
+    let said = || match messages.as_slice() {
+        [] => String::new(),
+        messages => format!(": {}", messages.join("; ")),
+    };
     let found = answer
         .data
         .and_then(|data| data.repository)
@@ -101,51 +107,55 @@ fn to_epic_read(issue: &IssueRef, answer: GraphQlAnswer<WireData>) -> Result<Epi
             });
         }
         bail!(
-            "GitHub gave no issue for {issue} without saying there is none: {}",
-            messages.join("; ")
+            "GitHub sent no issue and didn't say it doesn't exist{}",
+            said()
         );
     };
     let WireSubIssues { total_count, nodes } = wire.sub_issues;
     let tickets: Vec<TicketStatus> = nodes
         .into_iter()
         .flatten()
-        .map(|ticket| status(issue, &ticket))
+        .map(|ticket| {
+            status(&ticket.state, ticket.state_reason.as_deref())
+                .with_context(|| format!("can't tell what became of ticket #{}", ticket.number))
+        })
         .collect::<Result<_>>()?;
     ensure!(
         tickets.len() == total_count,
-        "GitHub gave {} of the {total_count} tickets under {issue}: {}",
+        "GitHub gave {} of its {total_count} tickets{}",
         tickets.len(),
-        messages.join("; ")
+        said()
     );
     Ok(EpicRead {
         lookup: EpicLookup::Found(Epic {
             issue: issue.clone(),
             title: wire.title,
-            state: wire.state.into(),
-            tickets,
+            status: status(&wire.state, wire.state_reason.as_deref())
+                .context("can't tell what became of the epic")?,
+            tickets: tickets.into_iter().collect(),
         }),
         errors_beside: messages,
     })
 }
 
-/// What became of `ticket`, which sits under `epic`.
-fn status(epic: &IssueRef, ticket: &WireTicket) -> Result<TicketStatus> {
-    match (&ticket.state, ticket.state_reason.as_deref()) {
+/// What became of an issue in `state`, closed for `reason`.
+fn status(state: &WireIssueState, reason: Option<&str>) -> Result<TicketStatus> {
+    match (state, reason) {
         (WireIssueState::Open, _) => Ok(TicketStatus::Open),
         (WireIssueState::Closed, Some("COMPLETED")) => Ok(TicketStatus::Landed),
         (WireIssueState::Closed, Some("NOT_PLANNED" | "DUPLICATE")) => {
             Ok(TicketStatus::ClosedWithoutLanding)
         }
-        (WireIssueState::Closed, reason) => bail!(
-            "GitHub closed #{}, under {epic}, for a reason hub doesn't know: {reason:?}",
-            ticket.number
-        ),
+        (WireIssueState::Closed, Some(reason)) => {
+            bail!("GitHub closed it for a reason hub doesn't know: {reason}")
+        }
+        (WireIssueState::Closed, None) => bail!("GitHub closed it and gave no reason"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use domain::goals::IssueState;
+    use domain::goals::TicketCounts;
     use rstest::rstest;
     use serde_json::{json, Value};
     use wiremock::matchers::{method, path};
@@ -195,7 +205,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_epic_github_sent_says_what_became_of_every_ticket_in_its_order() {
+    async fn an_epic_github_sent_counts_what_became_of_every_ticket() {
         let epic = found(read_body(real_answer()).await);
 
         assert_eq!(epic.issue, listed());
@@ -204,19 +214,15 @@ mod tests {
             "{}",
             epic.title
         );
-        assert_eq!(epic.state, IssueState::Open);
-        // #402, #389 and #405.
+        assert_eq!(epic.status, TicketStatus::Open);
         assert_eq!(
-            epic.tickets[..3],
-            [
-                TicketStatus::Landed,
-                TicketStatus::Open,
-                TicketStatus::Landed
-            ]
+            epic.tickets,
+            TicketCounts {
+                open: 14,
+                landed: 9,
+                closed_without_landing: 1,
+            }
         );
-        assert_eq!(epic.count(TicketStatus::Open), 14);
-        assert_eq!(epic.count(TicketStatus::Landed), 9);
-        assert_eq!(epic.count(TicketStatus::ClosedWithoutLanding), 1);
     }
 
     #[tokio::test]
@@ -229,31 +235,27 @@ mod tests {
     }
 
     #[rstest]
-    #[case::completed("COMPLETED", TicketStatus::Landed)]
-    #[case::not_planned("NOT_PLANNED", TicketStatus::ClosedWithoutLanding)]
-    #[case::duplicate("DUPLICATE", TicketStatus::ClosedWithoutLanding)]
+    #[case::completed("CLOSED", json!("COMPLETED"), TicketStatus::Landed)]
+    #[case::not_planned("CLOSED", json!("NOT_PLANNED"), TicketStatus::ClosedWithoutLanding)]
+    #[case::duplicate("CLOSED", json!("DUPLICATE"), TicketStatus::ClosedWithoutLanding)]
+    #[case::open("OPEN", Value::Null, TicketStatus::Open)]
+    #[case::reopened("OPEN", json!("REOPENED"), TicketStatus::Open)]
     #[tokio::test]
-    async fn only_a_ticket_closed_as_completed_has_landed(
-        #[case] reason: &str,
+    async fn an_issue_has_landed_only_when_closed_as_completed(
+        #[case] state: &str,
+        #[case] reason: Value,
         #[case] status: TicketStatus,
     ) {
-        let answer = with_first_ticket(|ticket| {
-            ticket["state"] = json!("CLOSED");
-            ticket["stateReason"] = json!(reason);
-        });
-        assert_eq!(found(read_body(answer).await).tickets[0], status);
-    }
+        let mut answer = real_answer();
+        let epic = &mut answer["data"]["repository"]["issue"];
+        epic["state"] = json!(state);
+        epic["stateReason"] = reason.clone();
+        epic["subIssues"] = json!({ "totalCount": 1, "nodes": [{ "number": 1, "state": state, "stateReason": reason }] });
 
-    #[tokio::test]
-    async fn a_reopened_ticket_is_open() {
-        let answer = with_first_ticket(|ticket| {
-            ticket["state"] = json!("OPEN");
-            ticket["stateReason"] = json!("REOPENED");
-        });
-        assert_eq!(
-            found(read_body(answer).await).tickets[0],
-            TicketStatus::Open
-        );
+        let epic = found(read_body(answer).await);
+
+        assert_eq!(epic.status, status);
+        assert_eq!(epic.tickets, TicketCounts::from_iter([status]));
     }
 
     #[rstest]
@@ -277,31 +279,31 @@ mod tests {
     }
 
     #[rstest]
-    #[case::nothing_without_an_error(json!({ "data": { "repository": { "issue": null } } }), "without saying there is none")]
+    #[case::nothing_without_an_error(json!({ "data": { "repository": { "issue": null } } }), "GitHub sent no issue and didn't say it doesn't exist")]
     #[case::a_refusal(json!({
         "data": { "repository": null },
         "errors": [{ "type": "FORBIDDEN", "message": "Resource not accessible" }]
-    }), "Resource not accessible")]
+    }), "GitHub sent no issue and didn't say it doesn't exist: Resource not accessible")]
     #[case::a_refusal_beside_not_found(json!({
         "data": { "repository": null },
         "errors": [{ "type": "NOT_FOUND", "message": "no" }, { "type": "FORBIDDEN", "message": "SSO" }]
-    }), "SSO")]
-    #[case::a_withheld_ticket(with_first_ticket(|ticket| *ticket = Value::Null), "gave 23 of the 24 tickets")]
+    }), "GitHub sent no issue and didn't say it doesn't exist: no; SSO")]
+    #[case::a_withheld_ticket(with_first_ticket(|ticket| *ticket = Value::Null), "GitHub gave 23 of its 24 tickets")]
     #[case::an_unknown_close_reason(with_first_ticket(|ticket| {
         ticket["state"] = json!("CLOSED");
         ticket["stateReason"] = json!("ABANDONED");
-    }), "ABANDONED")]
+    }), "can't tell what became of ticket #402: GitHub closed it for a reason hub doesn't know: ABANDONED")]
     #[case::no_close_reason(with_first_ticket(|ticket| {
         ticket["state"] = json!("CLOSED");
         ticket["stateReason"] = Value::Null;
-    }), "a reason hub doesn't know")]
+    }), "can't tell what became of ticket #402: GitHub closed it and gave no reason")]
     #[tokio::test]
     async fn an_answer_hub_cannot_read_whole_fails_saying_why(
         #[case] answer: Value,
         #[case] why: &str,
     ) {
         let error = format!("{:#}", read_body(answer).await.unwrap_err());
-        assert!(error.contains(why), "{error}");
+        assert_eq!(error, why);
     }
 
     #[tokio::test]
@@ -309,14 +311,13 @@ mod tests {
         let mut answer = real_answer();
         answer["data"]["repository"]["issue"]["subIssues"]["totalCount"] = json!(25);
         let error = format!("{:#}", read_body(answer).await.unwrap_err());
-        assert!(error.contains("gave 24 of the 25 tickets"), "{error}");
+        assert!(error.contains("gave 24 of its 25 tickets"), "{error}");
     }
 
     #[tokio::test]
-    async fn a_server_error_fails_the_read_naming_the_goal() {
+    async fn a_server_error_fails_the_read() {
         let (read, _) = read(ResponseTemplate::new(502)).await;
         let error = format!("{:#}", read.unwrap_err());
-        assert!(error.contains("ooloth/dotfiles#409"), "{error}");
         assert!(error.contains("502"), "{error}");
     }
 
@@ -326,6 +327,6 @@ mod tests {
         answer["errors"] = json!([{ "type": "INTERNAL", "message": "something else broke" }]);
         let read = read_body(answer).await.unwrap();
         assert_eq!(read.errors_beside, ["something else broke"]);
-        assert_eq!(found(Ok(read)).tickets.len(), 24);
+        assert_eq!(found(Ok(read)).tickets.open, 14);
     }
 }

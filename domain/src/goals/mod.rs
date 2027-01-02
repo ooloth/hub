@@ -1,11 +1,11 @@
 //! Goals: an issue that heads a tree of open sub-issues hub reads, the open issues under it, and
 //! which of them can start.
 //!
-//! A tracker's client reads its issues' places in the tracker into [`Relations`], and goals are
-//! built from those alone, so the rules hold the same for any tracker whose client does.
+//! A tracker's client reads its issues' places in the tracker into [`Relations`], and [`find`] builds
+//! these goals from those alone, so the rules hold the same for any tracker whose client does.
 //!
 //! An [`ActiveGoal`] is what a refresh found for one entry of the goals list in `hub.toml`, a
-//! [`ListedGoal`]: an [`Epic`] with what became of each ticket under it, or why there is none.
+//! [`ListedGoal`]: an [`Epic`] with how many of its tickets landed, or why there is none.
 
 mod active_goal;
 mod epic;
@@ -16,8 +16,8 @@ mod listed_goal;
 mod relations;
 mod tracked_issue;
 
-pub use active_goal::ActiveGoal;
-pub use epic::{Epic, EpicLookup, TicketStatus};
+pub use active_goal::{ActiveGoal, GoalsFound};
+pub use epic::{Epic, EpicLookup, TicketCounts, TicketStatus};
 pub use find::find;
 pub use goal::{Goals, OpenIssue, Readiness};
 pub use issue_ref::IssueRef;

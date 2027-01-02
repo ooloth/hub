@@ -1,8 +1,7 @@
 //! The goals list, from `[goals] active` in `hub.toml`.
 //!
-//! It is read apart from the rest of the file, each time it is asked for, and [`crate::Config`]
-//! doesn't hold it: every refresh reads it as it starts, so a change needs no restart, and an
-//! entry or a table written wrongly can't stop hub starting. Only a file that isn't TOML does.
+//! It is read apart from the rest of the file, and [`crate::Config`] doesn't hold it, so a refresh
+//! can read it again and a mistake in it that is still valid TOML can't stop hub starting.
 
 use domain::goals::{GoalListProblem, ListedGoal};
 
@@ -17,7 +16,6 @@ pub fn read() -> Result<Vec<ListedGoal>, GoalListProblem> {
     read_from("hub.toml")
 }
 
-/// Reads the goals listed in the file at `path`, as [`read`] does.
 fn read_from(path: &str) -> Result<Vec<ListedGoal>, GoalListProblem> {
     let content =
         std::fs::read_to_string(path).map_err(|error| GoalListProblem::FileUnreadable {
@@ -26,7 +24,6 @@ fn read_from(path: &str) -> Result<Vec<ListedGoal>, GoalListProblem> {
     listed(&content)
 }
 
-/// The goals listed in `content`, the text of a `hub.toml`.
 fn listed(content: &str) -> Result<Vec<ListedGoal>, GoalListProblem> {
     let file: toml::Table = content
         .parse()
@@ -37,6 +34,7 @@ fn listed(content: &str) -> Result<Vec<ListedGoal>, GoalListProblem> {
     let Some(entries) = table.get("active").and_then(toml::Value::as_array) else {
         return Err(GoalListProblem::WrongShape);
     };
+    // Compares every entry with every earlier one, which a list written by hand is short enough for.
     let mut goals = Vec::new();
     for entry in entries {
         let goal = match entry {

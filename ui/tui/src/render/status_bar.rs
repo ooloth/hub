@@ -238,6 +238,17 @@ pub(crate) fn right_status_text(
 }
 
 /// What the refresh is doing, with no profile in it.
+/// The first two of `failed` by name and the rest as a count, so an outage that fails many leaves
+/// room for the warnings after it.
+fn named_sources(failed: &[String]) -> String {
+    match failed {
+        [first, second, rest @ ..] if !rest.is_empty() => {
+            format!("{first}, {second} and {} more", rest.len())
+        }
+        _ => failed.join(", "),
+    }
+}
+
 fn refresh_status_text(
     state: &RefreshState,
     last_updated: Option<chrono::DateTime<Utc>>,
@@ -258,7 +269,7 @@ fn refresh_status_text(
                 Some(updated) => age_str(updated),
                 None => "unknown".to_string(),
             };
-            let sources = failed_sources.join(", ");
+            let sources = named_sources(failed_sources);
             format!("! {sources} failed (updated {time_str})")
         }
         RefreshState::Failed(err) => format!("refresh failed: {err}"),

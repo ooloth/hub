@@ -26,3 +26,30 @@ pub(crate) fn render_screens_line(frame: &mut ratatui::Frame, showing: NumberedS
         .collect();
     frame.render_widget(Line::from(spans), area);
 }
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{backend::TestBackend, Terminal};
+    use rstest::rstest;
+
+    use super::*;
+
+    #[rstest]
+    #[case(NumberedScreen::Goals, "2 Goals")]
+    #[case(NumberedScreen::Signals, "4 Signals")]
+    fn only_the_screen_showing_is_marked(#[case] showing: NumberedScreen, #[case] marked: &str) {
+        let mut terminal = Terminal::new(TestBackend::new(40, 1)).unwrap();
+        let _ = terminal
+            .draw(|frame| render_screens_line(frame, showing, frame.area()))
+            .unwrap();
+        let underlined: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .filter(|cell| cell.modifier.contains(Modifier::UNDERLINED))
+            .map(ratatui::buffer::Cell::symbol)
+            .collect();
+        assert_eq!(underlined, marked);
+    }
+}

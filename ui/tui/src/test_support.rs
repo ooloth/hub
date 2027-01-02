@@ -414,40 +414,52 @@ pub(crate) fn hub_ref(number: u64) -> domain::goals::IssueRef {
     }
 }
 
-/// The open epic `ooloth/hub#<number>` called `title`, whose tickets are `tickets`.
+/// The open epic `ooloth/hub#<number>` called `title`, with `tickets`.
 pub(crate) fn epic(
     number: u64,
     title: &str,
-    tickets: &[domain::goals::TicketStatus],
+    tickets: domain::goals::TicketCounts,
 ) -> domain::goals::Epic {
     domain::goals::Epic {
         issue: hub_ref(number),
         title: title.to_string(),
-        state: domain::goals::IssueState::Open,
-        tickets: tickets.to_vec(),
+        status: domain::goals::TicketStatus::Open,
+        tickets,
+    }
+}
+
+pub(crate) const fn counts(
+    open: usize,
+    landed: usize,
+    closed_without_landing: usize,
+) -> domain::goals::TicketCounts {
+    domain::goals::TicketCounts {
+        open,
+        landed,
+        closed_without_landing,
     }
 }
 
 /// One goal of every kind: an epic with work left, one closed with none, one with no tickets, and
 /// each reason a goal can have none to show.
 pub(crate) fn every_kind_of_goal() -> Vec<domain::goals::ActiveGoal> {
-    use domain::goals::{ActiveGoal, Epic, IssueState, TicketStatus};
-    let open = TicketStatus::Open;
-    let landed = TicketStatus::Landed;
-    let dropped = TicketStatus::ClosedWithoutLanding;
+    use domain::goals::{ActiveGoal, Epic, TicketStatus};
     vec![
         ActiveGoal::Read(epic(
             557,
             "My active goal always has its next ticket ready for me",
-            &[open, open, landed, dropped],
+            counts(2, 1, 1),
         )),
         ActiveGoal::Read(Epic {
-            state: IssueState::Closed,
-            ..epic(327, "Notice when it's my turn", &[landed, landed])
+            status: TicketStatus::Landed,
+            ..epic(327, "Notice when it's my turn", counts(0, 2, 0))
         }),
-        ActiveGoal::Read(epic(600, "Nobody has broken this down", &[])),
+        ActiveGoal::Read(epic(600, "Nobody has broken this down", counts(0, 0, 0))),
         ActiveGoal::NotFound(hub_ref(9999)),
-        ActiveGoal::ReadFailed(hub_ref(525)),
+        ActiveGoal::ReadFailed {
+            issue: hub_ref(525),
+            reason: "did not answer within 20s".to_string(),
+        },
         ActiveGoal::JiraUnsupported(domain::JiraIssueKey::parse("PROJ-12").unwrap()),
         ActiveGoal::Unrecognized("hub 557".to_string()),
     ]

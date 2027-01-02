@@ -84,7 +84,15 @@ impl App {
     }
 
     fn handle_navigation(&mut self, action: Action) -> Vec<Effect> {
-        self.move_selection(action);
+        match action {
+            Action::MoveUp => self.move_up(),
+            Action::MoveDown => self.move_down(),
+            Action::MoveToTop => self.move_to_top(),
+            Action::MoveToBottom => self.move_to_bottom(),
+            Action::MovePageUp => self.move_page_up(),
+            Action::MovePageDown => self.move_page_down(),
+            _ => unreachable!(),
+        }
         self.reset_detail_scroll();
         vec![]
     }

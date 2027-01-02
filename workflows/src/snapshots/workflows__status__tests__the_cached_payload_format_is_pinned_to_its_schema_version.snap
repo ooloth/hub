@@ -36,12 +36,12 @@ expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payl
                 "repo": "owner/repo"
               }
             },
-            "state": "Closed",
-            "tickets": [
-              "Open",
-              "Landed",
-              "ClosedWithoutLanding"
-            ],
+            "status": "Landed",
+            "tickets": {
+              "closed_without_landing": 3,
+              "landed": 2,
+              "open": 1
+            },
             "title": "an epic"
           }
         },
@@ -55,10 +55,13 @@ expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payl
         },
         {
           "ReadFailed": {
-            "GitHub": {
-              "number": 31,
-              "repo": "owner/repo"
-            }
+            "issue": {
+              "GitHub": {
+                "number": 31,
+                "repo": "owner/repo"
+              }
+            },
+            "reason": "401"
           }
         },
         {

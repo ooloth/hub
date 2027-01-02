@@ -139,8 +139,7 @@ fn screens_keybind() -> (String, String) {
     )
 }
 
-/// The help on Signals.
-pub(crate) fn list_keybinds() -> Vec<(String, String)> {
+pub(crate) fn signals_keybinds() -> Vec<(String, String)> {
     std::iter::once(screens_keybind())
         .chain(
             KEYBINDS_LIST
@@ -152,9 +151,9 @@ pub(crate) fn list_keybinds() -> Vec<(String, String)> {
 
 /// The help on Goals: the rows of Signals' help for the keys both screens have.
 pub(crate) fn goals_keybinds() -> Vec<(String, String)> {
-    const SHARED: [&str; 6] = ["?", "k / j", "gg / G", "Ctrl-u / Ctrl-d", "r", "q / Ctrl-C"];
+    const SHARED: [&str; 3] = ["?", "r", "q / Ctrl-C"];
     let (numbers, _) = screens_keybind();
-    list_keybinds()
+    signals_keybinds()
         .into_iter()
         .filter(|(keys, _)| *keys == numbers || SHARED.contains(&keys.as_str()))
         .collect()

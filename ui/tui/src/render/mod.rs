@@ -39,7 +39,7 @@ pub(crate) fn render(frame: &mut ratatui::Frame, app: &mut App) {
     screens_line::render_screens_line(frame, app.ui.shown, screens_area);
     match app.ui.shown {
         NumberedScreen::Goals => {
-            goals::render_goals(frame, app.data.goals.as_ref(), &app.ui.goals, content_area);
+            goals::render_goals(frame, app.data.goals.as_ref(), content_area);
         }
         NumberedScreen::Signals => render_signals(frame, app, content_area),
     }
@@ -168,7 +168,7 @@ fn render_status_bar_left(frame: &mut ratatui::Frame, app: &App, bar_left: ratat
 
 /// The style the status bar draws its keys in: the list title's, so the keys
 /// change colour with the border when a filter or a query is active. The merge
-/// screen and Goals have no filter, so its keys take the unfiltered title's style.
+/// screen and Goals have no filter, so their keys take the unfiltered title's style.
 fn status_bar_key_style(app: &App) -> Style {
     let filter = match (app.ui.shown, &app.ui.screen) {
         (NumberedScreen::Signals, Screen::UnifiedList { filter, .. }) => filter.clone(),
@@ -182,7 +182,7 @@ fn status_bar_key_style(app: &App) -> Style {
 fn render_help_popup(frame: &mut ratatui::Frame, app: &App) {
     let keybinds = match (app.ui.shown, &app.ui.screen) {
         (NumberedScreen::Goals, _) => shared::goals_keybinds(),
-        (NumberedScreen::Signals, Screen::UnifiedList { .. }) => shared::list_keybinds(),
+        (NumberedScreen::Signals, Screen::UnifiedList { .. }) => shared::signals_keybinds(),
         (NumberedScreen::Signals, Screen::MergingPr { .. }) => KEYBINDS_MERGE_CONFIRM
             .iter()
             .map(|(keys, does)| ((*keys).to_string(), (*does).to_string()))
@@ -825,6 +825,11 @@ mod tests {
         RefreshState::Partial(vec!["media".to_string(), "linear issues".to_string()]),
         Some(chrono::Duration::minutes(2)),
         "! media, linear issues failed (updated 2m ago)"
+    )]
+    #[case::partial_many_sources(
+        RefreshState::Partial(["media", "linear issues", "loki", "github prs"].map(String::from).to_vec()),
+        None,
+        "! media, linear issues and 2 more failed (updated unknown)"
     )]
     fn right_status_describes_the_refresh_and_when_it_last_updated(
         #[case] state: RefreshState,

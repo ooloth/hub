@@ -1,5 +1,4 @@
 pub(crate) mod app;
-pub(crate) mod goals_view;
 pub(crate) mod key_launch;
 pub(crate) mod numbered_screen;
 pub(crate) mod types;

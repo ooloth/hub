@@ -85,10 +85,11 @@
       "type": "object",
       "description": "The epics you're working towards, which the Goals screen shows. hub reads this list again at every refresh, so a change needs no restart.",
       "additionalProperties": false,
+      "required": ["active"],
       "properties": {
         "active": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": { "type": "string", "pattern": "^[^/\\s#]+/[^/\\s#]+#[1-9][0-9]*$" },
           "description": "Each epic as GitHub writes it, such as 'owner/repo#123', in the order the screen shows them. An entry hub can't use says why on its row."
         }
       }

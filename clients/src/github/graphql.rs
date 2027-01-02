@@ -36,7 +36,7 @@ pub(super) struct GraphQlError {
 
 impl GraphQlError {
     /// Whether GitHub says that what the query named doesn't exist, or that the token can't see it.
-    pub(super) fn is_not_found(&self) -> bool {
+    fn is_not_found(&self) -> bool {
         self.kind.as_deref() == Some("NOT_FOUND")
     }
 }

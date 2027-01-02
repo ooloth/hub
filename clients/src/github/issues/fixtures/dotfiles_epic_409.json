@@ -4,6 +4,7 @@
       "issue": {
         "title": "A review costs only what its findings are worth, and design problems are caught before code",
         "state": "OPEN",
+        "stateReason": null,
         "subIssues": {
           "totalCount": 24,
           "nodes": [
