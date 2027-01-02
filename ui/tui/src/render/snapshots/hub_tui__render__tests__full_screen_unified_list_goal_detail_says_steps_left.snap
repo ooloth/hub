@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ─────────────────────────────────────────────────────────────────────────────────────────────────────────── 6/11 ╮
 │Issue  │ Document the runtime tree #10                                                                        hub · 2d│
 │Issue  └ Rename a parameter #9                                                                                hub · 2d│
@@ -10,7 +11,6 @@ expression: screen_text(&buf)
 ╭ Notice when it's my turn ───────────────────────────────────────────────────────────────────────── ooloth/hub · #327 ╮
 │                                                                                                                      │
 │The body of #327.                                                                                                     │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

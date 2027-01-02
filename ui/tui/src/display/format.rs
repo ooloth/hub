@@ -57,22 +57,27 @@ pub(crate) fn format_age_short(d: chrono::Duration) -> String {
 }
 
 pub(crate) fn truncate_to_width(s: &str, w: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-
-    if chars.len() <= w {
+    if columns(s) <= w {
         return s.to_string();
     }
-
     if w == 0 {
         return String::new();
     }
+    let mut kept = String::new();
+    let mut used = 0;
+    for character in s.chars() {
+        used += columns(&character.to_string());
+        if used >= w {
+            break;
+        }
+        kept.push(character);
+    }
+    kept + "…"
+}
 
-    chars
-        .get(..w.saturating_sub(1))
-        .unwrap_or_default()
-        .iter()
-        .collect::<String>()
-        + "…"
+/// How many columns a terminal draws `text` in, where an emoji takes two.
+pub(crate) fn columns(text: &str) -> usize {
+    ratatui::text::Span::raw(text).width()
 }
 
 /// Each of `texts` as a row part of its own.

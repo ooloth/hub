@@ -2,9 +2,10 @@
 
 ## The invariant
 
-A source that checks `hub.toml` rather than fetching signals, such as the `github pr authors`
-check, is named neither among the sources that answered nor among those that failed when GitHub
-answers it, whatever it found.
+A source that checks `hub.toml` rather than fetching signals, such as `github pr authors`, is named
+neither among the sources that answered nor among those that failed when its check completes,
+whatever it found. The read of a goal `hub.toml` lists counts the same way once GitHub gives the
+whole epic or says there is none.
 
 ## Why it must hold
 
@@ -34,9 +35,16 @@ failed: that is an outage like any other.
   it to neither list.
   `a_check_that_answers_leaves_an_outage_of_every_source_with_none_answered` checks that a check
   naming an unknown author beside a failed source leaves no source answered.
+- A goal that hub read in full, or that GitHub says doesn't exist, is named in neither list. A goal
+  whose read failed is named as failed, including when GitHub's answer was incomplete or hub
+  couldn't interpret it. `goals_that_were_read_leave_an_outage_of_every_source_with_none_answered`
+  checks that a goal read in full counts as no answer, and
+  `every_goal_shows_its_own_result_in_the_lists_order` in `workflows/src/goals.rs` checks which
+  reads are named as failed.
 - `unknown_authors_reach_the_report_without_counting_as_a_failure` in `workflows/src/status.rs`
   checks that a refresh whose only problem is an unknown author replaces the cache.
 
 What these do not cover: a new check added to `sources` in `workflows/src/status.rs` that answers
-with `SourceAnswer::Own` or fails on what it finds. Nothing enumerates the sources to tell checks
+with `SourceAnswer::Own` or fails on what it finds, or a new read added beside `sources`, as goals
+are. Nothing enumerates the sources to tell checks
 from sources of signals.

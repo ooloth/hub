@@ -3,9 +3,10 @@
 use anyhow::{Context, Result};
 use workflows::status::{Refresh, StatusParams};
 
-/// What a refresh needs from `config`: every credential, repository and environment it asks.
+/// What a refresh needs from `config`.
 pub(crate) fn params(config: &config::Config) -> StatusParams {
     StatusParams {
+        read_goals_list: config::goals::read,
         github_token: config.github_token.clone(),
         github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),

@@ -1,7 +1,8 @@
 # Sources
 
 A source is one part of a refresh that asks one outside system for signals, and is reported as
-answered or failed on its own.
+answered or failed on its own. A read that brings no signals is reported only when it fails, as
+[its invariant](../invariants/a-check-on-hub-toml-never-counts-as-a-source-that-answered.md) says.
 
 ## Should
 

@@ -245,6 +245,8 @@ pub(crate) enum DetailMode {
     Visible { detail_scroll: u16 },
 }
 
+/// What the Signals screen shows. A screen with a number key of its own is a
+/// [`super::NumberedScreen`].
 #[derive(Debug)]
 pub(crate) enum Screen {
     UnifiedList {
@@ -335,6 +337,7 @@ impl Screen {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
     Quit,
+    ShowScreen(super::NumberedScreen),
     ToggleHelp,
     CloseHelp,
     Back,

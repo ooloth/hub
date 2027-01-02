@@ -2,8 +2,8 @@
 //! each issue's place among others: its parent, its sub-issues in order, and its open blockers.
 //!
 //! GitHub's REST listing gives no sub-issue's position, and GraphQL gives each issue's sub-issues
-//! in the order GitHub shows them, so goals can follow the tracker's order without a request per
-//! goal (issue #508).
+//! in the order GitHub shows them, so the goals on Signals can follow the tracker's order
+//! without a request per goal (issue #508).
 
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
@@ -17,7 +17,7 @@ use serde::Deserialize;
 use super::super::age;
 use super::super::graphql::{post, GraphQlAnswer, MAX_IN_FLIGHT};
 
-const GITHUB_API: &str = "https://api.github.com";
+pub(super) const GITHUB_API: &str = "https://api.github.com";
 
 /// One page of a repository's open issues, newest first, 100 to a page, which is the most
 /// GitHub's `first` accepts. Sub-issues are read up to the same limit, so a goal's order is known
@@ -121,7 +121,7 @@ struct WireAncestor {
 }
 
 #[derive(Deserialize)]
-enum WireIssueState {
+pub(super) enum WireIssueState {
     #[serde(rename = "OPEN")]
     Open,
     #[serde(rename = "CLOSED")]
@@ -495,6 +495,15 @@ fn to_domain_issue(
     })
 }
 
+impl From<WireIssueState> for IssueState {
+    fn from(state: WireIssueState) -> Self {
+        match state {
+            WireIssueState::Open => Self::Open,
+            WireIssueState::Closed => Self::Closed,
+        }
+    }
+}
+
 /// `parent` and every issue above it, nearest first.
 fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
     let mut ancestors = Vec::new();
@@ -512,10 +521,7 @@ fn ancestors(parent: Option<WireAncestor>) -> Result<Vec<Ancestor>> {
                 repo: repo_slug(&repository.name_with_owner)?,
                 number,
             },
-            state: match state {
-                WireIssueState::Open => IssueState::Open,
-                WireIssueState::Closed => IssueState::Closed,
-            },
+            state: state.into(),
             open_blockers: dependencies.blocked_by,
         });
         next = parent;

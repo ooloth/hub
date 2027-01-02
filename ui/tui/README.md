@@ -7,8 +7,9 @@ in their own tmux windows or Rex tabs.
 Agents have no interface into a running TUI. [Decision 010](../../docs/decisions/010-hub-cli-as-agent-toolkit.md)
 makes the `hub` CLI their toolkit, and it has no subcommands.
 
-A Ratatui terminal dashboard that renders status items in one list ranked by urgency,
-auto-refreshes from SQLite, and opens items in the browser via keyboard shortcuts.
+A Ratatui terminal dashboard with two screens: Signals, every item in one list ranked by urgency,
+and Goals, the epics `hub.toml` lists. It auto-refreshes from SQLite and opens signals in the
+browser via keyboard shortcuts.
 
 ## Architecture
 
@@ -48,7 +49,8 @@ channel. The `rusqlite::Connection` stays in the main task (it is `Send` but not
 tasks cannot share it); tasks return a typed `Refresh`, the update step classifies it with
 `workflows::freshness::classify`, and the main task upserts the payload only when the rule
 accepted it. A refresh that came back with no signals while a source failed is not cached: the
-screen keeps the earlier signals and their time, and the status bar names the failed sources. See
+screen keeps the earlier signals and their time, and the status bar names the failed sources. Goals
+then keeps the last counts only for goals that couldn't be read (`goals_after_outage`). See
 [the invariant](../../docs/invariants/a-refresh-that-reached-no-source-never-replaces-the-cache.md).
 
 ## State machine
@@ -58,11 +60,12 @@ is mutated:
 
 1. `key_to_action(app, key) -> Option<(Action, KeyPress)>` (`input.rs`) — maps a raw
    key event to an `Action` variant, with the `KeyPress` that proves a key asked for it. Only
-   this function makes one, and a launch made as a keypress needs it. Three modes take every key before anything
-   else, in this order: an open submenu (`review_picker_submenu_key` or
+   this function makes one, and a launch made as a keypress needs it. On Goals, only the keys
+   every screen shares (`shared_key`) do anything. On Signals, three modes take every key
+   before anything else, in this order: an open submenu (`review_picker_submenu_key` or
    `pr_action_submenu_key`), the query being typed (`query_mode_key`), and the
-   merge confirmation (`merge_confirm_key`). Universal keys (quit, help, refresh,
-   back) come next, then `gg`, and the remainder goes to `unified_list_keys`.
+   merge confirmation (`merge_confirm_key`). `shared_key` comes next (quit, help, refresh
+   and the number keys), then back and `gg`, and the remainder goes to `unified_list_keys`.
    Returns `None` for unmapped keys.
 2. `App::update(action, key) -> Vec<Effect>` (`state/update/mod.rs`) — applies the action
    to app state and returns zero or more `Effect` values describing required
@@ -75,7 +78,8 @@ is mutated:
 
 1. Add a variant to `Action` in `state/types.rs`
 2. Map one or more keys to it in the appropriate per-view function in
-   `input.rs` (`unified_list_keys`, `merge_confirm_key`, or a new function for a new view)
+   `input.rs` (`unified_list_keys`, `merge_confirm_key`, or a new function for a new view), or in
+   `shared_key` for a key every screen has
 3. Handle it from `App::update()` in `state/update/mod.rs`, which handles app-wide actions
    itself and hands list actions to `signals.rs` and merge actions to `pr.rs`. The handler
    mutates state and/or returns one or more `Effect` values
@@ -139,14 +143,19 @@ for the counts a row shows. The detail pane's `reviewers` rows name who stands w
 then, after a `●`, everyone still asked, with requested teams counted together. Each kind of
 reviewer takes at most two lines.
 
-**Adding a new view:**
+**Adding a screen with a number key:** add a variant to `NumberedScreen` and to its `ALL`. Every
+`match` on `UiState::shown` then fails to compile until the screen has its keys, hints, help and
+drawing. Any state of its own goes in `UiState`. An action only that screen has must not reach
+Signals' handlers, which act on the hidden list. Add a full-screen snapshot test for it.
 
-1. Add a variant to `Screen` in `state/types.rs`; include a `selected: usize` field if
-   the view has a scrollable list
+**Adding a new view of Signals:**
+
+1. Add a variant to `Screen` in `state/types.rs`; include a `selected: usize` field if the view has
+   a scrollable list
 2. Switch to the new view in `App::update` from the action that opens it
 3. Add a render function in `render/`; extract any decision logic (what to
    show, what hint to display) into a pure function alongside it
-4. Dispatch to it in `render()` in `render/mod.rs`
+4. Dispatch to it in `render_signals()` in `render/mod.rs`
 5. Add a full-screen snapshot test for the new view (see below)
 
 ## Snapshot tests
@@ -154,12 +163,12 @@ reviewer takes at most two lines.
 Render functions take `&mut Frame`, so tests use ratatui's `TestBackend` to
 render into a real buffer and inspect the result as plain text.
 
-Two helpers in `render/mod.rs` extract buffer content:
+Two helpers extract buffer content:
 
-- `screen_text(buf)` — the full buffer as a multi-line string, one line
+- `screen_text(buf)` (`test_support.rs`) — the full buffer as a multi-line string, one line
   per row. Use this for full-screen snapshots that cover borders, urgency
   dividers, item layout, and popup overlay.
-- `status_row(buf)` — the last row only. Use this for focused tests on
+- `status_row(buf)` (`render/mod.rs`) — the last row only. Use this for focused tests on
   status bar content across terminal widths or frame transitions.
 
 The test suite keeps one full-screen snapshot per major screen state:
@@ -189,6 +198,7 @@ The test suite keeps one full-screen snapshot per major screen state:
 | `split_view_pr_queued_for_an_automatic_review` | a request's detail pane giving its place in the automatic review queue |
 | `split_view_pr_whose_automatic_review_failed` | a request's detail pane giving why its automatic review did not start, wrapped |
 | `full_screen_unified_list_review_dispositions` | each disposition's row text in place of a turn reason, and a closed session's row keeping its own |
+| those in `render/goals.rs` | the Goals screen in each state: no goals and why, each kind of goal, a list longer than the screen, and the help |
 | `full_screen_merging_pr` | merge confirmation prompt in the status bar, under the PR body |
 | `full_screen_expanded_group_first_child_selected` | group expanded, first item selected |
 | `full_screen_expanded_group_last_child_selected` | group expanded, last item selected |
@@ -334,13 +344,14 @@ deserialize cached status" at startup, or "failed to deserialize the cached sign
 once-a-minute read.
 
 `the_cached_payload_format_is_pinned_to_its_schema_version` in `workflows/src/status.rs`
-snapshots one signal of each public kind with every field filled, beside `SCHEMA_VERSION`. A
-change to the format fails it, and accepting the new snapshot is the moment to decide on the bump.
+snapshots one signal of each public kind and one of each kind of goal, with every field filled,
+beside `SCHEMA_VERSION`. A change to the format fails it, and accepting the new snapshot is the
+moment to decide on the bump.
 It does not show a renamed enum variant the payload does not use, or a change to the private
 signals. A new public kind of signal is added to `every_public_signal` in the same file by hand.
 
 Rules of thumb:
-- Adding a new variant to `StatusItem` → bump (a binary built before it cannot read a row that holds it)
+- Adding a new variant to `StatusItem`, or to any other enum in the payload → bump (a binary built before it cannot read a row that holds it)
 - Removing or renaming a field → bump
 - Changing a field's type → bump
 - Adding a new optional field with `#[serde(default)]` → no bump needed
@@ -348,7 +359,18 @@ Rules of thumb:
 
 ## Navigation
 
-The list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
+A number key shows a screen, and the line at the top names each one and marks the one showing.
+`state::NumberedScreen` holds the screens that exist and their keys. While a search is being typed a
+number is text, and in a menu, the help and the merge confirmation it does what any other unused key
+does there. Signals keeps its own state while another screen shows.
+
+**Goals** — the epics `hub.toml` lists under `[goals]`, in its order, each with how many of its
+tickets have landed and how many are open. Landed means closed as completed. A ticket closed as not
+planned or as a duplicate is in neither count, and an epic closed that way says `dropped`. An entry
+hub has no epic for says why. Nothing here opens or starts a goal, and a list longer than the screen
+ends by saying how many more there are.
+
+**Signals** — the list (`UnifiedList`), with an optional split detail pane, and the merge confirmation (`MergingPr`), which shows the PR body in place of the list. `Enter` opens the pane; `Esc` closes it.
 
 **UnifiedList** — every signal ranked by urgency, with related signals folded into groups that `l` and `h` open and close
 

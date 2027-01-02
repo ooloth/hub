@@ -3,6 +3,7 @@ use chrono::Utc;
 use workflows::freshness::{classify, RefreshOutcome};
 use workflows::status::{Refresh, SCHEMA_VERSION};
 
+use super::goals::goals_after_outage;
 use crate::display::{build_unified, flatten};
 use crate::state::{App, Effect, RefreshState, Screen};
 
@@ -35,19 +36,23 @@ pub(super) fn refresh_screen_in_place(
     }
 }
 
-pub(super) fn apply_report(
+/// Shows everything in `report`, and returns the names of the sources that failed, which the
+/// caller shows or drops. It names every field, so one added to the report can't be missed by
+/// startup, a refresh or a read of the database.
+pub(crate) fn take_in_report(
     app: &mut App,
     report: workflows::status::StatusReport,
     refreshed_at: chrono::DateTime<Utc>,
-) {
+) -> Vec<String> {
+    let workflows::status::StatusReport {
+        items,
+        errors,
+        unknown_authors,
+        goals,
+    } = report;
     app.data.last_updated = Some(refreshed_at);
-    app.data.unknown_authors.clone_from(&report.unknown_authors);
-    app.data.refresh_state = if report.errors.is_empty() {
-        RefreshState::Idle
-    } else {
-        RefreshState::Partial(report.errors)
-    };
-    app.data.raw_items = report.items;
+    app.data.unknown_authors = unknown_authors;
+    app.data.raw_items = items;
     refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items, |pr| {
         crate::display::review_text(
             pr,
@@ -55,14 +60,30 @@ pub(super) fn apply_report(
             &app.data.auto_review.dispositions,
         )
     });
+    app.data.goals = Some(goals);
+    errors
+}
+
+pub(super) fn apply_report(
+    app: &mut App,
+    report: workflows::status::StatusReport,
+    refreshed_at: chrono::DateTime<Utc>,
+) {
+    let errors = take_in_report(app, report, refreshed_at);
+    app.data.refresh_state = if errors.is_empty() {
+        RefreshState::Idle
+    } else {
+        RefreshState::Partial(errors)
+    };
 }
 
 /// Shows a refresh and caches it, unless it came back with nothing worth caching. Then the
-/// earlier signals and their time stay on screen, and only the failed sources are named.
+/// earlier signals and their time stay on screen.
 pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effect>> {
     // `classify` drops the report when the refresh keeps the earlier signals, and what the author
     // check found holds either way.
     let unknown_authors = fetched.report.unknown_authors.clone();
+    let goals = fetched.report.goals.clone();
     match classify(fetched) {
         RefreshOutcome::Refreshed(fresh) => {
             let payload = fresh.payload()?;
@@ -71,6 +92,7 @@ pub(super) fn apply_refresh(app: &mut App, fetched: Refresh) -> Result<Vec<Effec
         }
         RefreshOutcome::NothingRefreshed { sources } => {
             app.data.unknown_authors = unknown_authors;
+            app.data.goals = Some(goals_after_outage(app.data.goals.as_ref(), goals));
             app.data.refresh_state = RefreshState::Partial(
                 sources
                     .failed()
@@ -116,16 +138,7 @@ pub(super) fn apply_database_read(
         .context("failed to deserialize the cached signals")?;
     // The TUI's own refresh is still running, and says so until it finishes.
     if matches!(app.data.refresh_state, RefreshState::InProgress) {
-        app.data.last_updated = Some(cached.refreshed_at);
-        app.data.unknown_authors = report.unknown_authors;
-        app.data.raw_items = report.items;
-        refresh_screen_in_place(&mut app.ui.screen, &app.data.raw_items, |pr| {
-            crate::display::review_text(
-                pr,
-                &app.data.agent_statuses,
-                &app.data.auto_review.dispositions,
-            )
-        });
+        let _failed = take_in_report(app, report, cached.refreshed_at);
     } else {
         apply_report(app, report, cached.refreshed_at);
     }

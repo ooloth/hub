@@ -1,8 +1,8 @@
 ---
 source: ui/tui/src/render/mod.rs
-assertion_line: 1366
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
 │PR · agent failed · v retries · Fix #1 · alice · no reviews                                                 repo · now│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -21,7 +21,6 @@ expression: screen_text(&buf)
 │                                                                       │ updated     now ago                          │
 │                                                                       │ repo        owner/repo                       │
 │                                                                       │ branch      feat/fix                         │
-│                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │

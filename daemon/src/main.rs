@@ -268,14 +268,15 @@ async fn run_pass(
     let params = refresh::params(config);
     // Before the refresh takes the credentials, so a failure of the whole pass is redacted too.
     let secrets = workflows::status::known_secrets(&params);
-    let (outcome, payload, turns, unknown_authors) = match refresh::fetch(params).await {
+    let (outcome, payload, turns, unknown_authors, goals) = match refresh::fetch(params).await {
         Ok(refresh) => {
             let unknown_authors = refresh.report.unknown_authors.clone();
+            let goals = refresh.report.goals.clone();
             // From the refresh itself, not the cache it may replace: a source that answered with
             // nothing still says which turns ended.
             let turns = workflows::pr_turns::turns_seen(&refresh);
             let (outcome, payload) = settle(freshness::classify(refresh), &secrets);
-            (outcome, payload, Some(turns), unknown_authors)
+            (outcome, payload, Some(turns), unknown_authors, goals)
         }
         Err(error) => (
             PassOutcome::Failed {
@@ -284,6 +285,7 @@ async fn run_pass(
             None,
             None,
             Vec::new(),
+            Ok(Vec::new()),
         ),
     };
     let pass = Pass {
@@ -305,6 +307,7 @@ async fn run_pass(
         pass,
         recording,
         unknown_authors,
+        goals,
     };
     (report, turns)
 }
@@ -408,6 +411,7 @@ mod tests {
                     .collect(),
                 errors: failed.iter().map(|name| (*name).to_string()).collect(),
                 unknown_authors: vec![],
+                goals: Ok(vec![]),
             },
             sources: domain::source_outcomes::SourceOutcomes::new(
                 answered.iter().map(|name| (*name).to_string()).collect(),

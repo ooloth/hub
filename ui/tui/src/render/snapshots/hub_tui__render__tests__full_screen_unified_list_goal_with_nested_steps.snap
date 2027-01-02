@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ─────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/11 ╮
 │Issue · Fix the status bar #11                                                                                hub · 2d│
 │Issue · Rank my turns by age #403 · ready · in #327 Notice when it's my turn                                  hub · 2d│
@@ -15,7 +16,6 @@ expression: screen_text(&buf)
 │Issue  └▾ Notifications (2) · #400                                                                            hub · 2d│
 │Issue    │ Name the reasons #402 · ready                                                                      hub · 2d│
 │Issue    └ Count by reason #401 · ready                                                                       hub · 2d│
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

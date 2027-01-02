@@ -3,16 +3,18 @@ mod pr_reviewers;
 mod theme;
 
 pub(crate) mod detail;
+pub(crate) mod goals;
 pub(crate) mod issue;
 pub(crate) mod log_kind;
 pub(crate) mod pr;
+pub(crate) mod screens_line;
 pub(crate) mod shared;
 pub(crate) mod status_bar;
 pub(crate) mod unified;
 
 pub(crate) use theme::{dim, list_highlight, stance_color, FOCUS_COLOR, LAVENDER, YELLOW};
 
-use crate::render::shared::{KEYBINDS_LIST, KEYBINDS_MERGE_CONFIRM};
+use crate::render::shared::KEYBINDS_MERGE_CONFIRM;
 use crate::render::status_bar::StatusLeft;
 
 use chrono::Utc;
@@ -24,13 +26,23 @@ use ratatui::{
 };
 
 use crate::display::{flat_row_urgency, Filter, FlatRow};
-use crate::state::{App, DetailMode, Screen};
+use crate::state::{App, DetailMode, NumberedScreen, Screen};
 
 pub(crate) fn render(frame: &mut ratatui::Frame, app: &mut App) {
-    let [content_area, bar_area] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+    let [screens_area, content_area, bar_area] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(frame.area());
 
-    render_content(frame, app, content_area);
+    screens_line::render_screens_line(frame, app.ui.shown, screens_area);
+    match app.ui.shown {
+        NumberedScreen::Goals => {
+            goals::render_goals(frame, app.data.goals.as_ref(), content_area);
+        }
+        NumberedScreen::Signals => render_signals(frame, app, content_area),
+    }
     render_status_bar(frame, app, bar_area);
 
     if app.ui.show_help {
@@ -55,7 +67,7 @@ fn split_list_height(rows: &[FlatRow], filter: &Filter, viewport_height: u16) ->
     needed.min(cap)
 }
 
-fn render_content(frame: &mut ratatui::Frame, app: &mut App, content_area: ratatui::layout::Rect) {
+fn render_signals(frame: &mut ratatui::Frame, app: &mut App, content_area: ratatui::layout::Rect) {
     match &mut app.ui.screen {
         Screen::UnifiedList {
             flat_rows,
@@ -156,21 +168,27 @@ fn render_status_bar_left(frame: &mut ratatui::Frame, app: &App, bar_left: ratat
 
 /// The style the status bar draws its keys in: the list title's, so the keys
 /// change colour with the border when a filter or a query is active. The merge
-/// screen has no filter, so its keys take the unfiltered title's style.
+/// screen and Goals have no filter, so their keys take the unfiltered title's style.
 fn status_bar_key_style(app: &App) -> Style {
-    let filter = match &app.ui.screen {
-        Screen::UnifiedList { filter, .. } => filter.clone(),
-        Screen::MergingPr { .. } => crate::display::Filter::default(),
+    let filter = match (app.ui.shown, &app.ui.screen) {
+        (NumberedScreen::Signals, Screen::UnifiedList { filter, .. }) => filter.clone(),
+        (NumberedScreen::Signals, Screen::MergingPr { .. }) | (NumberedScreen::Goals, _) => {
+            Filter::default()
+        }
     };
     unified::title_style(&filter, app.ui.query_input.as_deref())
 }
 
 fn render_help_popup(frame: &mut ratatui::Frame, app: &App) {
-    let keybinds = match &app.ui.screen {
-        Screen::UnifiedList { .. } => KEYBINDS_LIST,
-        Screen::MergingPr { .. } => KEYBINDS_MERGE_CONFIRM,
+    let keybinds = match (app.ui.shown, &app.ui.screen) {
+        (NumberedScreen::Goals, _) => shared::goals_keybinds(),
+        (NumberedScreen::Signals, Screen::UnifiedList { .. }) => shared::signals_keybinds(),
+        (NumberedScreen::Signals, Screen::MergingPr { .. }) => KEYBINDS_MERGE_CONFIRM
+            .iter()
+            .map(|(keys, does)| ((*keys).to_string(), (*does).to_string()))
+            .collect(),
     };
-    let text = crate::render::shared::format_keybinds(keybinds);
+    let text = crate::render::shared::format_keybinds(&keybinds);
     let lines = u16::try_from(keybinds.len()).unwrap_or(u16::MAX);
     let width = u16::try_from(text.lines().map(|l| l.chars().count()).max().unwrap_or(0))
         .unwrap_or(u16::MAX);
@@ -197,6 +215,7 @@ mod tests {
         App, DataState, DetailMode, PrOwnership, PrReviewTarget, RefreshState, Screen,
         SubmenuState, UiState,
     };
+    use crate::test_support::{current_daemon, screen_text};
     use chrono::Utc;
     use domain::daemon_health::{DaemonHealth, DaemonRecord, LastActivity, Schedule};
     use domain::daemon_pass::PassStatus;
@@ -255,28 +274,6 @@ mod tests {
         terminal.backend().buffer().clone()
     }
 
-    /// Serialise the entire buffer as a multi-line string (one line per row).
-    /// Empty cells become spaces so each line is exactly `buf.area.width` chars wide.
-    fn screen_text(buf: &ratatui::buffer::Buffer) -> String {
-        let w = buf.area.width as usize;
-        let h = buf.area.height as usize;
-        (0..h)
-            .map(|y| {
-                buf.content[y * w..(y + 1) * w]
-                    .iter()
-                    .map(|cell| {
-                        if cell.symbol().is_empty() {
-                            " "
-                        } else {
-                            cell.symbol()
-                        }
-                    })
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     /// The last (status bar) row of a buffer, as `screen_text` renders it.
     fn status_row(buf: &ratatui::buffer::Buffer) -> String {
         screen_text(buf)
@@ -313,16 +310,6 @@ mod tests {
 
     fn idle_app() -> App {
         app_with_a_current_daemon() // RefreshState::Idle, last_updated: None → right status = ""
-    }
-
-    /// A daemon whose last pass started just now, so the status bar says nothing about it. The
-    /// screens below are about other things, and a warning would crowd out what they show.
-    fn current_daemon() -> DaemonRecord {
-        DaemonRecord::Recorded(DaemonHealth {
-            started_at: Utc::now(),
-            schedule: Schedule::every(std::time::Duration::from_mins(15)),
-            activity: LastActivity::Pass(PassStatus::Ok),
-        })
     }
 
     fn data_with_a_current_daemon() -> DataState {
@@ -640,7 +627,7 @@ mod tests {
         // The header and its two children are three rows, so the last child is 3/3.
         let mut app = expanded_group_app(vec![ci_item(), ci_item()], 2);
         let buf = draw(&mut app, 80, 15);
-        let top = screen_text(&buf).lines().next().unwrap().to_string();
+        let top = screen_text(&buf).lines().nth(1).unwrap().to_string();
         assert!(top.contains(" 3/3 "), "{top}");
     }
 
@@ -838,6 +825,11 @@ mod tests {
         RefreshState::Partial(vec!["media".to_string(), "linear issues".to_string()]),
         Some(chrono::Duration::minutes(2)),
         "! media, linear issues failed (updated 2m ago)"
+    )]
+    #[case::partial_many_sources(
+        RefreshState::Partial(["media", "linear issues", "loki", "github prs"].map(String::from).to_vec()),
+        None,
+        "! media, linear issues and 2 more failed (updated unknown)"
     )]
     fn right_status_describes_the_refresh_and_when_it_last_updated(
         #[case] state: RefreshState,
@@ -1487,8 +1479,8 @@ mod tests {
     fn a_turn_reason_is_drawn_in_the_colour_of_the_pr_label() {
         let mut app = unified_list_app(turn_rows());
         let buf = draw(&mut app, 120, 8);
-        // Row 3 is the third pull request, which is not selected, so no highlight restyles it.
-        let row = 3;
+        // Row 4 is the third pull request, which is not selected, so no highlight restyles it.
+        let row = 4;
         let text: String = (0..buf.area.width)
             .map(|x| buf[(x, row)].symbol().to_string())
             .collect();

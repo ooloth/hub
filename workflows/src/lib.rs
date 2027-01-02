@@ -8,6 +8,8 @@ pub mod fetch;
 /// Whether a refresh came back with anything worth caching, for every cache writer.
 pub mod freshness;
 pub(crate) mod git;
+/// Reading the goals `hub.toml` lists.
+pub mod goals;
 /// Runs the log queries `hub.toml` configures and turns what they find into signals.
 pub mod monitoring;
 /// Which pull requests a refresh found waiting on me.

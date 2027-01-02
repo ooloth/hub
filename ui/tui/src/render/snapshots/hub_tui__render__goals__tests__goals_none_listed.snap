@@ -1,0 +1,33 @@
+---
+source: ui/tui/src/render/goals.rs
+expression: wide_and_narrow(goals.as_ref())
+---
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────────────────────────────────────────────╮
+│The last refresh found no goals in hub.toml. Add the epics you're working     │
+│towards under [goals], then press r:                                          │
+│                                                                              │
+│[goals]                                                                       │
+│active = ["owner/repo#123"]                                                   │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ r refresh · ? keys
+
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────╮
+│The last refresh found no goals in    │
+│hub.toml. Add the epics you're working│
+│towards under [goals], then press r:  │
+│                                      │
+│[goals]                               │
+│active = ["owner/repo#123"]           │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ r refresh · ? keys

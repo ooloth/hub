@@ -5,6 +5,8 @@ use crate::source_note::SourceNote;
 /// Every source a refresh asked, split into those that answered and those that failed, with notes
 /// on faults the ones that answered recovered from.
 ///
+/// A read that brings no signals, such as a goal's, is here only when it failed.
+///
 /// How far the refresh reached is derived from the two lists by [`SourceOutcomes::reach`], never
 /// stored beside them, so the two cannot disagree.
 #[derive(Debug, Clone, PartialEq, Eq)]

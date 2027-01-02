@@ -18,14 +18,12 @@ use std::{io, time::Duration};
 use tokio::sync::mpsc;
 use workflows::status::{Refresh, StatusReport, SCHEMA_VERSION};
 
-use crate::display::{build_unified, flatten, Filter};
 use crate::input::key_to_action;
 use crate::render::render;
 use crate::state::{
-    handle_msg, App, DataState, DetailMode, Effect, Launch, Msg, PrOwnership, PrReviewTarget,
-    RefreshState, Screen, UiState,
+    handle_msg, App, DataState, Effect, Launch, Msg, PrOwnership, PrReviewTarget, RefreshState,
+    UiState,
 };
-use std::collections::HashSet;
 
 mod arguments;
 mod auto_review;
@@ -146,57 +144,37 @@ async fn main() -> Result<()> {
     let agent_sessions_table = store::agent_sessions::ensure_table(&conn)?;
 
     let snapshot = store::snapshot::read(&conn).context("failed to read the hub database")?;
-    let (initial_items, initial_unknown_authors, initial_updated, start_refresh) =
-        match snapshot.cached {
-            Some(cached)
-                if cached.schema_version == SCHEMA_VERSION
-                    && (Utc::now() - cached.refreshed_at) < refresh_interval_chrono() =>
-            {
-                let report: StatusReport = serde_json::from_str(&cached.payload)
-                    .context("failed to deserialize cached status")?;
-                (
-                    report.items,
-                    report.unknown_authors,
-                    Some(cached.refreshed_at),
-                    false,
-                )
-            }
-            _ => (vec![], vec![], None, true),
-        };
-
-    let initial_filter = Filter::default();
-    // No agent session has been read yet, so no row shows a review state.
-    let initial_display = build_unified(initial_items.clone(), &initial_filter, |_| None);
+    let cached = match snapshot.cached {
+        Some(cached)
+            if cached.schema_version == SCHEMA_VERSION
+                && (Utc::now() - cached.refreshed_at) < refresh_interval_chrono() =>
+        {
+            let report: StatusReport = serde_json::from_str(&cached.payload)
+                .context("failed to deserialize cached status")?;
+            Some((report, cached.refreshed_at))
+        }
+        _ => None,
+    };
+    let start_refresh = cached.is_none();
 
     let mut app = App {
         profile,
         auto_review_switch,
         data: DataState {
-            raw_items: initial_items,
             refresh_state: if start_refresh {
                 RefreshState::InProgress
             } else {
                 RefreshState::Idle
             },
-            last_updated: initial_updated,
             daemon: snapshot.daemon,
-            database_error: None,
-            unknown_authors: initial_unknown_authors,
             agent_sessions_table,
             ..DataState::default()
         },
-        ui: UiState {
-            screen: Screen::UnifiedList {
-                flat_rows: flatten(&initial_display, &HashSet::new()),
-                items: initial_display,
-                selected: 0,
-                filter: initial_filter,
-                expanded_groups: HashSet::new(),
-                detail_mode: DetailMode::Hidden,
-            },
-            ..UiState::default()
-        },
+        ui: UiState::default(),
     };
+    if let Some((report, refreshed_at)) = cached {
+        let _failed = state::take_in_report(&mut app, report, refreshed_at);
+    }
 
     let (tx, mut rx) = mpsc::channel::<Result<Refresh>>(1);
     if start_refresh {
@@ -218,6 +196,7 @@ async fn main() -> Result<()> {
 
 fn spawn_fetch(config: &config::Config, tx: mpsc::Sender<Result<Refresh>>) {
     let params = workflows::status::StatusParams {
+        read_goals_list: config::goals::read,
         github_token: config.github_token.clone(),
         github_username: config.github_username.as_str().to_string(),
         pr_repos: config.github_pr_repos(),
@@ -277,6 +256,7 @@ fn request_refresh(
 ) {
     if let Some(d) = delay {
         let params = workflows::status::StatusParams {
+            read_goals_list: config::goals::read,
             github_token: config.github_token.clone(),
             github_username: config.github_username.as_str().to_string(),
             pr_repos: config.github_pr_repos(),

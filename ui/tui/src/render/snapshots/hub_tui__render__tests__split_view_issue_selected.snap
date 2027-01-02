@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
 │Issue · Fix logging in production #42 · status:needs-human-review                                            hub · now│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -10,7 +11,6 @@ expression: screen_text(&buf)
 │This is the issue body.                                                                                               │
 │                                                                                                                      │
 │It has multiple paragraphs.                                                                                           │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

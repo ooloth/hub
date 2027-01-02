@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ All ──────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/1 ╮
 │GCP · Exception while exporting Span. · ≥3×                                             errors · web-app:staging · 47m│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -18,7 +19,6 @@ expression: screen_text(&buf)
 │           ^^^^^^^^^^^^^^^^^^^^^^                                                                                     │
 │                                                                                                                      │
 │requests.exceptions.ConnectionError: Max retries exceeded                                                             │
-│                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

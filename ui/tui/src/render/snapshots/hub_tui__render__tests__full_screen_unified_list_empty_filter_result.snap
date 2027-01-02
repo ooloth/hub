@@ -2,9 +2,9 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭ Errors ──────────────────────────────────────────────────────────────────────╮
 │Nothing matches.                                                              │
-│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

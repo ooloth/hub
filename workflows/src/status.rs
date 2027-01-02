@@ -4,9 +4,12 @@ use secrecy::{ExposeSecret, Secret};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::future::Future;
 use std::time::Duration;
 
+use crate::goals::{read_each, GoalsRead, ReadGoalsList, GOAL_TIMEOUT};
 use crate::sources::{gather, Gathered, Source, SourceAnswer, SourceError};
+use domain::goals::GoalsFound;
 use domain::known_secrets::KnownSecrets;
 use domain::source_failure::SourceFailure;
 use domain::source_note::SourceNote;
@@ -36,7 +39,7 @@ pub const PR_AUTHORS: &str = "github pr authors";
 ///
 /// The test `the_cached_payload_format_is_pinned_to_its_schema_version` fails when the format
 /// changes, and `ui/tui/README.md` says which changes need a bump.
-pub const SCHEMA_VERSION: i32 = 36;
+pub const SCHEMA_VERSION: i32 = 37;
 
 /// How long every repository's GitHub issues have to be read: inside [`SOURCE_TIMEOUT`], so the
 /// source always answers in time to name each repository that ran out of time.
@@ -157,6 +160,8 @@ pub struct StatusReport {
     /// payload when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown_authors: Vec<domain::AuthorLogin>,
+    /// Each goal `hub.toml` lists, in its order, or why the list can't be read.
+    pub goals: GoalsFound,
 }
 
 /// One refresh: the report the cache stores, and why each failed source failed.
@@ -187,6 +192,8 @@ pub(crate) struct PrivateStatusResult {
 /// All credentials and configuration needed for a full status refresh.
 #[derive(Debug)]
 pub struct StatusParams {
+    /// Reads the goals `hub.toml` lists.
+    pub read_goals_list: ReadGoalsList,
     /// GitHub API token.
     pub github_token: Secret<String>,
     /// GitHub username for PR ownership filtering.
@@ -220,14 +227,31 @@ pub struct StatusParams {
 /// into one list and sorts it by urgency, then by [`TierRank`] within each urgency, so the most
 /// pressing item is first.
 ///
+/// Each goal `hub.toml` lists is read beside them, within [`GOAL_TIMEOUT`].
+///
 /// # Errors
 /// Never in practice: a source that fails or runs out of time is not an error. It is collected
 /// into [`Refresh::sources`] with its reason, and the remaining sources still contribute.
 pub async fn run(params: StatusParams) -> Result<Refresh> {
     // Before the sources take the credentials.
     let secrets = known_secrets(&params);
-    let gathered = gather(sources(params), SOURCE_TIMEOUT).await;
-    Ok(refresh_from(gathered, &secrets))
+    let listed = (params.read_goals_list)();
+    let token = params.github_token.clone();
+    let goals = read_each(listed, GOAL_TIMEOUT, &secrets, |issue| {
+        let token = token.clone();
+        async move { clients::github::epic(token.expose_secret(), &issue).await }
+    });
+    Ok(refresh_of(sources(params), goals, &secrets).await)
+}
+
+/// Asks `sources` and reads `goals` at the same time, so a refresh takes as long as the slower.
+async fn refresh_of(
+    sources: Vec<Source>,
+    goals: impl Future<Output = GoalsRead>,
+    secrets: &KnownSecrets,
+) -> Refresh {
+    let (gathered, goals) = tokio::join!(gather(sources, SOURCE_TIMEOUT), goals);
+    refresh_from(gathered, goals, secrets)
 }
 
 /// Every credential a refresh is given, which is everything a failure reason, a source's or the
@@ -242,21 +266,23 @@ pub fn known_secrets(params: &StatusParams) -> KnownSecrets {
     KnownSecrets::new(tokens.map(|secret| secret.expose_secret().clone()))
 }
 
-/// The refresh `gathered` amounts to: its items deduplicated and ranked, and each failure's
-/// reason and each recovered fault's note redacted of `secrets`.
-fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
+/// The refresh `gathered` and `goals` amount to: its items deduplicated and ranked, and each
+/// failure's reason and each recovered fault's note redacted of `secrets`.
+fn refresh_from(gathered: Gathered, goals: GoalsRead, secrets: &KnownSecrets) -> Refresh {
     let Gathered {
         mut items,
         answered,
         errors,
         unknown_authors,
-        notes,
+        mut notes,
     } = gathered;
+    notes.extend(goals.notes);
     dedupe_prs(&mut items);
     items.sort_by_key(|i| (i.urgency(), i.tier_rank()));
     let failures: Vec<SourceFailure> = errors
         .iter()
         .map(|failed| SourceFailure::new(failed.source.clone(), &failed.error, secrets))
+        .chain(goals.failed)
         .collect();
     let errors = failures
         .iter()
@@ -267,6 +293,7 @@ fn refresh_from(gathered: Gathered, secrets: &KnownSecrets) -> Refresh {
             items,
             errors,
             unknown_authors,
+            goals: goals.goals,
         },
         sources: SourceOutcomes::new(answered, failures).with_notes(
             notes
@@ -289,9 +316,11 @@ fn gcp_source(env: domain::monitoring::queries::gcp::GcpEnv) -> Source {
     })
 }
 
-/// Every source a refresh asks, named as its failure would be reported, in report order.
+/// Every source a refresh asks but the goals, named as its failure would be reported, in report
+/// order.
 fn sources(params: StatusParams) -> Vec<Source> {
     let StatusParams {
+        read_goals_list: _,
         github_token,
         github_username,
         pr_repos,
@@ -586,6 +615,7 @@ fn dedupe_prs(items: &mut Vec<StatusItem>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::goals::{ActiveGoal, GoalListProblem};
 
     fn loki_env(token: Option<Secret<String>>) -> domain::monitoring::queries::loki::LokiEnv {
         domain::monitoring::queries::loki::LokiEnv {
@@ -599,8 +629,17 @@ mod tests {
         }
     }
 
+    fn no_goals() -> GoalsRead {
+        GoalsRead {
+            goals: Ok(vec![]),
+            failed: vec![],
+            notes: vec![],
+        }
+    }
+
     fn params() -> StatusParams {
         StatusParams {
+            read_goals_list: || Ok(vec![]),
             github_token: Secret::new("token".to_string()),
             github_username: "me".to_string(),
             pr_repos: vec![],
@@ -765,7 +804,7 @@ mod tests {
             ..Gathered::default()
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+        let refresh = refresh_from(gathered, no_goals(), &KnownSecrets::new(Vec::new()));
 
         assert_eq!(
             refresh.sources.notes(),
@@ -789,7 +828,11 @@ mod tests {
             ..Gathered::default()
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(["sk-test-9".to_string()]));
+        let refresh = refresh_from(
+            gathered,
+            no_goals(),
+            &KnownSecrets::new(["sk-test-9".to_string()]),
+        );
 
         let note = refresh.sources.notes()[0].to_string();
         assert!(!note.contains("sk-test-9"), "{note}");
@@ -944,7 +987,7 @@ mod tests {
             notes: vec![],
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+        let refresh = refresh_from(gathered, no_goals(), &KnownSecrets::new(Vec::new()));
 
         let failed_sources: Vec<&str> = refresh
             .sources
@@ -969,7 +1012,7 @@ mod tests {
             notes: vec![],
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+        let refresh = refresh_from(gathered, no_goals(), &KnownSecrets::new(Vec::new()));
 
         assert_eq!(
             refresh.sources.answered(),
@@ -1002,7 +1045,7 @@ mod tests {
             notes: vec![],
         };
 
-        let refresh = refresh_from(gathered, &known_secrets(&params));
+        let refresh = refresh_from(gathered, no_goals(), &known_secrets(&params));
 
         let reason = refresh
             .sources
@@ -1383,7 +1426,7 @@ mod tests {
             ..Gathered::default()
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+        let refresh = refresh_from(gathered, no_goals(), &KnownSecrets::new(Vec::new()));
 
         let order: Vec<(&str, i64)> = refresh
             .report
@@ -1415,7 +1458,7 @@ mod tests {
             ..Gathered::default()
         };
 
-        let refresh = refresh_from(gathered, &KnownSecrets::new(Vec::new()));
+        let refresh = refresh_from(gathered, no_goals(), &KnownSecrets::new(Vec::new()));
 
         assert_eq!(refresh.report.unknown_authors, vec![alcie]);
         assert_eq!(refresh.report.errors, Vec::<String>::new());
@@ -1437,6 +1480,7 @@ mod tests {
                 domain::AuthorLogin::parse("alcie").unwrap(),
                 domain::AuthorLogin::parse("dependabott[bot]").unwrap(),
             ],
+            goals: Ok(vec![]),
         };
 
         let payload = serde_json::to_string(&report).unwrap();
@@ -1450,22 +1494,236 @@ mod tests {
     }
 
     /// The cached payload's format, under the schema version it is stored with. It holds one
-    /// signal of each public kind with every field filled, so renaming, adding or removing a
-    /// field shows here, and so does renaming any enum variant the payload uses. Renaming a
-    /// variant it does not use, and the private signals, which public CI cannot build, do not
-    /// show. Accepting a change here is where to decide whether `SCHEMA_VERSION` needs a bump,
-    /// by the rules in `ui/tui/README.md`.
+    /// signal of each public kind and one of each kind of goal, with every field filled, so
+    /// renaming, adding or removing a field shows here, and so does renaming any enum variant the
+    /// payload uses. Renaming a variant it does not use, and the private signals, which public CI
+    /// cannot build, do not show. Accepting a change here is where to decide whether
+    /// `SCHEMA_VERSION` needs a bump, by the rules in `ui/tui/README.md`.
     #[test]
     fn the_cached_payload_format_is_pinned_to_its_schema_version() {
         let report = StatusReport {
             items: every_public_signal(),
             errors: vec!["github issues".to_string()],
             unknown_authors: vec![],
+            goals: Ok(every_goal()),
         };
 
         insta::assert_json_snapshot!(serde_json::json!({
             "schema_version": SCHEMA_VERSION,
             "payload": report,
+            "goals_when_the_list_cannot_be_read": every_goal_list_problem()
+                .into_iter()
+                .map(Err::<Vec<ActiveGoal>, _>)
+                .collect::<Vec<_>>(),
         }));
+    }
+
+    fn goal_ref(number: u64) -> domain::goals::IssueRef {
+        domain::goals::IssueRef::GitHub {
+            repo: domain::RepoSlug::new("owner", "repo"),
+            number,
+        }
+    }
+
+    fn unread_goal() -> ActiveGoal {
+        ActiveGoal::ReadFailed {
+            issue: goal_ref(31),
+            reason: "401".to_string(),
+        }
+    }
+
+    /// One goal of each kind.
+    fn every_goal() -> Vec<ActiveGoal> {
+        use domain::goals::{Epic, TicketCounts, TicketStatus};
+        let goals = vec![
+            ActiveGoal::Read(Epic {
+                issue: goal_ref(20),
+                title: "an epic".to_string(),
+                status: TicketStatus::Landed,
+                tickets: TicketCounts {
+                    open: 1,
+                    landed: 2,
+                    closed_without_landing: 3,
+                },
+            }),
+            ActiveGoal::NotFound(goal_ref(30)),
+            unread_goal(),
+            ActiveGoal::JiraUnsupported(domain::JiraIssueKey::parse("PROJ-1").unwrap()),
+            ActiveGoal::Unrecognized("hub 5".to_string()),
+        ];
+        // A compile error here means a kind of goal was added: add it to the list above.
+        for goal in &goals {
+            match goal {
+                ActiveGoal::Read(_)
+                | ActiveGoal::NotFound(_)
+                | ActiveGoal::ReadFailed { .. }
+                | ActiveGoal::JiraUnsupported(_)
+                | ActiveGoal::Unrecognized(_) => {}
+            }
+        }
+        goals
+    }
+
+    fn every_goal_list_problem() -> Vec<GoalListProblem> {
+        let problems = vec![
+            GoalListProblem::FileUnreadable {
+                reason: "denied".to_string(),
+            },
+            GoalListProblem::InvalidToml { line: 5 },
+            GoalListProblem::WrongShape,
+        ];
+        // A compile error here means a problem was added: add it to the list above.
+        for problem in &problems {
+            match problem {
+                GoalListProblem::FileUnreadable { .. }
+                | GoalListProblem::InvalidToml { .. }
+                | GoalListProblem::WrongShape => {}
+            }
+        }
+        problems
+    }
+
+    /// The refresh a goal in the state `goal` adds to `gathered`, naming it as failed when its
+    /// read did.
+    fn refresh_with_goal(gathered: Gathered, goal: ActiveGoal) -> Refresh {
+        let failed = match goal {
+            ActiveGoal::ReadFailed { .. } => vec![SourceFailure::new(
+                "github goal (owner/repo#31)",
+                &anyhow::anyhow!("401"),
+                &KnownSecrets::new(Vec::new()),
+            )],
+            _ => vec![],
+        };
+        let goals = GoalsRead {
+            goals: Ok(vec![goal]),
+            failed,
+            notes: vec![],
+        };
+        refresh_from(gathered, goals, &KnownSecrets::new(Vec::new()))
+    }
+
+    #[test]
+    fn goals_that_were_read_leave_an_outage_of_every_source_with_none_answered() {
+        let outage = Gathered {
+            errors: vec![failed("github issues", "timeout")],
+            ..Gathered::default()
+        };
+        let refresh = refresh_with_goal(outage, every_goal().remove(0));
+
+        assert_eq!(refresh.sources.answered(), Vec::<String>::new());
+        assert!(matches!(
+            crate::freshness::classify(refresh),
+            crate::freshness::RefreshOutcome::NothingRefreshed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_goal_github_cannot_find_is_no_failure_and_the_refresh_replaces_the_cache() {
+        let nothing_waiting = Gathered {
+            answered: vec!["github issues".to_string()],
+            ..Gathered::default()
+        };
+        let refresh = refresh_with_goal(nothing_waiting, ActiveGoal::NotFound(goal_ref(30)));
+
+        assert_eq!(refresh.report.errors, Vec::<String>::new());
+        assert_eq!(refresh.sources.answered(), ["github issues"]);
+        assert!(matches!(
+            crate::freshness::classify(refresh),
+            crate::freshness::RefreshOutcome::Refreshed(_)
+        ));
+    }
+
+    #[test]
+    fn a_goal_that_could_not_be_read_is_named_beside_the_signals_that_were() {
+        let gathered = Gathered {
+            items: vec![issue()],
+            answered: vec!["github issues".to_string()],
+            ..Gathered::default()
+        };
+        let refresh = refresh_with_goal(gathered, unread_goal());
+
+        assert_eq!(refresh.report.items.len(), 1);
+        assert_eq!(refresh.report.errors, ["github goal (owner/repo#31)"]);
+        assert_eq!(
+            refresh.sources.failed()[0].source(),
+            "github goal (owner/repo#31)"
+        );
+    }
+
+    /// A source and a goal that never answer end together, at the source's own limit.
+    #[tokio::test(start_paused = true)]
+    async fn goals_are_read_while_the_sources_are_asked() {
+        let started = tokio::time::Instant::now();
+        let secrets = KnownSecrets::new(Vec::new());
+        let listed = Ok(vec![domain::goals::ListedGoal::GitHub(goal_ref(1))]);
+        let silent = Source::new("silent", std::future::pending());
+
+        let refresh = refresh_of(
+            vec![silent],
+            read_each(listed, GOAL_TIMEOUT, &secrets, |_| std::future::pending()),
+            &secrets,
+        )
+        .await;
+
+        assert_eq!(started.elapsed(), SOURCE_TIMEOUT);
+        assert_eq!(
+            refresh.report.errors,
+            ["silent", "github goal (owner/repo#1)"]
+        );
+    }
+
+    #[test]
+    fn a_fault_beside_a_goal_is_noted_with_no_credential() {
+        let secrets = KnownSecrets::new(vec!["tok-123456".to_string()]);
+        let goals = GoalsRead {
+            goals: Ok(vec![]),
+            failed: vec![],
+            notes: vec![crate::sources::RecoveredFault {
+                source: "github goal (owner/repo#1)".to_string(),
+                note: "half broke for tok-123456".to_string(),
+            }],
+        };
+        let answered = Gathered {
+            answered: vec!["github issues".to_string()],
+            ..Gathered::default()
+        };
+
+        let refresh = refresh_from(answered, goals, &secrets);
+
+        let notes: Vec<String> = refresh
+            .sources
+            .notes()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("half broke"), "{}", notes[0]);
+        assert!(!notes[0].contains("tok-123456"), "{}", notes[0]);
+    }
+
+    /// `params` asks no source for anything, and no entry here names a GitHub issue, so nothing
+    /// is asked over the network.
+    #[tokio::test]
+    async fn each_refresh_reads_the_goals_list_again() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static READS: AtomicU32 = AtomicU32::new(0);
+        for expected in ["list 1", "list 2"] {
+            let refresh = run(StatusParams {
+                read_goals_list: || {
+                    let read = READS.fetch_add(1, Ordering::SeqCst) + 1;
+                    let entry = domain::goals::ListedGoal::Unrecognized(format!("list {read}"));
+                    Ok(vec![entry])
+                },
+                loki_envs: vec![],
+                gcp_envs: vec![],
+                ..params()
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                refresh.report.goals,
+                Ok(vec![ActiveGoal::Unrecognized(expected.to_string())])
+            );
+        }
     }
 }

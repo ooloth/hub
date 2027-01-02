@@ -94,6 +94,13 @@ established, so a reader can tell how far to trust it and when to check it again
   starting up included, at 3 points each, with or without each issue's chain of parents eight
   levels deep (184,308 and 185,520 bytes). A repository's pages are read in turn, so this sets how
   many fit inside a source's time limit.
+- **An issue holds at most 100 sub-issues, nested at most eight levels deep.** So one GraphQL page
+  holds every ticket of an epic. GitHub documents both
+  ([sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues),
+  read 2026-12-30).
+- **One epic with every sub-issue costs 1 of the 5,000 hourly points and about half a second.** Three
+  reads of `ooloth/dotfiles#409` and its 24 sub-issues on 2026-12-30 took 0.42 to 0.52 s, `gh`
+  starting up included.
 - **GraphQL follows a repository's rename.** `repository(owner: "zeit", name: "ms")` answered as
   `vercel/ms` on 2026-12-20, so the name hub asks by and the name GitHub returns can differ.
 - **The open-issue listing pages by creation time and ID, so a page boundary can't repeat an

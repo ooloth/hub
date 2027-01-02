@@ -1,5 +1,7 @@
 use crate::display::FlatRow;
-use crate::state::{selected_launch, App, DetailMode, RefreshState, Screen, SubmenuState};
+use crate::state::{
+    selected_launch, App, DetailMode, NumberedScreen, RefreshState, Screen, SubmenuState,
+};
 use chrono::Utc;
 use domain::daemon_health::{DaemonRecord, DaemonStatus};
 use domain::profile::Profile;
@@ -79,8 +81,12 @@ pub(crate) fn status_bar_left(app: &App) -> StatusLeft {
 
 /// The prompt and keys of an open submenu or of the merge question.
 fn prompt_hints(app: &App) -> Option<(String, Vec<KeyHint>)> {
+    let screen = match app.ui.shown {
+        NumberedScreen::Goals => return None,
+        NumberedScreen::Signals => &app.ui.screen,
+    };
     if app.ui.submenu == SubmenuState::PrActions {
-        let prompt = match app.current_screen().selected_status_item() {
+        let prompt = match app.signals_screen().selected_status_item() {
             Some(workflows::status::StatusItem::Pr(pr)) => format!("PR #{} · diff", pr.number),
             _ => "diff".to_string(),
         };
@@ -104,7 +110,7 @@ fn prompt_hints(app: &App) -> Option<(String, Vec<KeyHint>)> {
             .collect();
         return Some((format!("Review #{}", target.number), hints));
     }
-    if let Screen::MergingPr { pr, .. } = &app.ui.screen {
+    if let Screen::MergingPr { pr, .. } = screen {
         let question = format!("Squash and merge #{} into {}?", pr.number, pr.base_branch);
         let hints = vec![KeyHint::new("↩", "confirm"), KeyHint::new("Esc", "cancel")];
         return Some((question, hints));
@@ -112,14 +118,22 @@ fn prompt_hints(app: &App) -> Option<(String, Vec<KeyHint>)> {
     None
 }
 
-/// The keys the list or the open detail pane offers.
+/// The keys the screen that is showing offers.
 fn screen_hints(app: &App) -> Vec<KeyHint> {
+    match app.ui.shown {
+        NumberedScreen::Goals => vec![KeyHint::new("r", "refresh"), KeyHint::new("?", "keys")],
+        NumberedScreen::Signals => signals_hints(app, &app.ui.screen),
+    }
+}
+
+/// The keys the list or the open detail pane offers.
+fn signals_hints(app: &App, screen: &Screen) -> Vec<KeyHint> {
     let Screen::UnifiedList {
         flat_rows,
         selected,
         detail_mode,
         ..
-    } = &app.ui.screen
+    } = screen
     else {
         return vec![];
     };
@@ -153,9 +167,9 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
                 Some(KeyHint::new("e", "errors")),
                 Some(KeyHint::new("/", "search")),
                 launch.as_ref().map(launch_hint),
-                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                (app.signals_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("v", "review")),
-                (app.current_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
+                (app.signals_screen().selected_item_kind() == crate::display::SelectedItemKind::Pr)
                     .then(|| KeyHint::new("s", "session")),
                 expand_hint,
                 collapse_hint,
@@ -164,7 +178,7 @@ fn screen_hints(app: &App) -> Vec<KeyHint> {
             .flatten()
             .collect()
         }
-        DetailMode::Visible { .. } => match app.current_screen().selected_item_kind() {
+        DetailMode::Visible { .. } => match app.signals_screen().selected_item_kind() {
             crate::display::SelectedItemKind::Pr => [
                 Some(KeyHint::new("o", "open")),
                 Some(KeyHint::new("d", "diff")),
@@ -224,6 +238,17 @@ pub(crate) fn right_status_text(
 }
 
 /// What the refresh is doing, with no profile in it.
+/// The first two of `failed` by name and the rest as a count, so an outage that fails many leaves
+/// room for the warnings after it.
+fn named_sources(failed: &[String]) -> String {
+    match failed {
+        [first, second, rest @ ..] if !rest.is_empty() => {
+            format!("{first}, {second} and {} more", rest.len())
+        }
+        _ => failed.join(", "),
+    }
+}
+
 fn refresh_status_text(
     state: &RefreshState,
     last_updated: Option<chrono::DateTime<Utc>>,
@@ -244,7 +269,7 @@ fn refresh_status_text(
                 Some(updated) => age_str(updated),
                 None => "unknown".to_string(),
             };
-            let sources = failed_sources.join(", ");
+            let sources = named_sources(failed_sources);
             format!("! {sources} failed (updated {time_str})")
         }
         RefreshState::Failed(err) => format!("refresh failed: {err}"),

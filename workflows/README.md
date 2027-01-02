@@ -10,7 +10,8 @@ Orchestrated operations — the "what this tool does."
 
 **Lives here:** the named things hub can do, expressed as sequences of client fetches, store reads/writes, and domain logic.
 `sources.rs` gathers every source at once, each within `SOURCE_TIMEOUT` (`status.rs`), so one
-source that never answers cannot hold back the rest.
+source that never answers cannot hold back the rest. `goals.rs` reads each goal `hub.toml` lists
+beside them.
 
 `freshness.rs` decides whether a refresh may replace the cache. `hub-daemon` and `hub-tui` both
 write only a `FreshPayload` it produced, so the two cache writers apply one rule.

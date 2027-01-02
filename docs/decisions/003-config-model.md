@@ -2,6 +2,8 @@
 
 > Amended 2026-12-17: `[jira]` joins `hub.toml`'s top-level tables, and `github_username` and
 > `jira_email` are named as the credentials written as plain text (#349).
+>
+> Amended 2026-12-30: `[goals]` joins them, read at every refresh (#559).
 
 ## Context
 
@@ -18,13 +20,14 @@ One gitignored config file with a committed example:
 **`hub.toml`** — structure and credentials. Its top-level concepts are
 `[credentials]` for secrets, `[[project]]` for codebases, `[monitor]` for
 non-project observations, `[investigation]` for what every investigation on a
-device receives, and `[prs]` for the pull request author lists every
-`github-prs` workflow shares. `[jira]` names the Jira Cloud site and the
-projects whose issues hub reads; it sits outside `[[project]]` because one Jira
-project spans many repositories. Credential values are either plain strings or
-1Password references (`op://Vault/Item/field`), resolved at startup via
-`op read`, except `github_username` and `jira_email`, which are plain text. No
-separate `.env` file or `op run` wrapper is needed.
+device receives, `[prs]` for the pull request author lists every
+`github-prs` workflow shares, and `[goals]` for the epics I'm working towards.
+`[jira]` names the Jira Cloud site and the projects whose issues hub reads; it
+sits outside `[[project]]` because one Jira project spans many repositories.
+Credential values are either plain strings or 1Password references
+(`op://Vault/Item/field`), resolved at startup via `op read`, except
+`github_username` and `jira_email`, which are plain text. No separate `.env`
+file or `op run` wrapper is needed.
 
 ### Projects
 
@@ -158,3 +161,24 @@ review by name, and a pull request that asks a team I belong to shows unless
 its author is excluded. `teammates` and the shared exclusions sit at the top
 level because a teammate is the same person in every repository, so each is
 written once. Only what differs between repositories sits on a project.
+
+## Addendum (2026-12-30): Goals
+
+`[goals]` holds one list, `active`, naming each epic I'm working towards by the reference its
+tracker shows, such as `owner/repo#123`. The Goals screen shows them in that order. The list sits at
+the top level because a goal isn't tied to a project: its tickets can span repositories, and a Jira
+epic belongs to none.
+
+```toml
+[goals]
+active = ["ooloth/hub#557"]
+```
+
+Entries are strings, unlike workflows, because a goal has nothing to configure. If one ever needs
+settings, a table can sit beside the strings. That accepts the two forms rejected above for
+workflows, so that nobody's list has to be rewritten.
+
+Hub reads this list again at every refresh, where the rest of the file is read once at startup, so
+that adding or pausing a goal needs no restart. A goal written wrongly is shown as such on the Goals
+screen and doesn't stop hub, because one misspelled goal shouldn't hide every signal. A mistake that
+leaves the file invalid TOML still stops hub at startup, as anywhere else in it.

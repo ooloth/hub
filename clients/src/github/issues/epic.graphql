@@ -1,0 +1,14 @@
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      title
+      state
+      stateReason
+      # One page holds every sub-issue (docs/constraints.md).
+      subIssues(first: 100) {
+        totalCount
+        nodes { number state stateReason }
+      }
+    }
+  }
+}

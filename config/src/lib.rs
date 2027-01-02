@@ -10,6 +10,9 @@ pub mod workflow_config;
 /// The `[investigation]` section: what every investigation on this device receives.
 pub mod investigation;
 
+/// The `[goals]` table.
+pub mod goals;
+
 /// `hub.toml` as read, before any credential is resolved.
 pub mod config_file;
 

@@ -2,6 +2,7 @@
 use std::fmt;
 
 use domain::daemon_pass::{Pass, PassOutcome};
+use domain::goals::{ActiveGoal, GoalListProblem, GoalsFound};
 use domain::source_failure::SourceFailure;
 use domain::source_note::SourceNote;
 
@@ -18,6 +19,8 @@ pub(crate) struct PassReport {
     /// and the health record does not: they say nothing about whether the pass reached its
     /// sources.
     pub(crate) unknown_authors: Vec<domain::AuthorLogin>,
+    /// The goals the refresh found. They are in the line alone, for the same reason.
+    pub(crate) goals: GoalsFound,
 }
 
 impl PassReport {
@@ -71,6 +74,7 @@ impl fmt::Display for PassReport {
                 .collect();
             write!(f, " unknown_authors={}", names.join(","))?;
         }
+        write_goals(f, &self.goals)?;
         match &self.recording {
             Recording::Recorded => Ok(()),
             Recording::RecordedAsFailed { error } => write!(
@@ -121,6 +125,41 @@ fn write_notes(f: &mut fmt::Formatter<'_>, notes: &[SourceNote]) -> fmt::Result 
     write!(f, " notes=\"{}\"", one_line(&notes.join("; ")))
 }
 
+/// Appends how many goals `hub.toml` lists and each that has no counts, or why the list can't be
+/// read. A device that lists none gets nothing.
+fn write_goals(f: &mut fmt::Formatter<'_>, goals: &GoalsFound) -> fmt::Result {
+    let goals = match goals {
+        Ok(goals) => goals,
+        Err(problem) => {
+            let problem = match problem {
+                GoalListProblem::FileUnreadable { reason } => format!("couldn't read it: {reason}"),
+                GoalListProblem::InvalidToml { line } => {
+                    format!("stops being valid TOML at line {line}")
+                }
+                GoalListProblem::WrongShape => "no list called active".to_string(),
+            };
+            return write!(f, " goals_list=\"{}\"", one_line(&problem));
+        }
+    };
+    if goals.is_empty() {
+        return Ok(());
+    }
+    write!(f, " goals={}", goals.len())?;
+    let without_counts: Vec<String> = goals
+        .iter()
+        .filter(|goal| !matches!(goal, ActiveGoal::Read(_)))
+        .map(|goal| goal.listed().to_string())
+        .collect();
+    if without_counts.is_empty() {
+        return Ok(());
+    }
+    write!(
+        f,
+        " goals_without_counts=\"{}\"",
+        one_line(&without_counts.join(", "))
+    )
+}
+
 /// Text made safe to sit inside one double-quoted value on one line.
 pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace()
@@ -156,6 +195,7 @@ mod tests {
             },
             recording,
             unknown_authors: vec![],
+            goals: Ok(vec![]),
         }
     }
 
@@ -280,6 +320,58 @@ mod tests {
             report.to_string().ends_with(
                 "outcome=ok payload=written duration_ms=6412 items=3 answered=1 failed_sources=0 unknown_authors=alcie,dependabott[bot]"
             ),
+            "{report}"
+        );
+    }
+
+    fn epic(number: u64) -> ActiveGoal {
+        ActiveGoal::Read(domain::goals::Epic {
+            issue: format!("o/r#{number}").parse().unwrap(),
+            title: "an epic".to_string(),
+            status: domain::goals::TicketStatus::Open,
+            tickets: domain::goals::TicketCounts::default(),
+        })
+    }
+
+    #[rstest]
+    #[case::none_listed(Ok(vec![]), "")]
+    #[case::all_read(Ok(vec![epic(1), epic(2)]), " goals=2")]
+    #[case::some_without_counts(
+        Ok(vec![
+            epic(1),
+            ActiveGoal::NotFound("o/r#9".parse().unwrap()),
+            ActiveGoal::Unrecognized("hub \"5\"".to_string()),
+        ]),
+        " goals=3 goals_without_counts=\"o/r#9, hub '5'\""
+    )]
+    #[case::unreadable(
+        Err(GoalListProblem::FileUnreadable { reason: "denied".to_string() }),
+        " goals_list=\"couldn't read it: denied\""
+    )]
+    #[case::invalid_toml(
+        Err(GoalListProblem::InvalidToml { line: 5 }),
+        " goals_list=\"stops being valid TOML at line 5\""
+    )]
+    #[case::wrong_shape(
+        Err(GoalListProblem::WrongShape),
+        " goals_list=\"no list called active\""
+    )]
+    fn a_pass_says_what_it_found_of_the_goals(#[case] goals: GoalsFound, #[case] tail: &str) {
+        let report = PassReport {
+            goals,
+            ..report(
+                PassOutcome::Wrote {
+                    items: 3,
+                    sources: sources(&["github issues"], &[]),
+                },
+                Recording::Recorded,
+            )
+        };
+
+        assert!(
+            report
+                .to_string()
+                .ends_with(&format!("answered=1 failed_sources=0{tail}")),
             "{report}"
         );
     }

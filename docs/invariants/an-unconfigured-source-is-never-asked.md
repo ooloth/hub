@@ -39,6 +39,9 @@ would then be recorded as `partial`, and `no_source_answered` could never occur 
   `github_dependabot_alert_repos_returns_repos_with_the_workflow` and
   `github_dependabot_alert_repos_is_empty_when_no_project_lists_the_workflow` in
   `config/src/resolved.rs` check.
+- GitHub is asked once about each GitHub issue `[goals] active` lists, and not at all for an empty
+  list (`every_goal_shows_its_own_result_in_the_lists_order`) or for an entry that names no GitHub
+  issue (`an_entry_github_cannot_answer_for_is_never_asked_about`), both in `workflows/src/goals.rs`.
 - The `github pr authors` check is asked only when `[prs] teammates` or a project's
   `include_authors` names someone (`the_author_check_is_asked_only_when_the_author_lists_name_someone`
   in `workflows/src/status.rs`). How it counts once asked is

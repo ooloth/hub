@@ -25,6 +25,13 @@ github_username = "your-github-username"                      # the login that o
 # site = "example.atlassian.net"
 # projects = ["PROJ"]
 
+# ── Goals ─────────────────────────────────────────────────────────────────────
+# The epics you're working towards, which the TUI's Goals screen (key 2) shows in
+# this order. hub reads this list at every refresh, so a change needs no restart.
+
+# [goals]
+# active = ["owner/repo#123"]
+
 # ── Pull request authors ──────────────────────────────────────────────────────
 # Whose pull requests the github-prs workflows show. These lists never hide your
 # own pull requests or those that ask for your review by name, and one that asks a

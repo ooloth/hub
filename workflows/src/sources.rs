@@ -121,13 +121,24 @@ pub(crate) struct RecoveredFault {
     pub(crate) note: String,
 }
 
+/// What `read` comes back with, or that it did not answer when `limit` runs out first.
+pub(crate) async fn within<T>(limit: Duration, read: impl Future<Output = Result<T>>) -> Result<T> {
+    match tokio::time::timeout(limit, read).await {
+        Ok(answer) => answer,
+        Err(_elapsed) => Err(anyhow::anyhow!(
+            "did not answer within {}s",
+            limit.as_secs()
+        )),
+    }
+}
+
 /// Asks every source at once and waits at most `limit` for each.
 pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
     let names: Vec<String> = sources.iter().map(|source| source.name.clone()).collect();
     let answers = futures::future::join_all(
         sources
             .into_iter()
-            .map(|source| tokio::time::timeout(limit, source.fetch)),
+            .map(|source| within(limit, source.fetch)),
     )
     .await;
 
@@ -136,7 +147,7 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
     let mut gathered = Gathered::default();
     for (name, answer) in names.into_iter().zip(answers) {
         match answer {
-            Ok(Ok(SourceAnswer::Own { items, notes })) => {
+            Ok(SourceAnswer::Own { items, notes }) => {
                 gathered.items.extend(items);
                 gathered
                     .notes
@@ -146,15 +157,15 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
                     }));
                 gathered.answered.push(name);
             }
-            Ok(Ok(SourceAnswer::Checked { unknown_authors })) => {
+            Ok(SourceAnswer::Checked { unknown_authors }) => {
                 gathered.unknown_authors.extend(unknown_authors);
             }
-            Ok(Ok(SourceAnswer::Several {
+            Ok(SourceAnswer::Several {
                 items,
                 answered,
                 failed,
                 notes,
-            })) => {
+            }) => {
                 gathered.items.extend(items);
                 gathered
                     .notes
@@ -165,11 +176,7 @@ pub(crate) async fn gather(sources: Vec<Source>, limit: Duration) -> Gathered {
                 gathered.answered.extend(answered);
                 gathered.errors.extend(failed);
             }
-            Ok(Err(error)) => gathered.errors.push(SourceError::new(name, error)),
-            Err(_elapsed) => gathered.errors.push(SourceError::new(
-                name,
-                anyhow::anyhow!("did not answer within {}s", limit.as_secs()),
-            )),
+            Err(error) => gathered.errors.push(SourceError::new(name, error)),
         }
     }
     gathered

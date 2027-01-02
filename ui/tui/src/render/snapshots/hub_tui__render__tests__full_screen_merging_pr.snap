@@ -2,6 +2,7 @@
 source: ui/tui/src/render/mod.rs
 expression: screen_text(&buf)
 ---
+  2 Goals  4 Signals
 ╭───────────────────────────────────────────────────────────────────────┬──────────────────────────────────────────────╮
 │## Summary                                                             │ author      @ooloth                          │
 │                                                                       │ status      0 reviews                        │
@@ -11,7 +12,6 @@ expression: screen_text(&buf)
 │                                                                       │ updated     1d ago                           │
 │Readability from terminal without leaving the TUI.                     │ repo        ooloth/hub                       │
 │                                                                       │ branch      feat/pr-detail                   │
-│                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │
 │                                                                       │                                              │

@@ -1,0 +1,33 @@
+---
+source: ui/tui/src/render/goals.rs
+expression: wide_and_narrow(goals.as_ref())
+---
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────────────────────────────────────────────╮
+│Your goals haven't been read yet. They show when a refresh finishes.          │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ r refresh · ? keys
+
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────╮
+│Your goals haven't been read yet. They│
+│show when a refresh finishes.         │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ r refresh · ? keys

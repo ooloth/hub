@@ -1,0 +1,136 @@
+{
+  "data": {
+    "repository": {
+      "issue": {
+        "title": "A review costs only what its findings are worth, and design problems are caught before code",
+        "state": "OPEN",
+        "stateReason": null,
+        "subIssues": {
+          "totalCount": 24,
+          "nodes": [
+            {
+              "number": 402,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 389,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 405,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 406,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 407,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 408,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 305,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 289,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 398,
+              "state": "CLOSED",
+              "stateReason": "NOT_PLANNED"
+            },
+            {
+              "number": 428,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 429,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 431,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 434,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 435,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 439,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 443,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 448,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 449,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 450,
+              "state": "CLOSED",
+              "stateReason": "COMPLETED"
+            },
+            {
+              "number": 451,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 452,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 453,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 459,
+              "state": "OPEN",
+              "stateReason": null
+            },
+            {
+              "number": 468,
+              "state": "OPEN",
+              "stateReason": null
+            }
+          ]
+        }
+      }
+    }
+  }
+}

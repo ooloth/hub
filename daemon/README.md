@@ -70,8 +70,8 @@ database (#364). The TUI asking the daemon for a pass is
 - `schedule.rs` — `every`, which runs a pass now and then once per period, never catching up
 - `pass.rs` — `PassReport`, the per-pass log line, and what `--once` exits with. Pure. The pass
   itself, `domain::daemon_pass::Pass`, lives in `domain/` so the store can record it
-- `refresh.rs` — `params` and `fetch`, which asks all sources once and merges the answers. The
-  network edge
+- `refresh.rs` — `params` and `fetch`, which reads the goals list, asks all sources once and merges
+  the answers. The network edge
 - `notification.rs` — the `terminal-notifier` commands: the missing-credentials notification, the
   card counting the pull requests waiting on me, and listing the cards showing. The notification
   edge
@@ -226,6 +226,9 @@ just daemon-restart    # restart it, such as after editing hub.toml; fails when 
 just daemon-stop       # stop it until the next login; the LaunchAgent stays installed
 just daemon-uninstall  # stop it and remove the LaunchAgent, so it no longer starts at login
 ```
+
+The daemon reads `hub.toml` once, when it starts, so an edit needs a restart. The `[goals]` list is
+the exception: every refresh reads it again.
 
 `just install` ends by restarting a running daemon, so it runs the binary just installed. A stopped
 daemon stays stopped and loads the new binary at the next login, and a device that never ran

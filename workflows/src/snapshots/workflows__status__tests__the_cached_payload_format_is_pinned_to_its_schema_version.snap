@@ -1,12 +1,77 @@
 ---
 source: workflows/src/status.rs
-expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\": report, })"
+expression: "serde_json::json!({\n    \"schema_version\": SCHEMA_VERSION, \"payload\": report,\n    \"goals_when_the_list_cannot_be_read\":\n    every_goal_list_problem().into_iter().map(Err::<Vec<ActiveGoal>,\n    _>).collect::<Vec<_>>(),\n})"
 ---
 {
+  "goals_when_the_list_cannot_be_read": [
+    {
+      "Err": {
+        "FileUnreadable": {
+          "reason": "denied"
+        }
+      }
+    },
+    {
+      "Err": {
+        "InvalidToml": {
+          "line": 5
+        }
+      }
+    },
+    {
+      "Err": "WrongShape"
+    }
+  ],
   "payload": {
     "errors": [
       "github issues"
     ],
+    "goals": {
+      "Ok": [
+        {
+          "Read": {
+            "issue": {
+              "GitHub": {
+                "number": 20,
+                "repo": "owner/repo"
+              }
+            },
+            "status": "Landed",
+            "tickets": {
+              "closed_without_landing": 3,
+              "landed": 2,
+              "open": 1
+            },
+            "title": "an epic"
+          }
+        },
+        {
+          "NotFound": {
+            "GitHub": {
+              "number": 30,
+              "repo": "owner/repo"
+            }
+          }
+        },
+        {
+          "ReadFailed": {
+            "issue": {
+              "GitHub": {
+                "number": 31,
+                "repo": "owner/repo"
+              }
+            },
+            "reason": "401"
+          }
+        },
+        {
+          "JiraUnsupported": "PROJ-1"
+        },
+        {
+          "Unrecognized": "hub 5"
+        }
+      ]
+    },
     "items": [
       {
         "Pr": {
@@ -316,5 +381,5 @@ expression: "serde_json::json!({ \"schema_version\": SCHEMA_VERSION, \"payload\"
       }
     ]
   },
-  "schema_version": 36
+  "schema_version": 37
 }

@@ -1,0 +1,33 @@
+---
+source: ui/tui/src/render/goals.rs
+expression: wide_and_narrow(goals.as_ref())
+---
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────────────────────────────────────────────╮
+│The last refresh couldn't read hub.toml: Permission denied (os error 13). Fix │
+│it, then press r.                                                             │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ r refresh · ? keys
+
+  2 Goals  4 Signals
+╭ Goals ───────────────────────────────╮
+│The last refresh couldn't read        │
+│hub.toml: Permission denied (os error │
+│13). Fix it, then press r.            │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+│                                      │
+╰──────────────────────────────────────╯
+ r refresh · ? keys
