@@ -14,9 +14,9 @@ both platforms, and `just lint` checks every configuration the checkout can buil
 
 Hub is a personal command center that aggregates signals from multiple sources — GitHub PRs, CI status, Dependabot alerts, Loki and GCP log errors (one row per kind), Linear issues, Jira issues, and more via the `private` feature — into a single urgency-ranked terminal view, and delegates action on those signals to agents via filesystem-based investigation sessions.
 
-An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`, and `i` on a goal's row starts a session that runs `prioritize` on the epic to recommend its next step.
+An open issue whose parent hub doesn't read, with open sub-issues hub does read, shows as one goal row with its open issues nested under it, and `domain::goals::find` decides which can start from what each tracker's client puts in `domain::goals::Relations`, and `i` on a goal's row in Signals starts a session that runs `prioritize` on the epic to recommend its next step.
 
-The Goals screen shows the epics `hub.toml` lists under `[goals]`, with how many of its tickets have landed and how many are open. `NumberedScreen` lists the TUI's screens and their keys. `config::goals::read` reads that list, and every refresh calls it as it starts, so no code keeps the list from one refresh to the next.
+The Goals screen shows each epic `hub.toml` lists under `[goals]`, with how many of its tickets have landed and how many are open. Nothing there opens or starts a goal. `NumberedScreen` lists the TUI's screens and their keys.
 
 Its three binaries serve three distinct audiences:
 
@@ -232,6 +232,14 @@ approval. Afterwards, close its window and delete its row from the dev database,
 'pr:<owner>/<repo>#<n>'"`, so a later run can start it again, then delete the
 folder.
 
+**Driving the Goals screen.** Goals shows nothing until `hub.toml` has a `[goals]` list, and every
+running hub reads that list again at each refresh, so test goals never go in the real file. Copy
+`hub.toml` into a `mktemp -d` folder and give the copy a `[goals]` list with an open epic, a closed
+one, a number that doesn't exist and a misspelled entry. Then run `just build` and, with the loop's
+`qa` session running, from the repo,
+`just qa-tmux new-window -t qa -c <folder> 'HUB_PROFILE=dev <repo>/target/debug/hub-tui'`, and
+press `2`. Delete the folder afterwards.
+
 **Seeing how hub behaves when sources fail.** `just sources-unreachable <recipe>`
 runs any recipe with every source refused, as a network failure would refuse it,
 while 1Password still answers: `just sources-unreachable daemon --once`, or
@@ -239,8 +247,9 @@ while 1Password still answers: `just sources-unreachable daemon --once`, or
 port and exempts 1Password's domains, so it does not cut 1Password, DNS, or
 anything that ignores proxy variables, such as `git` over SSH. The GitHub sources
 and the private workflows have been seen to fail through it; Jira, Linear, Loki and GCP
-have not been tried. A TUI refresh through it leaves the cache and the screen as
-they were, and the status bar names the sources that failed.
+have not been tried. A TUI refresh through it leaves the cache and the signals on screen as
+they were, and the status bar names the sources that failed. Goals keeps its last counts but still
+follows a changed list.
 
 **Which terminal to drive it in.** hub opens its windows in whichever terminal
 encloses the TUI, so the terminal the loop runs the TUI in decides which path

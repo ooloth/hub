@@ -2,9 +2,10 @@
 
 ## The invariant
 
-A source that brings no signals, such as the `github pr authors` check on `hub.toml` or the read of a
-goal, is named neither among the sources that answered nor among those that failed when it finishes
-its work, whatever it found.
+A source that checks `hub.toml` rather than fetching signals, such as `github pr authors`, is named
+neither among the sources that answered nor among those that failed when its check completes,
+whatever it found. The read of a goal `hub.toml` lists counts the same way once GitHub gives the
+whole epic or says there is none.
 
 ## Why it must hold
 
@@ -44,5 +45,6 @@ failed: that is an outage like any other.
   checks that a refresh whose only problem is an unknown author replaces the cache.
 
 What these do not cover: a new check added to `sources` in `workflows/src/status.rs` that answers
-with `SourceAnswer::Own` or fails on what it finds. Nothing enumerates the sources to tell checks
+with `SourceAnswer::Own` or fails on what it finds, or a new read added beside `sources`, as goals
+are. Nothing enumerates the sources to tell checks
 from sources of signals.

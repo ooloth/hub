@@ -24,9 +24,10 @@ device receives, `[prs]` for the pull request author lists every
 `github-prs` workflow shares, and `[goals]` for the epics I'm working towards.
 `[jira]` names the Jira Cloud site and the projects whose issues hub reads; it
 sits outside `[[project]]` because one Jira project spans many repositories.
-Credential values are either plain strings or 1Password references (`op://Vault/Item/field`), resolved at startup via
-`op read`, except `github_username` and `jira_email`, which are plain text. No
-separate `.env` file or `op run` wrapper is needed.
+Credential values are either plain strings or 1Password references
+(`op://Vault/Item/field`), resolved at startup via `op read`, except
+`github_username` and `jira_email`, which are plain text. No separate `.env`
+file or `op run` wrapper is needed.
 
 ### Projects
 
@@ -173,11 +174,11 @@ epic belongs to none.
 active = ["ooloth/hub#557"]
 ```
 
-Entries are strings because a goal has nothing to configure. One that needs settings later can be
-written as a table beside the strings already there, so nobody's list has to be rewritten.
+Entries are strings, unlike workflows, because a goal has nothing to configure. If one ever needs
+settings, a table can sit beside the strings. That accepts the two forms rejected above for
+workflows, so that nobody's list has to be rewritten.
 
 Hub reads this list again at every refresh, where the rest of the file is read once at startup, so
 that adding or pausing a goal needs no restart. A goal written wrongly is shown as such on the Goals
 screen and doesn't stop hub, because one misspelled goal shouldn't hide every signal. A mistake that
-leaves the file invalid TOML still stops hub at startup, as anywhere else in it. Hub can't read Jira
-goals yet, and says so on the row.
+leaves the file invalid TOML still stops hub at startup, as anywhere else in it.
